@@ -45,7 +45,14 @@
 #include "qtMainWindow.h"
 
 #include <QDir>
+#include <QDateTime>
 #include <QInputDialog>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QPixmap>
+#include <QTimer>
 #include <QStringList>
 #include <QString>
 
@@ -66,6 +73,43 @@ const po::option op_lang = std::move(po::option("lang", "select language used in
 const po::option op_instancename = std::move(po::option("instancename", "instance name for coserver ('?' to choose at startup)").set_shortkey("I"));
 const po::option op_quickmenu = std::move(
     po::option("quickmenu", "apply a quickmenu at start; has two arguments, menu name and item, like \"my menu\" \"my item\"").set_shortkey("qm").set_narg(2));
+const po::option op_screenshot_dir = std::move(po::option("screenshot-dir", "save visible GUI windows as PNG in this directory, then exit"));
+const po::option op_screenshot_delay = std::move(po::option("screenshot-delay-ms", "delay before GUI capture, from 0 to 600000 milliseconds (default 5000)"));
+
+void captureWindows(QApplication& app, const QString& directory)
+{
+  QDir output(directory);
+  QJsonArray windows;
+  bool success = true;
+  for (QWidget* widget : QApplication::topLevelWidgets()) {
+    if (!widget->isVisible() || widget->windowType() == Qt::ToolTip || widget->windowType() == Qt::Popup)
+      continue;
+    const QString filename = QString("window-%1-%2.png")
+        .arg(windows.size() + 1, 2, 10, QLatin1Char('0'))
+        .arg(QString::fromLatin1(widget->metaObject()->className()));
+    const QPixmap pixels = widget->grab();
+    const bool saved = !pixels.isNull() && pixels.save(output.filePath(filename), "PNG");
+    QJsonObject info;
+    info.insert("file", filename);
+    info.insert("title", widget->windowTitle());
+    info.insert("class", QString::fromLatin1(widget->metaObject()->className()));
+    info.insert("width", pixels.width());
+    info.insert("height", pixels.height());
+    info.insert("saved", saved);
+    windows.append(info);
+    success = success && saved;
+  }
+  QJsonObject manifest;
+  manifest.insert("capture_type", "Qt GUI widget capture");
+  manifest.insert("captured_at_utc", QDateTime::currentDateTimeUtc().toString(Qt::ISODate));
+  manifest.insert("platform", QGuiApplication::platformName());
+  manifest.insert("windows", windows);
+  const QByteArray json = QJsonDocument(manifest).toJson();
+  QFile file(output.filePath("captures.json"));
+  if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size())
+    success = false;
+  app.exit(success && !windows.isEmpty() ? 0 : 2);
+}
 
 class LanguageInstaller {
 public:
@@ -178,7 +222,9 @@ int main(int argc, char **argv)
       << op_lang
       << op_version
       << op_instancename
-      << op_quickmenu;
+      << op_quickmenu
+      << op_screenshot_dir
+      << op_screenshot_delay;
 
   std::vector<std::string> positional;
   po::value_set vm;
@@ -195,6 +241,24 @@ int main(int argc, char **argv)
   } else if (vm.is_set(diutil::op_help)) {
     diutil::printUsage(std::cout, cmdline_options);
     return 0;
+  }
+
+  QString screenshot_directory;
+  int screenshot_delay = 5000;
+  if (vm.is_set(op_screenshot_delay)) {
+    bool valid = false;
+    screenshot_delay = QString::fromStdString(vm.value(op_screenshot_delay)).toInt(&valid);
+    if (!valid || screenshot_delay < 0 || screenshot_delay > 600000 || !vm.is_set(op_screenshot_dir)) {
+      std::cerr << "--screenshot-delay-ms requires --screenshot-dir and a value from 0 to 600000" << std::endl;
+      return 1;
+    }
+  }
+  if (vm.is_set(op_screenshot_dir)) {
+    screenshot_directory = QString::fromStdString(vm.value(op_screenshot_dir));
+    if (screenshot_directory.isEmpty() || !QDir().mkpath(screenshot_directory)) {
+      std::cerr << "Cannot create screenshot directory" << std::endl;
+      return 1;
+    }
   }
 
   FimexLoggingAdapter fla;
@@ -272,7 +336,8 @@ int main(int argc, char **argv)
 #endif
 
   // news ?
-  mw->checkNews();
+  if (screenshot_directory.isEmpty())
+    mw->checkNews();
 
   if (vm.is_set(op_quickmenu)) {
     const auto& qm_values = vm.values(op_quickmenu);
@@ -282,6 +347,17 @@ int main(int argc, char **argv)
       if (!qm_menu.isEmpty() && !qm_item.isEmpty())
         mw->applyQuickMenu(qm_menu, qm_item);
     }
+  }
+
+  if (!screenshot_directory.isEmpty()) {
+    mw->resize(1600, 1000);
+    for (QWidget* window : QApplication::topLevelWidgets()) {
+      if (window != mw && window->isVisible() && window->windowType() == Qt::Window)
+        window->resize(qMax(window->width(), 1100), qMax(window->height(), 850));
+    }
+    QTimer::singleShot(screenshot_delay, &a, [&a, screenshot_directory]() {
+      captureWindows(a, screenshot_directory);
+    });
   }
 
   return a.exec();

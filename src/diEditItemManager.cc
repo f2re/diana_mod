@@ -938,7 +938,8 @@ void EditItemManager::updateActions()
   selectAllAction_->setEnabled(allItems().size() > 0);
   cutAction_->setEnabled(!selItems.isEmpty());
   copyAction_->setEnabled(!selItems.isEmpty());
-  pasteAction_->setEnabled(QApplication::clipboard()->mimeData()->hasFormat("application/x-diana-object"));
+  const QMimeData* clipboardData = QApplication::clipboard()->mimeData();
+  pasteAction_->setEnabled(clipboardData && clipboardData->hasFormat("application/x-diana-object"));
   lowerAction_->setEnabled(!selItems.isEmpty());
   raiseAction_->setEnabled(!selItems.isEmpty());
   editPropertiesAction_->setEnabled(selItems.size() == 1);
@@ -1190,7 +1191,7 @@ void EditItemManager::cutSelectedItems()
 void EditItemManager::pasteItems()
 {
   const QMimeData *data = QApplication::clipboard()->mimeData();
-  if (data->hasFormat("application/x-diana-object")) {
+  if (data && data->hasFormat("application/x-diana-object")) {
 
     QByteArray bytes = data->data("application/x-diana-object");
     QDataStream stream(&bytes, QIODevice::ReadOnly);
@@ -1528,7 +1529,8 @@ void EditItemManager::openContextMenu(const QPoint &pos, const QPoint &globalPos
   contextMenu.addAction(copyAction_);
   contextMenu.addAction(cutAction_);
   contextMenu.addAction(pasteAction_);
-  pasteAction_->setEnabled(QApplication::clipboard()->mimeData()->hasFormat("application/x-diana-object"));
+  const QMimeData* clipboardData = QApplication::clipboard()->mimeData();
+  pasteAction_->setEnabled(clipboardData && clipboardData->hasFormat("application/x-diana-object"));
 
   contextMenu.addSeparator();
   contextMenu.addAction(raiseAction_);

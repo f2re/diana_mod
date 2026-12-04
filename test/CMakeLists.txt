@@ -189,6 +189,10 @@ ADD_EXECUTABLE(dianaGuiTests
   ${dianaGuiTests_SOURCES}
 )
 
+TARGET_INCLUDE_DIRECTORIES(dianaGuiTests PRIVATE
+  ${CMAKE_SOURCE_DIR}/src/diField
+)
+
 TARGET_LINK_LIBRARIES(dianaGuiTests PRIVATE
   Qt5::Gui
   libdiana_ui
