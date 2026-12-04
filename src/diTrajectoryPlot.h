@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,6 +30,9 @@
 #define diTrajectoryPlot_h
 
 #include "diPlot.h"
+
+#include "diArea.h"
+#include "diColour.h"
 #include "diLinetype.h"
 #include "diTrajectoryGenerator.h"
 
@@ -44,10 +47,11 @@ public:
   TrajectoryPlot();
   ~TrajectoryPlot();
 
-  void plot(DiGLPainter* gl, PlotOrder zorder);
-
-  ///change projection
-  bool prepare(void);
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
+  void changeTime(const miutil::miTime& newTime) override;
+  void plot(DiGLPainter* gl, PlotOrder zorder) override;
+  std::string getEnabledStateKey() const override;
+  void getAnnotation(std::string& s, Colour& c) const override;
 
   ///Start positions, colours, lines, field, etc
   int trajPos(const std::vector<std::string>&);
@@ -66,8 +70,6 @@ public:
 
   void setTrajectoryData(const TrajectoryData_v& t);
 
-  void getTrajectoryAnnotation(std::string& s, Colour& c);
-
   bool printTrajectoryPositions(const std::string& filename);
 
 private:
@@ -75,6 +77,7 @@ private:
   TrajectoryPlot& operator=(const TrajectoryPlot &rhs); // not implemented
 
   void clearData();
+  void switchProjection();
 
 private:
   std::string fieldStr;
@@ -93,6 +96,7 @@ private:
   TrajectoryData_v trajectories;
   std::vector<QPolygonF> reprojectedXY;
 
+  miutil::miTime mapTime_;
   float  timeStep;      // timestep in seconds
   int    numIterations; // fixed no. of iterations each timestep
 };

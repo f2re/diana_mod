@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2011 met.no
+  Copyright (C) 2011-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,25 +27,34 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#include <diStationManager.h>
-#include <diStationPlot.h>
-#include <qtStationDialog.h>
+#include "qtStationDialog.h"
+
+#include "diController.h"
+#include "diStationManager.h"
+#include "diStationPlot.h"
+#include "diStationPlotCommand.h"
+#include "qtStationDialogModel.h"
 #include "qtUtility.h"
 
+#include <QAction>
+#include <QCheckBox>
 #include <QFileInfo>
+#include <QGridLayout>
 #include <QInputDialog>
-#include <QModelIndex>
+#include <QItemDelegate>
+#include <QItemSelection>
 #include <QPushButton>
 #include <QShowEvent>
+#include <QSortFilterProxyModel>
 #include <QTreeView>
-#include <QVariant>
-#include <QGridLayout>
 #include <QVBoxLayout>
-#include <QCheckBox>
+#include <QVariant>
 
-#include <sstream>
+#include "station.xpm"
 
-using namespace std;
+#define MILOGGER_CATEGORY "diana.StationDialog"
+#include <miLogger/miLogging.h>
+
 
 /**
  * \class StationDialog
@@ -71,10 +80,18 @@ using namespace std;
  * The controller is used by the dialog to obtain new data from the application-wide
  * StationManager object.
  */
-StationDialog::StationDialog(QWidget* parent, Controller* llctrl) :
-    QDialog(parent), m_ctrl(llctrl)
+StationDialog::StationDialog(QWidget* parent, Controller* llctrl)
+    : DataDialog(parent, llctrl)
+    , show_names(false)
 {
-  model = new StationDialog::Model(dialogInfo, this);
+  setWindowTitle(tr("Stations"));
+  m_action = new QAction(QIcon(QPixmap(station_xpm)), windowTitle(), this);
+  m_action->setShortcut(Qt::ALT + Qt::Key_A);
+  m_action->setCheckable(true);
+  m_action->setIconVisibleInMenu(true);
+  helpFileName = "ug_stationdialogue.html";
+
+  model = new StationDialogModel(dialogInfo, this);
 
   QLabel *stationPlotLabel = TitleLabel(tr("Sets"), this);
   stationPlotList = new QTreeView();
@@ -82,7 +99,7 @@ StationDialog::StationDialog(QWidget* parent, Controller* llctrl) :
   stationPlotList->setSelectionMode(QAbstractItemView::MultiSelection);
   stationPlotList->setSelectionBehavior(QAbstractItemView::SelectRows);
 
-  chosenModel = new StationDialog::Model(chosenInfo, this);
+  chosenModel = new StationDialogModel(chosenInfo, this);
 
   QLabel *selectedStationPlotLabel = TitleLabel(tr("Chosen Sets"), this);
   selectedStationPlotList = new QTreeView();
@@ -92,22 +109,8 @@ StationDialog::StationDialog(QWidget* parent, Controller* llctrl) :
 
   showStationNames= new QCheckBox(tr("Show station names"));
   showStationNames->setToolTip(tr("Show station names on the map") );
-  connect( showStationNames, SIGNAL( toggled(bool) ),SLOT( showStationNamesActivated(bool) ) );
+  connect(showStationNames, SIGNAL(toggled(bool)), SLOT(showStationNamesActivated(bool)));
   showStationNames->setChecked(show_names);
- 
-  QPushButton *helpButton = NormalPushButton(tr("Help"), this);
-
-  fieldHide = NormalPushButton(tr("Hide"), this);
-  fieldApplyHide = NormalPushButton(tr("Apply+Hide"), this);
-  fieldApply = NormalPushButton(tr("Apply"), this);
-
-  reloadButton = NormalPushButton(tr("Reload"), this);
-  reloadButton->setEnabled(false);
-
-  connect(helpButton, SIGNAL(clicked()), SLOT(helpClicked()));
-  connect(fieldHide, SIGNAL(clicked()), SLOT(hideClicked()));
-  connect(fieldApplyHide, SIGNAL(clicked()), SLOT(applyHideClicked()));
-  connect(fieldApply, SIGNAL(clicked()), SLOT(applyClicked()));
 
   connect(stationPlotList->selectionModel(),
           SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
@@ -117,15 +120,8 @@ StationDialog::StationDialog(QWidget* parent, Controller* llctrl) :
           SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
           this, SLOT(selectSet(const QItemSelection &)));
 
-  connect(reloadButton, SIGNAL(clicked()), SLOT(reloadSets()));
-
   QGridLayout* buttonLayout = new QGridLayout();
   buttonLayout->addWidget(showStationNames, 0, 1);
-  buttonLayout->addWidget(reloadButton, 0, 2);
-  buttonLayout->addWidget(helpButton, 1, 0);
-  buttonLayout->addWidget(fieldHide, 2, 0);
-  buttonLayout->addWidget(fieldApplyHide, 2, 1);
-  buttonLayout->addWidget(fieldApply, 2, 2);
 
   QVBoxLayout* mainLayout = new QVBoxLayout();
   mainLayout->addWidget(stationPlotLabel);
@@ -133,26 +129,24 @@ StationDialog::StationDialog(QWidget* parent, Controller* llctrl) :
   mainLayout->addWidget(selectedStationPlotLabel);
   mainLayout->addWidget(selectedStationPlotList);
   mainLayout->addLayout(buttonLayout);
+  mainLayout->addLayout(createStandardButtons(true));
 
   setLayout(mainLayout);
 }
 
-/**
- * Destroys the application-wide station dialog.
- */
 StationDialog::~StationDialog()
 {
 }
 
-/**
- * Updates the contents of the dialog with new data which is obtained from the
- * manager.
- *
- * This is only performed when the dialog is shown.
- */
+std::string StationDialog::name() const
+{
+  static const std::string STATION_DATATYPE = "station";
+  return STATION_DATATYPE;
+}
+
 void StationDialog::updateDialog()
 {
-  dialogInfo = m_ctrl->initStationDialog();
+  dialogInfo = m_ctrl->getStationManager()->initDialog();
 
   // Read the contents of the dialogInfo object and update the list views.
   model->updateData(dialogInfo);
@@ -166,16 +160,11 @@ void StationDialog::updateDialog()
   }
 }
 
-/**
- * Populates the selected set model with the selected items from the set model.
- *
- * This is performed whenever the selection changes in the station set view.
- */
 void StationDialog::chooseSet()
 {
   stationDialogInfo info;
 
-  foreach (QModelIndex index, stationPlotList->selectionModel()->selection().indexes()) {
+  for (QModelIndex index : stationPlotList->selectionModel()->selection().indexes()) {
     if (index.column() != 0)
       continue;
 
@@ -185,92 +174,76 @@ void StationDialog::chooseSet()
 
   chosenModel->updateData(info);
 }
-/**
- * Populates the selected set model with the selected items from the set model.
- *
- * This is performed whenever the selection changes in the station set view.
- */
-void StationDialog::showStationNamesActivated(bool on)
+
+void StationDialog::showStationNamesActivated(bool)
 {
-  if (showStationNames->isChecked()) 
-      show_names = true;
-  else 
-      show_names = false;
+  show_names = showStationNames->isChecked();
 }
 
-/**
- * Handles the change to a new set of stations.
- */
 void StationDialog::selectSet(const QItemSelection& current)
 {
-  reloadButton->setEnabled(!current.indexes().isEmpty());
-  //emit StationApply();
+  setRefreshEnabled(!current.indexes().isEmpty());
 }
 
-/**
- * Reloads the stations for the selected sets in the chosen set list view.
- */
+void StationDialog::updateTimes()
+{
+  reloadSets();
+}
+
 void StationDialog::reloadSets()
 {
   QItemSelectionModel* selectionModel = selectedStationPlotList->selectionModel();
-  foreach (QModelIndex index, selectionModel->selectedRows(1)) {
+  for (QModelIndex index : selectionModel->selectedRows(1)) {
     std::string url = index.data().toString().toStdString();
     QModelIndex nameIndex = chosenModel->index(index.row(), 0);
     std::string name = nameIndex.data().toString().toStdString();
     if (show_names)
-        m_ctrl->getStationManager()->stationCommand("showPositionName",name,-1);
+      m_ctrl->stationCommand("showPositionName", name, -1);
 
+#if 0 // FIXME leaks StationPlot*
     if (m_ctrl->getStationManager()->importStations(name, url))
       selectionModel->select(index, QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+#endif
   }
 }
 
-/**
- * Returns a vector of strings describing each set of stations and the
- * stations themselves.
- */
-vector<string> StationDialog::getOKString()
+PlotCommand_cpv StationDialog::getOKString()
 {
   // Clear the set of chosen sets and add the new chosen sets to it.
-  vector<stationSetInfo>::iterator it;
-  vector<string> strings;
+  PlotCommand_cpv strings;
 
-  for (it = dialogInfo.sets.begin(); it != dialogInfo.sets.end(); ++it) {
+  for (const stationSetInfo& ssi : dialogInfo.sets) {
 
-    dialogInfo.chosen[it->url] = false;
+    dialogInfo.chosen[ssi.url] = false;
 
-    vector<stationSetInfo>::iterator itC;
-    for (itC = chosenInfo.sets.begin(); itC != chosenInfo.sets.end(); ++itC) {
-      if (itC->url == it->url) {
+    for (const stationSetInfo& cis : chosenInfo.sets) {
+      if (cis.url == ssi.url) {
 
         // Load the list of stations from the URL.
-        StationPlot* plot = m_ctrl->getStationManager()->importStations(it->name, it->url);
+        StationPlot* plot = m_ctrl->getStationManager()->importStations(ssi.name, ssi.url);
         if (plot) {
           m_ctrl->putStations(plot);
-          dialogInfo.chosen[it->url] = true;
+          dialogInfo.chosen[ssi.url] = true;
         }
 
         break;
       }
     }
 
-    ostringstream s;
-
-    // Serialized station plots start with the STATION token.
-    s << "STATION " << it->name << " " << it->url;
-    if (!dialogInfo.chosen[it->url])
-      s << " hidden";
-    else
-      s << " unselected";
-
-    strings.push_back(s.str());
+    StationPlotCommand_p cmd = std::make_shared<StationPlotCommand>();
+    cmd->name = ssi.name;
+    cmd->url = ssi.url;
+    cmd->select = (!dialogInfo.chosen[ssi.url]) ? "hidden" : "unselected";
+    strings.push_back(cmd);
   }
   return strings;
 }
 
-void StationDialog::putOKString(const vector<string>& vstr)
+void StationDialog::putOKString(const PlotCommand_cpv& vstr)
 {
-  return;
+  METLIBS_LOG_SCOPE();
+  if (!vstr.empty())
+    METLIBS_LOG_ERROR("not implemented, sorry");
 }
 
 std::string StationDialog::getShortname()
@@ -281,215 +254,5 @@ std::string StationDialog::getShortname()
 void StationDialog::showEvent(QShowEvent *event)
 {
   updateDialog();
-  event->accept();
-}
-
-void StationDialog::applyClicked()
-{
-  //if (historyOkButton->isEnabled())
-  //  historyOk();
-  emit StationApply();
-}
-
-void StationDialog::applyHideClicked()
-{
-  //if (historyOkButton->isEnabled())
-  //  historyOk();
-  emit StationHide();
-  emit StationApply();
-}
-
-void StationDialog::helpClicked()
-{
-  emit showsource("ug_stationdialogue.html");
-}
-
-void StationDialog::hideClicked()
-{
-  emit StationHide();
-}
-
-void StationDialog::closeEvent(QCloseEvent *event)
-{
-  emit StationHide();
-}
-
-
-/**
- * \class StationDialog::Model
- * \brief Provides a model to reference StationPlot and Station information held in a
- * data structure.
- *
- * The StationDialog::Model class provides a model that encapsulates the data structures
- * describing a collection of StationPlot objects and the Station objects they contain.
- *
- * The model exposes a single level structure to views. The top level contains two columns
- * and a series of rows, each corresponding to a StationPlot object. The model index for the
- * first column of each row can be dereferenced to obtain the name of the StationPlot; the
- * index for the second column can be used to obtain the URL of the data.
- */
-
-/**
- * Constructs a new model for accessing data held by \a info with the given \a parent.
- */
-StationDialog::Model::Model(stationDialogInfo& info, QObject *parent) :
-    QAbstractItemModel(parent), m_info(info)
-{
-}
-
-/**
- * \reimp
- */
-QModelIndex StationDialog::Model::index(int row, int column, const QModelIndex& parent) const
-{
-  if (!parent.isValid()) {
-    if (row >= 0 && (unsigned int)row < m_info.sets.size() && column >= 0 && column < 2)
-      return createIndex(row, column, -1);
-  }
-
-  return QModelIndex();
-}
-
-/**
- * \reimp
- */
-QModelIndex StationDialog::Model::parent(const QModelIndex& index) const
-{
-  return QModelIndex();
-}
-
-/**
- * \reimp
- * Returns the number of rows contained by the item corresponding to the given
- * \a parent index.
- *
- * For top-level items, this function returns the total number of StationPlot
- * objects. For child items, it returns the total number of Station objects held
- * by the StationPlot corresponding to \a parent.
- */
-int StationDialog::Model::rowCount(const QModelIndex& parent) const
-{
-  if (!parent.isValid())
-    return m_info.sets.size();
-
-  return 0;
-}
-
-/**
- * \reimp
- */
-int StationDialog::Model::columnCount(const QModelIndex& parent) const
-{
-  return 2;
-}
-
-/**
- * \reimp
- * Returns the data for the item corresponding to the given \a index, for
- * the specified \a role.
- *
- * For top-level items, this function returns the name of the corresponding
- * StationPlot object. For child items, it returns the relevant property for
- * the corresponding Station object.
- */
-QVariant StationDialog::Model::data(const QModelIndex& index, int role) const
-{
-  if (!index.isValid())
-    return QVariant();
-
-  if (role != Qt::DisplayRole && role != Qt::UserRole)
-    return QVariant();
-
-  if (index.internalId() == -1) {
-    // Top level item
-    if (index.row() >= 0 && (unsigned int)index.row() < m_info.sets.size()) {
-      if (index.column() == 0) {
-        if (role == Qt::DisplayRole)
-          return QVariant(QString::fromStdString(m_info.sets[index.row()].name));
-        else {
-          return QVariant(m_info.chosen[m_info.sets[index.row()].url]);
-        }
-      } else if (index.column() == 1) {
-        if (role == Qt::DisplayRole)
-          return QVariant(QString::fromStdString(m_info.sets[index.row()].url));
-        else
-          return QVariant(m_info.chosen[m_info.sets[index.row()].url]);
-      }
-    }
-  }
-
-  return QVariant();
-}
-
-QVariant StationDialog::Model::headerData(int section, Qt::Orientation orientation, int role) const
-{
-  if (role != Qt::DisplayRole)
-    return QVariant();
-
-  if (section == 0)
-    return tr("Name");
-  else if (section == 1)
-    return tr("Source");
-
-  return QVariant();
-}
-
-/**
- * Updates the model with the new data specified by \a info and resets the model
- * to ensure that attached views display the new data.
- */
-void StationDialog::Model::updateData(stationDialogInfo& info)
-{
-  beginResetModel();
-  m_info = info;
-  endResetModel();
-}
-
-/**
- * \reimp
- */
-Qt::ItemFlags StationDialog::Model::flags(const QModelIndex& index) const
-{
-  return Qt::ItemIsEnabled | Qt::ItemIsSelectable;
-}
-
-/**
- * Sets new data for the item corresponding to the given \a index.
- * The data given by \a value is stored according to the specified \a role.
- *
- * For top-level items, the data stored in the first column is the name of
- * the corresponding StationPlot object.
- *
- * For child items, the data stored in each column is the value of the relevant
- * property of the corresponding Station object.
- */
-bool StationDialog::Model::setData(const QModelIndex& index, const QVariant& value, int role)
-{
-  if (!index.isValid() || !value.isValid())
-    return false;
-  else if (role != Qt::EditRole)
-    return false;
-  else if (index.row() < 0 || (unsigned int)index.row() >= m_info.sets.size())
-    return false;
-
-  if (index.internalId() == -1) {
-    // Top level item
-
-    if (index.column() == 0)
-      m_info.sets[index.row()].name = value.toString().toStdString();
-    else if (index.column() == 1)
-      m_info.sets[index.row()].url = value.toString().toStdString();
-    else
-      return false;
-
-    emit dataChanged(index, index);
-    return true;
-  }
-
-  return false;
-}
-
-stationSetInfo& StationDialog::Model::set(int row) const
-{
-  return m_info.sets[row];
+  DataDialog::showEvent(event);
 }

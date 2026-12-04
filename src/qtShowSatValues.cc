@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -29,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtShowSatValues.h"
 
@@ -131,7 +127,7 @@ void ShowSatValues::ShowValues(const std::vector<SatValues> &satval)
         || miutil::contains(satval[i].channel, "IR_CAL")
         || miutil::contains(satval[i].channel, "TEMP"))
       svalue << std::setprecision(1) << std::setiosflags(std::ios::fixed)
-             << satval[i].value <<"\260C"; // latin1 degree sign
+             << satval[i].value <<"°C";
     else
       svalue << std::setprecision(2) << std::setiosflags(std::ios::fixed)
              << satval[i].value;

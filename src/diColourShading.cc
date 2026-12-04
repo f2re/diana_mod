@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: diColourShading.cc 3906 2012-08-02 17:35:03Z lisbethb $
-
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,18 +27,14 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diColourShading.h"
 
 #include <puTools/miStringFunctions.h>
 
-using namespace std;
-
-map<std::string,ColourShading> ColourShading::pmap;
-vector<ColourShading::ColourShadingInfo> ColourShading::colourshadings;
+std::map<std::string, ColourShading> ColourShading::pmap;
+std::vector<ColourShading::ColourShadingInfo> ColourShading::colourshadings;
 
 ColourShading::ColourShading(const std::string& name_)
 {
@@ -48,7 +42,7 @@ ColourShading::ColourShading(const std::string& name_)
   memberCopy(pmap[lname]);
 }
 
-ColourShading::ColourShading(const std::string& name_, const vector<Colour>& colours_)
+ColourShading::ColourShading(const std::string& name_, const std::vector<Colour>& colours_)
 {
   name = miutil::to_lower(name_);
   colours = colours_;
@@ -95,7 +89,7 @@ void ColourShading::memberCopy(const ColourShading& rhs)
   name      = rhs.name;
 }
 
-void ColourShading::define(const std::string& name_, const vector<Colour>& colours_)
+void ColourShading::define(const std::string& name_, const std::vector<Colour>& colours_)
 {
   std::string lname= miutil::to_lower(name_);
   ColourShading p(lname, colours_);
@@ -104,25 +98,27 @@ void ColourShading::define(const std::string& name_, const vector<Colour>& colou
 
 void ColourShading::defineColourShadingFromString(const std::string& str)
 {
-  std::string lname= str;
-  vector<Colour> colours;
-  vector<std::string> token = miutil::split(str, ",");
-
-  for(size_t j=0; j<token.size(); j++) {
-    colours.push_back(Colour(token[j]));
+  const auto token = miutil::split(str, ",");
+  std::vector<Colour> colours;
+  colours.reserve(token.size());
+  for (const auto& t : token) {
+    colours.push_back(Colour(t));
   }
+
+  const std::string& lname = str;
   ColourShading p(lname, colours);
   pmap[lname]= p;
 }
 
-vector<Colour> ColourShading::getColourShading(int n)
+// static
+std::vector<Colour> ColourShading::adaptColourShading(std::vector<Colour>& colours, int n)
 {
   int ncol = colours.size();
 
   if (ncol<2)
     return colours;
 
-  vector<Colour> vcol;
+  std::vector<Colour> vcol;
   if (n < ncol) { //remove colours
 
     int step = ncol/n;
@@ -149,8 +145,13 @@ vector<Colour> ColourShading::getColourShading(int n)
   return vcol;
 }
 
-void ColourShading::morecols(vector<Colour>& vcol, const Colour& col1,
-    const Colour& col2, int n)
+std::vector<Colour> ColourShading::getColourShading(int n)
+{
+  return adaptColourShading(colours, n);
+}
+
+// static
+void ColourShading::morecols(std::vector<Colour>& vcol, const Colour& col1, const Colour& col2, int n)
 {
   //add (n+1) colours to vcol, including col1
 
@@ -179,11 +180,11 @@ void ColourShading::morecols(vector<Colour>& vcol, const Colour& col1,
 
 void ColourShading::addColourShadingInfo(const ColourShadingInfo& csi)
 {
-  if (not csi.name.empty()) {
-    for (unsigned int q=0; q<colourshadings.size(); q++)
-      if (colourshadings[q].name == csi.name) {
-	colourshadings[q] = csi;
-	return;
+  if (!csi.name.empty()) {
+    for (auto& q : colourshadings)
+      if (q.name == csi.name) {
+        q = csi;
+        return;
       }
   }
 

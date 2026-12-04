@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,14 +27,13 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtTimeSlider.h"
 #include <climits>
+#define MILOGGER_CATEGORY "diana.TimeSlider"
+#include <miLogger/miLogging.h>
 
-using namespace std;
 
 TimeSlider::TimeSlider(QWidget* parent)
   : QSlider(parent)
@@ -56,7 +53,7 @@ TimeSlider::TimeSlider(Qt::Orientation ori, QWidget *parent)
 
 void TimeSlider::init()
 {
-  vector<miutil::miTime> tmp;
+  plottimes_t tmp;
   tlist["field"]= tmp;
   tlist["sat"]= tmp;
   tlist["obs"]= tmp;
@@ -69,47 +66,47 @@ void TimeSlider::init()
   startani= false;
 }
 
-miutil::miTime TimeSlider::Value(){
-  unsigned int v= value();
-  if (v < times.size())
-    return times[v];
-  else return miutil::miTime::nowTime();
+miutil::miTime TimeSlider::Value()
+{
+  int v = value();
+  if (v>= 0 && v < int(times.size()))
+    return times[size_t(v)];
+  else
+    return miutil::miTime::nowTime();
 }
 
-
-void TimeSlider::clear(){
-  init();
-  //  merge();
+miutil::miTime TimeSlider::getLastTime()
+{
+  if (orig_times.size())
+    return *orig_times.rbegin();
+  return miutil::miTime();
 }
 
-void TimeSlider::setLastTimeStep() {
-  setSliderValue(times.size()-1);
-  emit sliderSet();
+bool TimeSlider::hasTime(const miutil::miTime& time) const
+{
+  return (std::find(times.begin(), times.end(), time) != times.end());
 }
 
-void TimeSlider::setInterval(int in){
+void TimeSlider::setInterval(int in)
+{
   interval= in;
 }
 
 void TimeSlider::setMinMax(const miutil::miTime& t1, const miutil::miTime& t2)
 {
-
-  int n= orig_times.size()-1;
-  if (t1>=orig_times[0] && t1<=orig_times[n] &&
-      t2>=t1 && t2<=orig_times[n]){
-    start= t1;
-    stop= t2;
-    useminmax= true;
-    // change colours..
-//     QColorGroup cg= pal.active();
-//     cg.setColor(QColorGroup::Foreground,Qt::red);
-//     cg.setColor(QColorGroup::Button,Qt::red);
-    QPalette p(Qt::red);
-    setPalette(p);
+  if (!orig_times.empty()) {
+    const miutil::miTime& first = *orig_times.begin();
+    const miutil::miTime& last = *orig_times.rbegin();
+    if (t1 >= first && t1 <= last && t2 >= t1 && t2 <= last) {
+      start = t1;
+      stop = t2;
+      useminmax = true;
+      QPalette p(Qt::red);
+      setPalette(p);
+    }
   }
 
   updateList();
-
 }
 
 void TimeSlider::clearMinMax()
@@ -120,197 +117,171 @@ void TimeSlider::clearMinMax()
   updateList();
 }
 
-void TimeSlider::setLoop(const bool b){
+void TimeSlider::setLoop(bool b)
+{
   loop= b;
 }
 
-bool TimeSlider::nextTime(const int dir, miutil::miTime& time, bool restricted){
+bool TimeSlider::nextTime(const int dir, miutil::miTime& time)
+{
+  if (dir == 0)
+    return false;
 
-  miutil::miTime t, current;
-  int v= value();
-  int n= times.size();
-  if (n==0 || v>=n) return false;
-
-  // start-stop indices
-  int i1= 0, i2= n-1;
-
-  current= times[v];
-
-  if (!loop && !startani){
-    if (dir>0 && v==i2) return false;
-    if (dir<0 && v==i1) return false;
+  {
+    const int v = value(), n = times.size();
+    if (n == 0 || v < 0 || v >= n)
+      return false;
+    if (v == n - 1 && times[v] == *orig_times.rbegin())
+      Q_EMIT lastStep(); // might change 'times'
   }
 
-  t= current;
-  t.addMin(int(dir*interval*60));
+  const int n = times.size(), last = n - 1;
+  int v = value();
+  if (n == 0 || v < 0 || v >= n) // check again, 'times' might have changed
+    return false;
 
-  if (dir>0){
-    // if interval==0: pick next time
-    if (t==current) {
-      if (v<i2)
-	time= times[v+1];
-      else if (loop || startani)
-	time= times[i1];
-      else return false;
-      // interval!=0
-    } else {
-      while (t>times[v] && v<i2)
-	v++;
-      if (t>times[v]) {
-	if (loop || startani) v= i1;
-	else v= i2;
-      }
-      time= times[v];
+  const bool wrap = loop || startani;
+  if (!wrap) {
+    if (dir > 0 && v == last)
+      return false;
+    if (dir < 0 && v == 0)
+      return false;
+  }
+
+  const miutil::miTime& current = times[v];
+  if (interval == 0) {
+    if (dir > 0) {
+      if (v < last)
+        v += 1;
+      else if (wrap)
+        v = 0;
+      else
+        return false;
+    } else { // dir < 0
+      if (v > 0)
+        v -= 1;
+      else if (wrap)
+        v = last;
+      else
+        return false;
     }
-
-    // backwards timestep
-  } else if (dir<0) {
-    // if interval==0: pick previous time
-    if (t==current) {
-      if (v>i1)
-	time= times[v-1];
-      else if (loop || startani)
-	time= times[i2];
-      else return false;
-      // interval!=0
-    } else {
-      while (t<times[v] && v>i1)
-	v--;
-      if (t<times[v]) {
-	if (loop || startani) v=i2;
-	else v= i1;
-      }
-      time= times[v];
+  } else {
+    miutil::miTime t = current;
+    t.addMin(int(dir * interval * 60));
+    if (dir > 0) {
+      while (t > times[v] && v < last)
+        v++;
+      if (wrap && t > times[v])
+        v = 0;
+    } else { // dir < 0
+      while (t < times[v] && v > 0)
+        v--;
+      if (wrap && t < times[v])
+        v = last;
     }
-  } else time= current;
+  }
 
-  startani= false;
+  startani = false;
+  time = times[v];
   return time != current;
 }
 
-void TimeSlider::insert(const std::string& datatype,
-                        const std::vector<miutil::miTime>& vt,
-                        bool use)
+bool TimeSlider::useDataType(const std::string& dt, bool ifUsed)
 {
-  tlist[datatype]= vt;
-  usetlist[datatype] = use;
-  updateList();
-  emit newTimes(orig_times);
+  tlist_t::const_iterator it = tlist.find(dt);
+  if (it == tlist.end())
+    return false;
+  if (ifUsed) {
+    usetlist_t::const_iterator ut = usetlist.find(dt);
+    if (ut == usetlist.end() || !ut->second)
+      return false;
+  }
+  if (it->second.empty())
+    return false;
+  orig_times = it->second;
+  dataTypeUsed = dt;
+  return true;
 }
+
+static const struct DataTypeUse
+{
+  std::string dataType;
+  bool ifUsed;
+} dataTypeOrder[] = {{"field", false}, {"sat", true},       {"obs", false},    {"obj", true},  {"product", false},
+                     {"vprof", false}, {"spectrum", false}, {"vcross", false}, {"sat", false}, {"obj", false}};
 
 void TimeSlider::updateList()
 {
   const int maxticks= 20;
 
-  times.clear();
-  if( tlist[dataType].size()>0 && usetlist[dataType]){
-    times = tlist[dataType];
-    dataTypeUsed = dataType;
+  orig_times.clear();
+
+  // FIXME this is very similar to bdiana_capi.cc:selectTime / BdianaMain::getTime
+  bool found = false;
+  if (!dataType.empty())
+    found = useDataType(dataType, true);
+  if (!found) {
+    for (const DataTypeUse& dtu : dataTypeOrder) {
+      if ((found = useDataType(dtu.dataType, dtu.ifUsed)))
+        break;
+    }
   }
-  else if( tlist["field"].size()>0 ){
-    times = tlist["field"];
-    dataTypeUsed = "field";
-  }
-  else if( tlist["sat"].size()>0 && usetlist["sat"]){
-    times = tlist["sat"];
-    dataTypeUsed = "sat";
-  }
-  else if( tlist["obs"].size()>0 ){
-    times = tlist["obs"];
-    dataTypeUsed = "obs";
-  }
-  else if ( tlist["obj"].size()>0 && usetlist["obj"]) {
-    times = tlist["obj"];
-    dataTypeUsed = "obj";
-  }
-  else if( tlist["product"].size()>0 ){
-    times = tlist["product"];
-    dataTypeUsed = "product";
-  }
-  else if( tlist["vprof"].size()>0 ){
-    times = tlist["vprof"];
-    dataTypeUsed = "vprof";
-  }
-  else if( tlist["spectrum"].size()>0 ){
-    times = tlist["spectrum"];
-    dataTypeUsed = "spectrum";
-  }
-  else if( tlist["vcross"].size()>0 ){
-    times = tlist["vcross"];
-    dataTypeUsed = "vcross";
-  }
-  else if ( tlist["sat"].size()>0) {
-    times = tlist["sat"];
-    dataTypeUsed = "sat";
-  }
-  else if ( tlist["obj"].size()>0) {
-    times = tlist["obj"];
-    dataTypeUsed = "obj";
-  }
-  else {
+  if (!found) {
     // Just use the first list of times in the collection.
-    map<std::string,vector<miutil::miTime> >::iterator it;
-    for (it = tlist.begin(); it != tlist.end(); ++it) {
-      if (it->second.size() > 0) {
-        times = it->second;
-        dataTypeUsed = it->first;
+    for (const auto& tt : tlist) {
+      if (useDataType(tt.first, false)) {
         break;
       }
     }
   }
 
-  orig_times = times; // orig_times = all times
-
-  if(useminmax){
-    vector<miutil::miTime>::iterator q;
-    for (q=times.begin(); q!=times.end() && *q<start; q++)
-	;
-    times.erase(times.begin(),q);
-
-    for (q=times.begin(); q!=times.end() && *q<stop; q++)
-      ;
-    if( q!=times.end() )
-      q++;
-    times.erase(q,times.end());
-
+  plottimes_t::const_iterator qs, qe;
+  if (useminmax) {
+    qs = std::lower_bound(orig_times.begin(), orig_times.end(), start);
+    qe = std::lower_bound(qs, orig_times.end(), stop);
+    if (qe != orig_times.end())
+      ++qe;
+  } else {
+    qs = orig_times.begin();
+    qe = orig_times.end();
   }
-
-
 
   // make sure productimes are included
-  vector<miutil::miTime> vpt= tlist["product"];
-  int pn= vpt.size();
-  if (pn>0){
-    for (int i=0; i<pn; i++){
-      vector<miutil::miTime>::iterator q;
-      for (q=times.begin(); q!=times.end() && *q<vpt[i]; q++)
-	;
-      if ((q==times.end()) || (vpt[i]!=*q))
-	times.insert(q, vpt[i]);
-    }
+  tlist_t::const_iterator pt = tlist.find("product");
+  plottimes_t timeset;
+  if (pt != tlist.end() && !pt->second.empty()) {
+    timeset.insert(qs, qe);
+    timeset.insert(pt->second.begin(), pt->second.end());
+    qs = timeset.begin();
+    qe = timeset.end();
   }
+  times = std::vector<miutil::miTime>(qs, qe);
 
-  int i,n;
-  n= times.size();
+  const int n= times.size();
   if (n>1) {
     // find time-intervals
     int iv, miniv=INT_MAX, maxiv=0;
-    for (i=1; i<n; i++){
+    for (int i=1; i<n; i++){
       iv= miutil::miTime::minDiff(times[i],times[i-1]);
-      if (iv<miniv) miniv= iv;
-      if (iv>maxiv) maxiv= iv;
+      if (iv<miniv)
+        miniv= iv;
+      if (iv>maxiv)
+        maxiv= iv;
     }
-    if (miniv<1) miniv= 1;
-     int meaniv = (miniv+maxiv)/2;
-     //HK added next line in order to avoid division by zero
-    if (meaniv<1) meaniv= 1;
+    if (miniv<1)
+      miniv= 1;
+    int meaniv = (miniv+maxiv)/2;
+    //HK added next line in order to avoid division by zero
+    if (meaniv<1)
+      meaniv= 1;
     // calculate reasonable tickmarks
     iv= 180/meaniv;
-    if (iv==0) iv= 1;
-    while (n/iv>maxticks) iv*= 2;
+    if (iv==0)
+      iv= 1;
+    while (n/iv>maxticks)
+      iv*= 2;
 
-    // qt4 fix: Edited the line below (old line commented out)
-    setTickPosition(TicksBelow); //setTickmarks(TickSetting(Below));
+    setTickPosition(TicksBelow);
     setTickInterval(iv);
     setSingleStep(1);
     setPageStep(iv);
@@ -320,7 +291,7 @@ void TimeSlider::updateList()
     // and steps for interval-spinbox
     if(hourinterval<1) {
       if (hourinterval>interval)
-	emit minInterval(0);
+        emit minInterval(0);
       emit timeSteps(1,2);
     } else {
       emit timeSteps(int(hourinterval),int(2*hourinterval));
@@ -345,14 +316,17 @@ void TimeSlider::updateList()
   //  if (useminmax) setMinMax(start,stop);
 }
 
-void TimeSlider::setTime(const miutil::miTime& t){
+void TimeSlider::setTime(const miutil::miTime& t)
+{
   set(t);
 }
 
-void TimeSlider::setTime(const std::string& datatype, const miutil::miTime& t)
+bool TimeSlider::setTimeForDataType(const std::string& datatype, const miutil::miTime& t)
 {
-  if (datatype == dataTypeUsed)
-    set(t);
+  if (datatype != dataTypeUsed)
+    return false;
+  set(t);
+  return true;
 }
 
 
@@ -360,10 +334,11 @@ void TimeSlider::setTime(const std::string& datatype, const miutil::miTime& t)
 // changes in the total timeseries. Try to keep current
 // time close to previous selected time - if that is impossible,
 // choose time nearest nowtime - and last resort: first time
-void TimeSlider::setFirstTime(const miutil::miTime& t){
+void TimeSlider::setFirstTime(const miutil::miTime& t)
+{
   miutil::miTime ptime;
   miutil::miTime now = miutil::miTime::nowTime();
-  if (t.undef()){ // only very first time we enter setFirstTime
+  if (t.undef()) { // only very first time we enter setFirstTime
     ptime= now;  // try to choose nowtime
   } else
     ptime= t;
@@ -373,31 +348,33 @@ void TimeSlider::setFirstTime(const miutil::miTime& t){
 
   for (i=0; i<n && times[i]<ptime; i++)
     ;
-  if (i==n) i= n-1;
+  if (i==n)
+    i= n-1;
 
-  if(times[i]==ptime){ // exact time
+  if (times[i] == ptime) { // exact time
     setSliderValue(i);
-  } else if (i>=n-1 || i==0){ // previous time outside interval
+  } else if (i>=n-1 || i==0) { // previous time outside interval
     // check if nowtime inside interval
-    if (now>=times[0] && now<=times[n-1]){
+    if (now>=times[0] && now<=times[n-1]) {
       for (i=0; i<n && times[i]<now; i++)
-	;
-      if (i==n) i= n-1;
+        ;
+      if (i==n)
+        i= n-1;
       setSliderValue(i);
 
     } else {
       // use time closest to nowtime
       if (now < times[0]) {
-	setSliderValue(0);
-      } else if (tlist["field"].size()==0) {
-	setSliderValue(n-1);
+        setSliderValue(0);
+      } else if (tlist["field"].size() == 0) {
+        setSliderValue(n-1);
       } else {
-	miutil::miTime tmax= times[n-1];
-	tmax.addHour(24);
-	if (now<tmax)
-	  setSliderValue(n-1);
-	else
-	  setSliderValue(0);
+        miutil::miTime tmax= times[n-1];
+        tmax.addHour(24);
+        if (now<tmax)
+          setSliderValue(n-1);
+        else
+          setSliderValue(0);
       }
     }
 
@@ -407,7 +384,8 @@ void TimeSlider::setFirstTime(const miutil::miTime& t){
     int psec= miutil::miTime::secDiff(ptime,times[i-1]);
     if (nsec < psec)
       setSliderValue(i);
-    else setSliderValue(i-1);
+    else
+      setSliderValue(i-1);
   }
 
   emit sliderSet();
@@ -416,43 +394,51 @@ void TimeSlider::setFirstTime(const miutil::miTime& t){
 
 // Set slider to value v (if legal value)
 // Remember corresponding miutil::miTime as prevtime.
-bool TimeSlider::setSliderValue(const int v)
+bool TimeSlider::setSliderValue(int v)
 {
   int n= times.size();
-  if (v>=0 && v<n){
+  if (v>=0 && v<n) {
     setValue(v);
-    prevtime= times[v];
-  } else return false;
-  return true;
+    prevtime = times[v];
+    return true;
+  } else {
+    return false;
+  }
 }
 
 
 // set slider to value corresponding to a miutil::miTime
 // For illegal values: do nothing
-void TimeSlider::set(const miutil::miTime& t){
+void TimeSlider::set(const miutil::miTime& t)
+{
   int n= times.size();
   int v=-1, i;
-  for (i=0; i<n && times[i]<t; i++)
-    ;
-  if ((i<n) && (t==times[i])) v=i;
+  for (i=0; i<n && times[i]<t; i++) {
+  }
+  if ((i<n) && (t==times[i]))
+    v=i;
 
   setSliderValue(v);
 }
 
-void TimeSlider::useData(std::string datatype){
+void TimeSlider::insert(const std::string& datatype, const plottimes_t& vt, bool use)
+{
+  tlist[datatype] = vt;
+  usetlist[datatype] = use;
+  updateList();
+  Q_EMIT newTimes(orig_times);
+}
+
+void TimeSlider::useData(const std::string& datatype)
+{
   dataType = datatype;
   updateList();
-  emit newTimes(orig_times);
-
+  Q_EMIT newTimes(orig_times);
 }
 
 void TimeSlider::deleteType(const std::string& type)
 {
-  map< std::string, vector<miutil::miTime> >::iterator p    = tlist.begin();
-  map< std::string, vector<miutil::miTime> >::iterator pend = tlist.end();
-
-  while( p!=pend && type!=p->first ) p++;
-  if(p!=pend)
+  tlist_t::iterator p = tlist.find(type);
+  if (p != tlist.end())
     tlist.erase(p);
-
 }

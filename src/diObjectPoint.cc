@@ -29,11 +29,11 @@
 
 /* Created at Thu Jul 18 14:14:53 2002 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diObjectPoint.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #define MILOGGER_CATEGORY "diana.ObjectPoint"
 #include <miLogger/miLogging.h>
@@ -61,8 +61,7 @@ bool ObjectPoint::operator==(const ObjectPoint &rhs) const
 
 float ObjectPoint::distSquared(float xm, float ym) const
 {
-  const float dx = mXY.x() - xm, dy = mXY.y() - ym;
-  return dx*dx + dy*dy;
+  return miutil::absval2(mXY.x() - xm, mXY.y() - ym);
 }
 
 bool ObjectPoint::isInRectangle(float xm, float ym, float fdeltaw) const

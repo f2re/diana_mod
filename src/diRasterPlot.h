@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,65 +30,35 @@
 #ifndef RASTERPLOT_H
 #define RASTERPLOT_H 1
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include "diPoint.h"
+#include "diField/diGridReprojection.h"
+#include "diField/diArea.h"
 
-#include <diField/diArea.h>
 #include <QImage>
-#include <boost/shared_array.hpp>
 
 class DiPainter;
-class StaticPlot;
+class PlotArea;
 
-class RasterPlot {
+class RasterPlot : protected GridReprojectionCB {
 protected:
   RasterPlot();
-  ~RasterPlot();
+  virtual ~RasterPlot();
 
-  //! must provide access to the map area
-  virtual StaticPlot* rasterStaticPlot() = 0;
-
-  //! must provide access to the raster data grid
+  virtual const PlotArea& rasterPlotArea() = 0;
   virtual const GridArea& rasterArea() = 0;
+  virtual void rasterPixels(int n, const diutil::PointD& xy0, const diutil::PointD& dxy, QRgb* pixels) = 0;
 
-  //! must be implmented to create an image of the raster data matching scaledArea()
-  virtual QImage rasterScaledImage(const GridArea& scar, int scale) = 0;
+public:
+  QImage rasterPaint();
 
-  void rasterClear();
+protected:
+  // implementations for PixelReprojectionCB
+  void pixelLine(const diutil::PointI& s0, const diutil::PointD& xyf0, const diutil::PointD& dxyf, int w) override;
+  QRgb* pixels(const diutil::PointI& s);
 
-  // update image if necessary, then paint
-  void rasterPaint(DiPainter* gl);
-
-private:
-  int calculateScaleFactor();
-  void updateImage();
-  void getGridPoints();
-  diutil::Rect_v checkVisible();
-
-private:
-  Projection mMapProjection;
-  bool mSimilarProjection;
-  GridArea mAreaScaled;
-  QImage mImageScaled;
-  int mScaleFactor;
-
-  size_t mNPositions;
-  boost::shared_array<float> mPositionsXY;
+//private:
+  QImage cached_;
 };
-
-// ========================================================================
-
-namespace diutil {
-
-bool tile_front(const XY& left, const XY& mid, const XY& right);
-
-Rect_v select_tiles(const Rect& rect, const GridArea& grid,
-    boost::shared_array<float> gridPositionsXY,
-    const Rectangle& r_view, bool select_front);
-
-} // namespace diutil
 
 #endif // RASTERPLOT_H

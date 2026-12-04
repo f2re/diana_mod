@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,23 +27,34 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include <diEditItemManager.h>
-#include "diGLPainter.h"
-#include <diPlotModule.h>
-#include <EditItems/drawingstylemanager.h>
-#include <EditItems/editcomposite.h>
-#include <EditItems/edititembase.h>
-#include <EditItems/editpolyline.h>
-#include <EditItems/editsymbol.h>
-#include <EditItems/edittext.h>
-#include <EditItems/itemgroup.h>
-#include <EditItems/kml.h>
-#include <EditItems/properties.h>
-#include <EditItems/style.h>
-#include <EditItems/toolbar.h>
-#include <qtMainWindow.h>
+#include "diEditItemManager.h"
 
-#include <puTools/miSetupParser.h>
+#include "EditItems/drawingstylemanager.h"
+#include "EditItems/editcomposite.h"
+#include "EditItems/edititembase.h"
+#include "EditItems/editpolyline.h"
+#include "EditItems/editsymbol.h"
+#include "EditItems/edittext.h"
+#include "EditItems/itemgroup.h"
+#include "EditItems/kml.h"
+#include "EditItems/properties.h"
+#include "EditItems/toolbar.h"
+#include "diEventResult.h"
+#include "diGLPainter.h"
+#include "diGlUtilities.h"
+#include "diPlotModule.h"
+#include "diStaticPlot.h"
+#include "miSetupParser.h"
+#include "qtMainWindow.h"
+
+#include <puTools/miStringFunctions.h>
+
+#include <QAction>
+#include <QApplication>
+#include <QMenu>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QToolTip>
 
 #define MILOGGER_CATEGORY "diana.EditItemManager"
 #include <miLogger/miLogging.h>
@@ -52,18 +63,29 @@
 #include "paint_create_polyline.xpm"
 #include "paint_create_symbol.xpm"
 #include "paint_create_text.xpm"
+#include "paint_create_composite.xpm"
 
 #define PLOTM PlotModule::instance()
 
-using namespace std;
 using namespace miutil;
+
+namespace {
+EditItems::ItemGroup* scratchGroup(const QMap<QString, EditItems::ItemGroup *>& groups)
+{
+  const QMap<QString, EditItems::ItemGroup *>::const_iterator itS = groups.find("scratch");
+  if (itS != groups.end())
+    return itS.value();
+  else
+    return 0;
+}
+} // namespace
 
 class UndoView : public QUndoView
 {
 public:
   UndoView(QUndoStack *undoStack) : QUndoView(undoStack) {}
 private:
-  virtual void keyPressEvent(QKeyEvent *event)
+  void keyPressEvent(QKeyEvent *event) override
   {
     // to avoid crash, support only basic keyboard navigation
     if (event->matches(QKeySequence::MoveToPreviousLine) || event->matches(QKeySequence::MoveToNextLine))
@@ -76,18 +98,16 @@ private:
 EditItemManager *EditItemManager::self_ = 0;
 
 EditItemManager::EditItemManager()
-  : selectingOnly_(true)
+  : incompleteItem_(0)
+  , selectingOnly_(true)
   , repaintNeeded_(false)
   , skipRepaint_(false)
   , hitOffset_(0)
-  , undoView_(0)
   , itemChangeNotificationEnabled_(false)
-  , itemsVisibilityForced_(false)
 {
   // Create a default inactive layer group.
   itemGroups_["scratch"] = new EditItems::ItemGroup("scratch", true, false);
 
-  connect(this, SIGNAL(itemAdded(DrawingItemBase *)), SIGNAL(timesUpdated()));
   connect(this, SIGNAL(selectionChanged()), SLOT(handleSelectionChange()));
   connect(this, SIGNAL(incompleteEditing(bool)), SLOT(startStopEditing(bool)));
 
@@ -104,16 +124,18 @@ EditItemManager::EditItemManager()
   cutAction_->setShortcut(tr("Ctrl+X"));
   pasteAction_ = new QAction(tr("Paste"), this);
   pasteAction_->setShortcut(QKeySequence::Paste);
+  lowerAction_ = new QAction(tr("Lower"), this);
+  lowerAction_->setShortcut(tr("Ctrl+PgDown"));
+  raiseAction_ = new QAction(tr("Raise"), this);
+  raiseAction_->setShortcut(tr("Ctrl+PgUp"));
   joinAction_ = new QAction(tr("Join"), this);
   joinAction_->setShortcut(QString("J"));
   unjoinAction_ = new QAction(tr("Unjoin"), this);
   unjoinAction_->setShortcut(tr("Ctrl+J"));
   toggleReversedAction_ = new QAction(tr("Toggle Reversed"), this);
   toggleReversedAction_->setShortcut(QString("R"));
-  editPropertiesAction_ = new QAction(tr("Edit P&roperties..."), this);
+  editPropertiesAction_ = new QAction(tr("&Edit..."), this);
   editPropertiesAction_->setShortcut(tr("Ctrl+R"));
-  editStyleAction_ = new QAction(tr("Edit Style..."), this);
-  //editStyleAction->setShortcut(tr("Ctrl+Y")); // ### already in use?
   undoAction_ = undoStack_.createUndoAction(this);
   undoAction_->setIcon(qApp->style()->standardIcon(QStyle::SP_ArrowBack));
   redoAction_ = undoStack_.createRedoAction(this);
@@ -134,23 +156,29 @@ EditItemManager::EditItemManager()
   createTextAction_ = new QAction(QPixmap(paint_create_text_xpm), tr("Text"), this);
   createTextAction_->setCheckable(true);
 
-  createCompositeAction_ = new QAction(tr("Composite"), this);
+  createCompositeAction_ = new QAction(QPixmap(paint_create_composite_xpm), tr("SIGWX"), this);
   createCompositeAction_->setCheckable(true);
 
   connect(selectAllAction_, SIGNAL(triggered()), SLOT(selectAllItems()));
   connect(copyAction_, SIGNAL(triggered()), SLOT(copySelectedItems()));
   connect(cutAction_, SIGNAL(triggered()), SLOT(cutSelectedItems()));
   connect(pasteAction_, SIGNAL(triggered()), SLOT(pasteItems()));
+  connect(lowerAction_, SIGNAL(triggered()), SLOT(lowerSelectedItems()));
+  connect(raiseAction_, SIGNAL(triggered()), SLOT(raiseSelectedItems()));
   connect(joinAction_, SIGNAL(triggered()), SLOT(joinSelectedItems()));
   connect(unjoinAction_, SIGNAL(triggered()), SLOT(unjoinSelectedItems()));
   connect(toggleReversedAction_, SIGNAL(triggered()), SLOT(toggleReversedForSelectedItems()));
   connect(editPropertiesAction_, SIGNAL(triggered()), SLOT(editProperties()));
-  connect(editStyleAction_, SIGNAL(triggered()), SLOT(editStyle()));
   connect(selectAction_, SIGNAL(triggered()), SLOT(setSelectMode()));
   connect(createPolyLineAction_, SIGNAL(triggered()), SLOT(setCreatePolyLineMode()));
   connect(createSymbolAction_, SIGNAL(triggered()), SLOT(setCreateSymbolMode()));
   connect(createTextAction_, SIGNAL(triggered()), SLOT(setCreateTextMode()));
   connect(createCompositeAction_, SIGNAL(triggered()), SLOT(setCreateCompositeMode()));
+
+  connect(DrawingManager::instance(), SIGNAL(itemsHovered(const QList<DrawingItemBase *> &)),
+          SLOT(showItemInformation(const QList<DrawingItemBase *> &)));
+  connect(this, SIGNAL(itemsHovered(const QList<DrawingItemBase *> &)),
+                SLOT(showItemInformation(const QList<DrawingItemBase *> &)));
 
   setSelectMode();
   setEnabled(true);
@@ -171,7 +199,7 @@ EditItemManager *EditItemManager::instance()
 
 bool EditItemManager::parseSetup()
 {
-  vector<string> section;
+  std::vector<std::string> section;
 
   if (!SetupParser::getSection("DRAWING", section))
     METLIBS_LOG_WARN("No DRAWING section.");
@@ -179,11 +207,11 @@ bool EditItemManager::parseSetup()
   for (unsigned int i = 0; i < section.size(); ++i) {
 
     // Split the line into tokens.
-    vector<string> tokens = miutil::split_protected(section[i], '\"', '\"', " ", true);
+    std::vector<std::string> tokens = miutil::split_protected(section[i], '\"', '\"', " ", true);
     QHash<QString, QString> items;
 
     for (unsigned int j = 0; j < tokens.size(); ++j) {
-      string key, value;
+      std::string key, value;
       SetupParser::splitKeyValue(tokens[j], key, value);
       items[QString::fromStdString(key)] = QString::fromStdString(value);
     }
@@ -205,6 +233,28 @@ bool EditItemManager::parseSetup()
       QStringList values = items.value("show-property-sections-editing").split(",");
       Properties::PropertiesEditor::instance()->setPropertyRules("show-editing", values);
     }
+    if (items.contains("common-properties")) {
+      QStringList values = items.value("common-properties").split(",");
+      Properties::PropertiesEditor::instance()->setPropertyRules("common-properties", values);
+    }
+    if (items.contains("show-tooltips-drawing")) {
+      QStringList values = items.value("show-tooltips-drawing").split(",");
+      tooltipDrawingProperties = values.toSet();
+    }
+    if (items.contains("show-tooltips-editing")) {
+      QStringList values = items.value("show-tooltips-editing").split(",");
+      tooltipEditingProperties = values.toSet();
+    }
+    if (items.contains("tooltips-merge-identical")) {
+      QStringList values = items.value("tooltips-merge-identical").split(",");
+      foreach (const QString &value, values) {
+        QStringList pieces = value.split("|");
+        if (pieces.size() > 2) {
+          QString replacement = pieces.takeLast();
+          tooltipMergeRules[replacement] = pieces;
+        }
+      }
+    }
   }
 
   // Let the base class parse the section of the setup file.
@@ -216,7 +266,7 @@ void EditItemManager::setEditing(bool enable)
   Manager::setEditing(enable);
 
   // Enable the scratch layer if editing is enabled; otherwise disable it.
-  itemGroups_.value("scratch")->setActive(enable);
+  scratchGroup(itemGroups_)->setActive(enable);
 
   selectingOnly_ = !enable;
 
@@ -249,19 +299,9 @@ void EditItemManager::setEditing(bool enable)
 /**
  * Ignores any plot commands passed as a vector of strings.
  */
-bool EditItemManager::processInput(const std::vector<std::string>& inp)
+bool EditItemManager::processInput(const PlotCommand_cpv&)
 {
   return false;
-}
-
-QUndoView *EditItemManager::getUndoView()
-{
-  if (!undoView_) {
-    undoView_ = new UndoView(&undoStack_);
-    undoView_->setWindowTitle("Drawing tool undo/redo stack");
-  }
-
-  return undoView_;
 }
 
 // Adds an item to the scene. \a incomplete indicates whether the item is in the process of being manually placed.
@@ -279,7 +319,7 @@ void EditItemManager::addItem(DrawingItemBase *item, bool incomplete, bool skipR
     if (!item->getLatLonPoints().isEmpty())
       setFromLatLonPoints(item, item->getLatLonPoints()); // obtain screen coords from geo coords
 
-    itemGroups_.value("scratch")->addItem(item);
+    scratchGroup(itemGroups_)->addItem(item);
     emit itemAdded(item);
   }
 
@@ -290,35 +330,14 @@ void EditItemManager::addItem(DrawingItemBase *item, bool incomplete, bool skipR
 DrawingItemBase *EditItemManager::createItem(const QString &type)
 {
   EditItemBase *item = 0;
-  if (type == "PolyLine") {
+  if (type == "PolyLine")
     item = new EditItem_PolyLine::PolyLine();
-  } else if (type == "Symbol") {
+  else if (type == "Symbol")
     item = new EditItem_Symbol::Symbol();
-  } else if (type == "Text") {
+  else if (type == "Text")
     item = new EditItem_Text::Text();
-  } else if (type == "Composite") {
+  else if (type == "Composite")
     item = new EditItem_Composite::Composite();
-  }
-  return Drawing(item);
-}
-
-DrawingItemBase *EditItemManager::createItemFromVarMap(const QVariantMap &vmap, QString &error)
-{
-  Q_ASSERT(!vmap.empty());
-  Q_ASSERT(vmap.contains("type"));
-  Q_ASSERT(vmap.value("type").canConvert(QVariant::String));
-
-  QString type = vmap.value("type").toString().split("::").last();
-  DrawingItemBase *item = createItem(type);
-
-  if (item) {
-    item->setProperties(vmap);
-    setFromLatLonPoints(item, item->getLatLonPoints());
-
-    EditItem_Composite::Composite *c = dynamic_cast<EditItem_Composite::Composite *>(item);
-    if (c)
-      c->createElements();
-  }
 
   return Drawing(item);
 }
@@ -335,7 +354,8 @@ void EditItemManager::removeItem(DrawingItemBase *item)
   // an undo command.
   item->setLatLonPoints(getLatLonPoints(item));
 
-  itemGroups_.value("scratch")->removeItem(item);
+  scratchGroup(itemGroups_)->removeItem(item);
+
   hitItems_.removeOne(item);
   deselectItem(item);
 
@@ -361,11 +381,6 @@ void EditItemManager::reset()
   undoStack_.clear();
 }
 
-QUndoStack * EditItemManager::undoStack()
-{
-  return &undoStack_;
-}
-
 void EditItemManager::mousePress(QMouseEvent *event)
 {
   if (hasIncompleteItem()) {
@@ -374,43 +389,41 @@ void EditItemManager::mousePress(QMouseEvent *event)
   }
 
   QSet<DrawingItemBase *> selItems = selectedItems().toSet();
-  const QSet<DrawingItemBase *> origSelItems(selItems);
 
+  // TODO why not use hitItems_, which is updated in mouseMove?
   QList<DrawingItemBase *> missedItems;
-  const QList<DrawingItemBase *> hitItems = findHitItems(event->pos(), missedItems);
-  if (!hitItems.empty())
-    hitItem_ = hitItems.first(); // consider only this item to be hit
-  else
-    hitItem_ = 0;
+  const QList<DrawingItemBase *> hitItems = findHitItems(event->pos(), hitItemTypes_, missedItems);
+  DrawingItemBase * hitItem = !hitItems.empty() ? hitItems.first() : 0; // consider only this item to be hit
 
-  const bool hitSelItem = selItems.contains(hitItem_); // whether an already selected item was hit
+  const bool hitSelItem = selItems.contains(hitItem); // whether an already selected item was hit
   const bool selectMulti = event->modifiers() & Qt::ControlModifier;
 
   repaintNeeded_ = false;
 
   // update selection and hit status
-  if (!(hitSelItem || (hitItem_ && selectMulti))) {
+  if (!(hitSelItem || (hitItem && selectMulti))) {
     deselectAllItems();
   } else if (selectMulti && hitSelItem && (selItems.size() > 1)) {
-    deselectItem(hitItem_);
+    deselectItem(hitItem);
   }
 
-  if (hitItem_) { // an item is still considered hit
-    selectItem(hitItem_); // ensure the hit item is selected (it might already be)
+  if (hitItem) { // an item is still considered hit
+    selectItem(hitItem); // ensure the hit item is selected (it might already be)
 
     // send mouse press to the hit item
     bool multiItemOp = false;
 
     bool rpn = false;
-    Editing(hitItem_)->mousePress(event, rpn, &multiItemOp);
-    if (rpn) repaintNeeded_ = true;
+    Editing(hitItem)->mousePress(event, rpn, &multiItemOp);
+    if (rpn)
+      repaintNeeded_ = true;
 
     if (multiItemOp) {
       // send the mouse press to other selected items
       // (note that these are not allowed to modify item sets, nor requesting items to be copied,
       // nor does it make sense for them to flag the event as the beginning of a potential multi-item operation)
       foreach (DrawingItemBase *item, selItems) {
-        if (item != hitItem_) {
+        if (item != hitItem) {
           rpn = false;
           Editing(item)->mousePress(event, rpn);
           if (rpn)
@@ -496,37 +509,41 @@ void EditItemManager::mouseMove(QMouseEvent *event)
   if (hover) {
     lastHoverPos_ = event->pos();
     QList<DrawingItemBase *> missedItems;
-    const QList<DrawingItemBase *> hitItems = findHitItems(lastHoverPos_, missedItems);
-    foreach (DrawingItemBase *hitItem, hitItems)
+    const QList<DrawingItemBase *> hitItems = findHitItems(lastHoverPos_, hitItemTypes_, missedItems);
+    Q_FOREACH (DrawingItemBase *hitItem, hitItems)
       Editing(hitItem)->updateHoverPos(lastHoverPos_);
-    foreach (DrawingItemBase *missedItem, missedItems)
+    Q_FOREACH (DrawingItemBase *missedItem, missedItems)
       Editing(missedItem)->updateHoverPos(QPoint(-1, -1));
 
     if (!hitItems.empty()) {
       hitItems_ = hitItems;
 
-      // send mouse hover event to the hover item
-      Editing(hitItems_.first())->mouseHover(event, rpn, selectingOnly_);
-      if (rpn) repaintNeeded_ = true;
+      // Send a mouse hover event to the first hover item.
+      Editing(hitItem())->mouseHover(event, rpn, selectingOnly_);
+      if (rpn)
+        repaintNeeded_ = true;
+      Q_EMIT itemsHovered(hitItems_);
     } else if (!origHitItems.isEmpty()) {
       Editing(origHitItems.first())->mouseHover(event, rpn, selectingOnly_);
-      if (rpn) repaintNeeded_ = true;
+      if (rpn)
+        repaintNeeded_ = true;
     }
   } else {
     // send move event to all selected items
-    foreach (DrawingItemBase *item, selectedItems()) {
+    Q_FOREACH (DrawingItemBase *item, selectedItems()) {
       Editing(item)->mouseMove(event, rpn);
       item->setLatLonPoints(getLatLonPoints(item));
       // Call the item's method to process the event as a hover event in
       // order to allow polyline items to show coordinate tooltips.
       Editing(item)->mouseHover(event, rpn);
-      if (rpn) repaintNeeded_ = true;
+      if (rpn)
+        repaintNeeded_ = true;
     }
 
     adjustSelectedJoinPoints();
   }
 
-  if (hitItems_ != origHitItems)
+  if (!repaintNeeded_ && hitItems_ != origHitItems)
     repaintNeeded_ = true;
 }
 
@@ -542,16 +559,18 @@ void EditItemManager::incompleteMouseMove(QMouseEvent *event)
     bool rpn = false;
     Editing(incompleteItem_)->incompleteMouseHover(event, rpn);
     incompleteItem_->setLatLonPoints(getLatLonPoints(incompleteItem_));
-    if (rpn) repaintNeeded_ = true;
-    if (incompleteItem_->hit(event->pos(), false))
+    if (rpn)
+      repaintNeeded_ = true;
+    if (incompleteItem_->hit(event->pos(), false) != DrawingItemBase::None)
       hitItems_ = QList<DrawingItemBase *>() << incompleteItem_;
   } else {
     bool rpn = false;
     Editing(incompleteItem_)->incompleteMouseMove(event, rpn);
-    if (rpn) repaintNeeded_ = true;
+    if (rpn)
+      repaintNeeded_ = true;
   }
 
-  if (hitItems_ != origHitItems)
+  if (!repaintNeeded_ && hitItems_ != origHitItems)
     repaintNeeded_ = true;
 }
 
@@ -563,7 +582,7 @@ void EditItemManager::mouseDoubleClick(QMouseEvent *event)
   }
 
   QList<DrawingItemBase *> missedItems;
-  const QList<DrawingItemBase *> hitItems = findHitItems(event->pos(), missedItems);
+  const QList<DrawingItemBase *> hitItems = findHitItems(event->pos(), hitItemTypes_, missedItems);
   if (!hitItems.empty()) {
     bool rpn = false;
     Editing(hitItems.first())->mouseDoubleClick(event, rpn);
@@ -588,15 +607,6 @@ void EditItemManager::incompleteMouseDoubleClick(QMouseEvent *event)
   }
 }
 
-static DrawingItemBase *idToItem(const QSet<DrawingItemBase *> &items, int id)
-{
-  foreach (DrawingItemBase *item, items) {
-    if (id == item->id())
-      return item;
-  }
-  return 0;
-}
-
 void EditItemManager::keyPress(QKeyEvent *event)
 {
   if (hasIncompleteItem()) {
@@ -612,29 +622,42 @@ void EditItemManager::keyPress(QKeyEvent *event)
     return;
   }
 
-  const QSet<DrawingItemBase *> origSelItems = selectedItems().toSet();
-  QSet<int> origSelIds;
-  foreach (const DrawingItemBase *item, origSelItems)
-    origSelIds.insert(item->id());
+  if (event->key() == Qt::Key_Menu) {
+    QPoint globalPos = QCursor::pos();
+    openContextMenu(QPoint(-1, -1), globalPos);
+    event->accept();
+    return;
+  }
 
-  // process each of the originally selected items
-  foreach (int origSelId, origSelIds) {
+  // Process each of the selected items and any currently hovered item.
+  bool handledHover = false;
+  DrawingItemBase *hoverItem = hitItem();
 
-    // At this point, the item may or may not exist (it may have been removed
-    // in an earlier iteration). If it still exists, pass the event to it.
-    DrawingItemBase *origSelItem = idToItem(origSelItems, origSelId);
+  foreach (DrawingItemBase *item, selectedItems()) {
 
-    if (origSelItem) {
-      bool rpn = false;
-      Editing(origSelItem)->keyPress(event, rpn);
+    bool rpn = false;
+    Editing(item)->keyPress(event, rpn);
 
-      // If the item needs to be repainted, take that as a hint for us to
-      // update its geographic coordinates.
-      if (rpn)
-        origSelItem->setLatLonPoints(getLatLonPoints(origSelItem));
+    // If the item needs to be repainted, take that as a hint for us to
+    // update its geographic coordinates.
+    if (rpn)
+      item->setLatLonPoints(getLatLonPoints(item));
 
-      adjustSelectedJoinPoints();
-    }
+    adjustSelectedJoinPoints();
+
+    if (item == hoverItem)
+      handledHover = true;
+  }
+
+  // Handle the hovered item if it wasn't a selected item.
+  if (hoverItem && !handledHover) {
+    bool rpn = false;
+    Editing(hoverItem)->keyPress(event, rpn);
+
+    if (rpn)
+      hoverItem->setLatLonPoints(getLatLonPoints(hoverItem));
+
+    adjustSelectedJoinPoints();
   }
 }
 
@@ -663,7 +686,7 @@ void EditItemManager::plot(DiGLPainter* gl, bool under, bool over)
 
   // Apply a transformation so that the items can be plotted with screen coordinates
   // while everything else is plotted in map coordinates.
-  gl->PushMatrix();
+  diutil::GlMatrixPushPop pushpop(gl);
   gl->Translatef(editRect_.x1, editRect_.y1, 0.0);
   gl->Scalef(PLOTM->getStaticPlot()->getPhysToMapScaleX(),
       PLOTM->getStaticPlot()->getPhysToMapScaleY(), 1.0);
@@ -671,30 +694,27 @@ void EditItemManager::plot(DiGLPainter* gl, bool under, bool over)
   const QSet<DrawingItemBase *> selItems = selectedItems().toSet();
 
   QList<DrawingItemBase *> items = allItems();
-  qStableSort(items.begin(), items.end(), DrawingManager::itemCompare());
+  DrawingItemBase * hit = hitItem();
 
   foreach (DrawingItemBase *item, items) {
     EditItemBase::DrawModes modes = EditItemBase::Normal;
     if (isEditing()) {
       if (selItems.contains(item))
         modes |= EditItemBase::Selected;
-      if ((!hitItems_.isEmpty()) && (item == hitItems_.first()))
+      if (item == hit)
         modes |= EditItemBase::Hovered;
     }
-    if (itemsVisibilityForced_ || isItemVisible(item)) {
+    if (isItemVisible(item)) {
       applyPlotOptions(gl, item);
       setFromLatLonPoints(item, item->getLatLonPoints());
-      Editing(item)->draw(gl, modes, false, EditItemsStyle::StyleEditor::instance()->isVisible());
+      Editing(item)->draw(gl, modes, false, Properties::PropertiesEditor::instance()->isVisible());
     }
   }
 
   if (hasIncompleteItem()) { // note that only complete items may be selected
     setFromLatLonPoints(incompleteItem_, incompleteItem_->getLatLonPoints());
-    Editing(incompleteItem_)->draw(gl,
-          ((!hitItems_.isEmpty()) && (incompleteItem_ == hitItems_.first())) ? EditItemBase::Hovered : EditItemBase::Normal, true);
+    Editing(incompleteItem_)->draw(gl, incompleteItem_ == hit ? EditItemBase::Hovered : EditItemBase::Normal, true);
   }
-
-  gl->PopMatrix();
 }
 
 void EditItemManager::undo()
@@ -710,7 +730,7 @@ void EditItemManager::redo()
 void EditItemManager::repaint()
 {
   if (!skipRepaint_)
-    emit repaintNeeded();
+    Q_EMIT repaintNeeded(false);
 }
 
 bool EditItemManager::hasIncompleteItem() const
@@ -728,11 +748,11 @@ bool EditItemManager::canUndo() const
   return undoStack_.canUndo();
 }
 
-bool EditItemManager::canRedo() const
-{
-  return undoStack_.canRedo();
-}
-
+/**
+ * Returns a list of all drawing items from all item groups. The items from
+ * each group will be returned in the order in which they are stored.
+ * The overall order is determined by the name of each item group.
+ */
 QList<DrawingItemBase *> EditItemManager::allItems() const
 {
   QList<DrawingItemBase *> items;
@@ -743,17 +763,31 @@ QList<DrawingItemBase *> EditItemManager::allItems() const
   return items;
 }
 
-QList<DrawingItemBase *> EditItemManager::findHitItems(const QPointF &pos, QList<DrawingItemBase *> &missedItems) const
+QList<DrawingItemBase *> EditItemManager::findHitItems(const QPointF &pos,
+    QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > &hitItemTypes,
+    QList<DrawingItemBase *> &missedItems) const
 {
-  QList<DrawingItemBase *> hitItems;
-  foreach (DrawingItemBase *item, allItems()) {
-    if ((!itemsVisibilityForced_) && (!item->isVisible()))
+  hitItemTypes.clear();
+
+  QList<DrawingItemBase *> all = allItems();
+  QList<DrawingItemBase *>::const_iterator it = all.constEnd();
+  while (it != all.constBegin()) {
+    --it;
+    DrawingItemBase *item = *it;
+    if (!item->isVisible())
       continue;
-    if (item->hit(pos, true))
-      hitItems.append(item);
+    DrawingItemBase::HitType type = item->hit(pos, true);
+    if (type != DrawingItemBase::None)
+      hitItemTypes[type].append(item);
     else
       missedItems.append(item);
   }
+
+  // Create a list of hit items in order of priority.
+  QList<DrawingItemBase *> hitItems;
+  hitItems += hitItemTypes.value(DrawingItemBase::Point);
+  hitItems += hitItemTypes.value(DrawingItemBase::Line);
+  hitItems += hitItemTypes.value(DrawingItemBase::Area);
 
   if (hitItems.size() > 1) { // rotate list
     const int steps = hitOffset_ % hitItems.size();
@@ -788,7 +822,7 @@ void EditItemManager::abortEditing()
     hitItems_.clear();
 
     emit incompleteEditing(false);
-    emit repaintNeeded();
+    Q_EMIT repaintNeeded(false);
   }
 }
 
@@ -870,7 +904,6 @@ QHash<EditItemManager::Action, QAction*> EditItemManager::actions()
   a[Copy] = copyAction_;
   a[Paste] = pasteAction_;
   a[EditProperties] = editPropertiesAction_;
-  a[EditStyle] = editStyleAction_;
   a[Undo] = undoAction_;
   a[Redo] = redoAction_;
   a[Select] = selectAction_;
@@ -883,19 +916,7 @@ QHash<EditItemManager::Action, QAction*> EditItemManager::actions()
 
 void EditItemManager::editProperties()
 {
-  QList<DrawingItemBase *> selItems = selectedItems();
-  if (selItems.isEmpty())
-    return;
-
-  // NOTE: we only support editing properties for one item at a time for now
-  DrawingItemBase *item = selItems.first();
-  if (Properties::PropertiesEditor::instance()->edit(item))
-    repaint();
-}
-
-void EditItemManager::editStyle()
-{
-  EditItemsStyle::StyleEditor::instance()->edit(selectedItems().toSet());
+  Properties::PropertiesEditor::instance()->edit(selectedItems());
 }
 
 // Sets the style type of the currently selected items.
@@ -913,24 +934,21 @@ void EditItemManager::setStyleType()
 
 void EditItemManager::updateActions()
 {
-  const QSet<DrawingItemBase *> selItems = selectedItems().toSet();
+  const QList<DrawingItemBase *> selItems = selectedItems();
   selectAllAction_->setEnabled(allItems().size() > 0);
-  cutAction_->setEnabled(selItems.size() > 0);
-  copyAction_->setEnabled(selItems.size() > 0);
+  cutAction_->setEnabled(!selItems.isEmpty());
+  copyAction_->setEnabled(!selItems.isEmpty());
   pasteAction_->setEnabled(QApplication::clipboard()->mimeData()->hasFormat("application/x-diana-object"));
+  lowerAction_->setEnabled(!selItems.isEmpty());
+  raiseAction_->setEnabled(!selItems.isEmpty());
   editPropertiesAction_->setEnabled(selItems.size() == 1);
-  editStyleAction_->setEnabled(selItems.size() > 0);
 }
 
 void EditItemManager::updateTimes()
 {
-  // Let other components know about any changes to item times.
-  emit timesUpdated();
-
   // Update the visibility of items based on the current plot time.
-  miutil::miTime time;
-  PLOTM->getPlotTime(time);
-  prepare(time);
+  const miutil::miTime& time = PLOTM->getPlotTime();
+  changeTime(time);
 }
 
 void EditItemManager::updateActionsAndTimes()
@@ -997,16 +1015,36 @@ void EditItemManager::emitItemChanged() const
   }
 }
 
-void EditItemManager::setItemsVisibilityForced(bool forced)
-{
-  itemsVisibilityForced_ = forced;
-  repaint(); // or a full handleLayersUpdate()?
-}
-
 QString EditItemManager::plotElementTag() const
 {
   return "EDITDRAWING";
 }
+
+namespace /* anonymous */ {
+
+QPointF getItemJoinPoint(DrawingItemBase *item)
+{
+  if (item->joinId() < 0)
+    return item->getPoints().first();
+  else
+    return item->getPoints().last();
+}
+
+void moveItemPoint(DrawingItemBase *item, const QPointF& joinPoint)
+{
+  if (EditItemBase* ei = Editing(item))
+    ei->movePointTo((item->joinId() < 0) ? 0 : item->getPoints().size() - 1, joinPoint);
+  else
+    METLIBS_LOG_WARN("item is not derived from EditItemBase");
+}
+
+void moveItemsPoint(const QList<DrawingItemBase*>& items, const QPointF& joinPoint)
+{
+  Q_FOREACH (DrawingItemBase *item, items)
+      moveItemPoint(item, joinPoint);
+}
+
+} // anonymous namespace
 
 // Updates joins by:
 // - updating the join count of joined items, and
@@ -1040,13 +1078,12 @@ void EditItemManager::updateJoins(bool updateJoinCountsOnly)
       QPointF joinPoint(QPolygonF(points).boundingRect().center()); // use center of bounding rect by default
       foreach (DrawingItemBase *item, join)
         if (Editing(item)->hoverPos() != QPoint(-1, -1)) { // use end point of hovered item instead
-          joinPoint = (item->joinId() < 0) ? item->getPoints().first() : item->getPoints().last();
+          joinPoint = getItemJoinPoint(item);
           break;
         }
 
       // move joined end points to join point
-      foreach (DrawingItemBase *item, join)
-        Editing(item)->movePointTo((item->joinId() < 0) ? 0 : item->getPoints().size() - 1, joinPoint);
+      moveItemsPoint(join, joinPoint);
     }
   }
 }
@@ -1074,26 +1111,23 @@ void EditItemManager::adjustSelectedJoinPoints()
     }
   }
 
-  const int hitJoinId = !hitItem_ ? 0 : hitItem_->joinId();
+  DrawingItemBase* hit = hitItem();
+  const int hitJoinId = hit ? hit->joinId() : 0;
 
   // loop over joins involving at least one selected item
-  foreach (int absJoinId, selJoins.keys()) {
+  Q_FOREACH (int absJoinId, selJoins.keys()) {
     if (absJoinId == qAbs(hitJoinId)) { // the hit item is part of this join
       // move the joined end points in this join to the joined end point of the hit item
-      const QPointF joinPoint = (hitJoinId < 0) ? hitItem_->getPoints().first() : hitItem_->getPoints().last();
-      foreach (DrawingItemBase *item, selJoins.value(absJoinId))
-        Editing(item)->movePointTo((item->joinId() < 0) ? 0 : item->getPoints().size() - 1, joinPoint);
-      if (unselJoins.contains(absJoinId)) {
-        foreach (DrawingItemBase *item, unselJoins.value(absJoinId))
-          Editing(item)->movePointTo((item->joinId() < 0) ? 0 : item->getPoints().size() - 1, joinPoint);
-      }
+      const QPointF joinPoint = getItemJoinPoint(hit);
+      moveItemsPoint(selJoins.value(absJoinId), joinPoint);
+      if (unselJoins.contains(absJoinId))
+        moveItemsPoint(unselJoins.value(absJoinId), joinPoint);
     } else { // the hit item is not part of this join
       // move the joined end points of the unselected items in this join to the joined end point of an arbitrary selected item
-      DrawingItemBase *firstSelItem = selJoins.value(absJoinId).first();
-      const QPointF joinPoint = (firstSelItem->joinId() < 0) ? firstSelItem->getPoints().first() : firstSelItem->getPoints().last();
       if (unselJoins.contains(absJoinId)) {
-        foreach (DrawingItemBase *item, unselJoins.value(absJoinId))
-          Editing(item)->movePointTo((item->joinId() < 0) ? 0 : item->getPoints().size() - 1, joinPoint);
+        DrawingItemBase *firstSelItem = selJoins.value(absJoinId).first();
+        const QPointF joinPoint = getItemJoinPoint(firstSelItem);
+        moveItemsPoint(unselJoins.value(absJoinId), joinPoint);
       }
     }
   }
@@ -1259,16 +1293,20 @@ void EditItemManager::toggleReversedForSelectedItems()
 {
   foreach (DrawingItemBase *item, selectedItems()) {
     const QVariantMap style = DrawingStyleManager::instance()->getStyle(item);
-    const bool reversed = style.value(DSP_reversed::name()).toBool();
+    const bool reversed = style.value("reversed").toBool();
     item->setProperty("style:reversed", !reversed);
   }
 }
 
-//static void clearCursorStack()
-//{
-//    while (qApp->overrideCursor())
-//        qApp->restoreOverrideCursor();
-//}
+void EditItemManager::lowerSelectedItems()
+{
+  scratchGroup(itemGroups_)->lowerItems(selectedItems());
+}
+
+void EditItemManager::raiseSelectedItems()
+{
+  scratchGroup(itemGroups_)->raiseItems(selectedItems());
+}
 
 void EditItemManager::setSelectMode()
 {
@@ -1338,11 +1376,9 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
       DrawingManager *drawm = DrawingManager::instance();
 
       QList<DrawingItemBase *> missedItems;
-      const QList<DrawingItemBase *> hitItems = drawm->findHitItems(me2.pos(), missedItems);
+      const QList<DrawingItemBase *> hitItems = drawm->findHitItems(me2.pos(), hitItemTypes_, missedItems);
       if (!hitItems.empty()) {
-        DrawingItemBase *hitItem; // consider only this item to be hit
-        hitItem = hitItems.first();
-        Properties::PropertiesEditor::instance()->edit(hitItem, true, false);
+        Properties::PropertiesEditor::instance()->edit(hitItems, true, false);
         event->accept();
         return;
       }
@@ -1352,11 +1388,8 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
   }
 
   event->ignore();
-  res.savebackground = true;    // Save the background after painting.
-  res.background= false;        // Don't paint the background.
-  res.repaint= false;
-  //res.newcursor= edit_cursor;
-  res.newcursor= keep_it;
+  res.do_nothing();
+  res.enable_background_buffer = true;
 
   // Translate the mouse event by the current displacement of the viewport.
   getViewportDisplacement(w, h, dx, dy);
@@ -1371,7 +1404,7 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
       if (me2.button() == Qt::LeftButton) {
         deselectAllItems(false);
         QList<DrawingItemBase *> missedItems;
-        const QList<DrawingItemBase *> hitItems = findHitItems(me2.pos(), missedItems);
+        const QList<DrawingItemBase *> hitItems = findHitItems(me2.pos(), hitItemTypes_, missedItems);
         if (!hitItems.empty()) {
           selectItem(hitItems.first(), true, false);
           event->accept();
@@ -1384,7 +1417,7 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
     }
 
     if (repaintNeeded_)
-      emit repaintNeeded();
+      Q_EMIT repaintNeeded(false);
 
     return;
   }
@@ -1394,124 +1427,7 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
     const QSet<DrawingItemBase *> origSelItems = selectedItems().toSet();
 
     if ((me2.button() == Qt::RightButton) && !hasIncompleteItem()) {
-      // open a context menu
-
-      // get actions contributed by a hit item (if any)
-      QList<DrawingItemBase *> missedItems;
-      const QList<DrawingItemBase *> hitItems = findHitItems(me2.pos(), missedItems);
-      DrawingItemBase *hitItem = 0; // consider only this item to be hit
-      if (!hitItems.empty())
-        hitItem = hitItems.first();
-
-      QList<QAction *> hitItemActions;
-      if (hitItem) {
-        selectItem(hitItem);
-        emit repaintNeeded();
-        hitItemActions = Editing(hitItem)->actions(me2.pos());
-      }
-
-      // populate the menu
-      QSet<DrawingItemBase::Category> selectedCategories;
-      QList<DrawingItemBase *> selItems = selectedItems();
-      foreach (const DrawingItemBase *item, selItems)
-        selectedCategories.insert(item->category());
-
-      QMenu contextMenu;
-      contextMenu.addAction(selectAllAction_);
-      contextMenu.addSeparator();
-      contextMenu.addAction(copyAction_);
-      contextMenu.addAction(cutAction_);
-      contextMenu.addAction(pasteAction_);
-      pasteAction_->setEnabled(QApplication::clipboard()->mimeData()->hasFormat("application/x-diana-object"));
-
-      contextMenu.addSeparator();
-      contextMenu.addAction(joinAction_);
-      joinAction_->setEnabled(selItems.size() >= 2);
-      contextMenu.addAction(unjoinAction_);
-      unjoinAction_->setEnabled(false);
-      foreach (const DrawingItemBase *item, selItems) {
-        if (item->joinId() && (item->joinCount() > 0)) {
-          unjoinAction_->setEnabled(true);
-          break;
-        }
-      }
-
-      contextMenu.addSeparator();
-      contextMenu.addAction(toggleReversedAction_);
-      toggleReversedAction_->setEnabled(selItems.size() >= 1);
-
-      contextMenu.addSeparator();
-      contextMenu.addAction(editPropertiesAction_);
-      bool canEditProperties = (selItems.size() == 1) && Properties::PropertiesEditor::instance()->canEditItem(selItems.first());
-      editPropertiesAction_->setEnabled(canEditProperties);
-      contextMenu.addAction(editStyleAction_);
-      editStyleAction_->setEnabled(!selItems.isEmpty() && !selectedCategories.contains(DrawingItemBase::Composite));
-
-      QMenu styleTypeMenu;
-      styleTypeMenu.setTitle("Convert");
-      // Disable conversion if only composite items are selected.
-      styleTypeMenu.setEnabled((selectedCategories.size() == 1) && !selectedCategories.contains(DrawingItemBase::Composite));
-
-      if (styleTypeMenu.isEnabled()) {
-
-        // Obtain a list of style names for the first category of the selected items.
-        QStringList styleTypes = DrawingStyleManager::instance()->styles(*(selectedCategories.begin()));
-
-        // Filter out styles from different sections - this only makes sense
-        // for symbols at the moment.
-        QSet<QString> sections;
-        foreach (DrawingItemBase *item, selItems) {
-          QStringList pieces = item->property("style:type").toString().split("|");
-          if (pieces.size() != 1)
-            sections.insert(pieces.first());
-        }
-        QStringList filteredTypes;
-        foreach (QString styleType, styleTypes) {
-          QStringList pieces = styleType.split("|");
-          if (pieces.size() == 1)
-            filteredTypes.append(styleType);
-          else if (sections.contains(pieces.first()))
-            filteredTypes.append(styleType);
-        }
-
-        qSort(filteredTypes);
-
-        // Add each of the available style types to the menu.
-        foreach (QString styleType, filteredTypes) {
-          QString styleName = styleType.split("|").last();
-          QAction *action = new QAction(QString("%1 %2").arg(tr("To")).arg(styleName), 0);
-          QVariantList styleItems;
-          foreach (DrawingItemBase *styleItem, selItems)
-            styleItems.append(QVariant::fromValue(styleItem));
-
-          // Pack the selected items and the style type for this menu entry
-          // into a list to be sent via the triggered signal if this entry
-          // is selected.
-          QVariantList data;
-          data.append(QVariant(styleItems));
-          data.append(styleType);
-          action->setData(data);
-          connect(action, SIGNAL(triggered()), SLOT(setStyleType()));
-          styleTypeMenu.addAction(action);
-        }
-      }
-      contextMenu.addMenu(&styleTypeMenu);
-
-      contextMenu.addSeparator();
-      if (!hitItemActions.isEmpty()) {
-        contextMenu.addSeparator();
-        foreach (QAction *action, hitItemActions)
-          contextMenu.addAction(action);
-      }
-
-      // execute the menu (assuming all its actions are connected to slots)
-      if (!contextMenu.isEmpty())
-        contextMenu.exec(me2.globalPos());
-
-      if (!hasIncompleteItem())
-        emitItemChanged();
-
-      pushUndoCommands();
+      openContextMenu(me2.pos(), me2.globalPos());
 
     } else {
 
@@ -1583,10 +1499,134 @@ void EditItemManager::sendMouseEvent(QMouseEvent *event, EventResult &res)
     res.action = browsing; // allow the main window to update the coordinates label
 }
 
+void EditItemManager::openContextMenu(const QPoint &pos, const QPoint &globalPos)
+{
+  // Get actions contributed by a hit item (if any) if the position is a
+  // valid one in widget coordinates.
+  QList<QAction *> hitItemActions;
+  if (pos.x() >= 0 && pos.y() >= 0) {
+    QList<DrawingItemBase *> missedItems;
+    QList<DrawingItemBase *> hitItems = findHitItems(pos, hitItemTypes_, missedItems);
+    if (!hitItems.empty()) {
+      DrawingItemBase* hitItem = hitItems.first(); // consider only the first item
+      selectItem(hitItem);
+      Q_EMIT repaintNeeded(false);
+      if (EditItemBase* editItem = Editing(hitItem))
+        hitItemActions = editItem->actions(pos);
+    }
+  }
+
+  // populate the menu
+  QSet<DrawingItemBase::Category> selectedCategories;
+  QList<DrawingItemBase *> selItems = selectedItems();
+  foreach (const DrawingItemBase *item, selItems)
+    selectedCategories.insert(item->category());
+
+  QMenu contextMenu;
+  contextMenu.addAction(selectAllAction_);
+  contextMenu.addSeparator();
+  contextMenu.addAction(copyAction_);
+  contextMenu.addAction(cutAction_);
+  contextMenu.addAction(pasteAction_);
+  pasteAction_->setEnabled(QApplication::clipboard()->mimeData()->hasFormat("application/x-diana-object"));
+
+  contextMenu.addSeparator();
+  contextMenu.addAction(raiseAction_);
+  contextMenu.addAction(lowerAction_);
+
+  contextMenu.addSeparator();
+  contextMenu.addAction(joinAction_);
+  joinAction_->setEnabled(selItems.size() >= 2);
+  contextMenu.addAction(unjoinAction_);
+  unjoinAction_->setEnabled(false);
+  foreach (const DrawingItemBase *item, selItems) {
+    if (item->joinId() && (item->joinCount() > 0)) {
+      unjoinAction_->setEnabled(true);
+      break;
+    }
+  }
+
+  contextMenu.addSeparator();
+  contextMenu.addAction(toggleReversedAction_);
+  toggleReversedAction_->setEnabled(selItems.size() >= 1);
+
+  contextMenu.addSeparator();
+  contextMenu.addAction(editPropertiesAction_);
+  bool canEditProperties = !selItems.isEmpty() && Properties::PropertiesEditor::instance()->canEdit(selItems);
+  editPropertiesAction_->setEnabled(canEditProperties);
+
+  QMenu styleTypeMenu;
+  styleTypeMenu.setTitle(tr("Convert"));
+  // Disable conversion if only composite items are selected.
+  styleTypeMenu.setEnabled((selectedCategories.size() == 1) && !selectedCategories.contains(DrawingItemBase::Composite));
+  if (styleTypeMenu.isEnabled()) {
+
+    // Obtain a list of style names for the first category of the selected items.
+    QStringList styleTypes = DrawingStyleManager::instance()->styles(*(selectedCategories.begin()));
+
+    // Filter out styles from different sections - this only makes sense
+    // for symbols at the moment.
+    QSet<QString> sections;
+    foreach (DrawingItemBase *item, selItems) {
+      QStringList pieces = item->property("style:type").toString().split("|");
+      if (pieces.size() != 1)
+        sections.insert(pieces.first());
+    }
+    QStringList filteredTypes;
+    foreach (QString styleType, styleTypes) {
+      QStringList pieces = styleType.split("|");
+      if (pieces.size() == 1 || sections.contains(pieces.first()))
+        filteredTypes.append(styleType);
+    }
+
+    qSort(filteredTypes);
+
+    bool haveStyleTypeActions = false;
+    // Add each of the available style types to the menu.
+    foreach (QString styleType, filteredTypes) {
+      QString styleName = styleType.split("|").last();
+      QAction *action = new QAction(QString("%1 %2").arg(tr("To")).arg(styleName), 0);
+      QVariantList styleItems;
+      foreach (DrawingItemBase *styleItem, selItems)
+        styleItems.append(QVariant::fromValue(styleItem));
+
+      // Pack the selected items and the style type for this menu entry
+      // into a list to be sent via the triggered signal if this entry
+      // is selected.
+      QVariantList data;
+      data.append(QVariant(styleItems));
+      data.append(styleType);
+      action->setData(data);
+      connect(action, SIGNAL(triggered()), SLOT(setStyleType()));
+      styleTypeMenu.addAction(action);
+      haveStyleTypeActions = true;
+    }
+    if (haveStyleTypeActions) {
+      contextMenu.addSeparator();
+      contextMenu.addMenu(&styleTypeMenu);
+    }
+  }
+
+  if (!hitItemActions.isEmpty()) {
+    contextMenu.addSeparator();
+    foreach (QAction *action, hitItemActions)
+      contextMenu.addAction(action);
+  }
+
+  // execute the menu (assuming all its actions are connected to slots)
+  if (!contextMenu.isEmpty())
+    contextMenu.exec(globalPos);
+
+  if (!hasIncompleteItem())
+    emitItemChanged();
+
+  pushUndoCommands();
+}
+
 void EditItemManager::getViewportDisplacement(int &w, int &h, float &dx, float &dy)
 {
   // Transform the mouse position into the original coordinate system used for the objects.
-  PLOTM->getPlotWindow(w, h);
+  PLOTM->getPhysSize().unpack(w, h);
   const Rectangle& plotRect_ = PLOTM->getPlotSize();
 
   if (selectedItems().isEmpty())
@@ -1612,36 +1652,12 @@ bool EditItemManager::cycleHitOrder(QKeyEvent *event)
   return false;
 }
 
-static void addDiffsToDescr(QString &descr, const QString &format, int nDiffs)
-{
-  if (nDiffs > 0)
-    descr += format.arg(descr.isEmpty() ? "" : ", ").arg(nDiffs).arg((nDiffs == 1) ? "" : "s");
-}
-
-static bool fuzzyEqual(const qreal v1, const qreal v2)
-{
-  const qreal tolerance = 0.0001; // ### may need to be tuned
-  return qAbs(v1 - v2) < tolerance;
-}
-
-static bool fuzzyEqual(const QList<QPointF> &p1, const QList<QPointF> &p2)
-{
-  if (p1.size() != p2.size())
-    return false;
-
-  for (int i = 0; i < p1.size(); ++i)
-    if ((!fuzzyEqual(p1.at(i).x(), p2.at(i).x())) || (!fuzzyEqual(p1.at(i).y(), p2.at(i).y())))
-      return false;
-
-  return true;
-}
-
 void EditItemManager::sendKeyboardEvent(QKeyEvent *event, EventResult &res)
 {
   event->ignore();
 
   res.repaint = true;
-  res.background = true;
+  res.update_background_buffer = true;
 
   if (selectingOnly_) {
     // Only allow cycling the hit order.
@@ -1671,6 +1687,10 @@ void EditItemManager::sendKeyboardEvent(QKeyEvent *event, EventResult &res)
       copySelectedItems();
     } else if (pasteAction_->shortcut().matches(event->key() | event->modifiers()) == QKeySequence::ExactMatch) {
       pasteItems();
+    } else if (lowerAction_->shortcut().matches(event->key() | event->modifiers()) == QKeySequence::ExactMatch) {
+      lowerSelectedItems();
+    } else if (raiseAction_->shortcut().matches(event->key() | event->modifiers()) == QKeySequence::ExactMatch) {
+      raiseSelectedItems();
     } else if (joinAction_->shortcut().matches(event->key() | event->modifiers()) == QKeySequence::ExactMatch) {
       joinSelectedItems();
     } else if (unjoinAction_->shortcut().matches(event->key() | event->modifiers()) == QKeySequence::ExactMatch) {
@@ -1701,7 +1721,7 @@ void EditItemManager::sendKeyboardEvent(QKeyEvent *event, EventResult &res)
 
 void EditItemManager::pushUndoCommands()
 {
-  EditItems::ItemGroup *group = itemGroups_.value("scratch");
+  EditItems::ItemGroup *group = scratchGroup(itemGroups_);
   QHash<int, QVariantMap> newStates = getStates(group->items());
 
   // Return immediately if nothing has changed.
@@ -1747,7 +1767,7 @@ QHash<int, QVariantMap> EditItemManager::getStates(const QList<DrawingItemBase *
 void EditItemManager::replaceItemStates(const QHash<int, QVariantMap> &states,
     QList<DrawingItemBase *> removeItems, QList<DrawingItemBase *> addItems)
 {
-  EditItems::ItemGroup *group = itemGroups_.value("scratch");
+  EditItems::ItemGroup *group = scratchGroup(itemGroups_);
 
   foreach(DrawingItemBase *item, removeItems)
     group->removeItem(item);
@@ -1769,7 +1789,7 @@ QString EditItemManager::loadDrawing(const QString &name, const QString &fileNam
 
   QList<DrawingItemBase *> items = KML::createFromFile(name, fileName, error);
   if (!error.isEmpty()) {
-    METLIBS_LOG_SCOPE("Failed to open file: " << fileName.toStdString());
+    METLIBS_LOG_WARN("Failed to open file: " << fileName.toStdString());
     return error;
   }
 
@@ -1792,6 +1812,92 @@ QString EditItemManager::loadDrawing(const QString &name, const QString &fileNam
 void EditItemManager::save()
 {
   emit saveRequested();
+}
+
+void EditItemManager::showItemInformation(const QList<DrawingItemBase *> &items)
+{
+  // Create a tooltip containing the values of any filtered properties for
+  // the first item in the list that contains them.
+
+  QSet<QString> allowed;
+  if (isEditing())
+    allowed = tooltipEditingProperties;
+  else
+    allowed = tooltipDrawingProperties;
+
+  foreach (DrawingItemBase *item, items) {
+    if (!item->isVisible())
+      continue;
+
+    QStringList lines;
+    QVariantMap properties = item->properties();
+
+    // Merge properties with identical values, if a rule exists for them.
+    QHash<QString, QStringList>::const_iterator it;
+
+    for (it = tooltipMergeRules.begin(); it != tooltipMergeRules.end(); ++it) {
+      QString replacement = it.key();
+      QStringList names = it.value();
+
+      // Check if all the named properties have the same value.
+      QVariant value = properties.value(names.first());
+
+      if (value.isValid()) {
+        bool allEqual = true;
+
+        for (int i = 1; i < names.size(); ++i) {
+          if (properties.value(names.at(i)) != value) {
+            allEqual = false;
+            break;
+          }
+        }
+        if (allEqual) {
+          // Remove the properties from the map and replace them with a single
+          // property.
+          foreach (const QString &name, names)
+            properties.remove(name);
+
+          properties[replacement] = value;
+        }
+      }
+    }
+
+    foreach (const QString &key, properties.keys()) {
+      foreach (const QString &section, allowed) {
+        if (key.startsWith(section)) {
+          // Allowed properties with no section are included verbatim; otherwise
+          // the part of the property name after the section is shown.
+          if (key.endsWith(":"))
+            lines.append(QString("%1: %2").arg(key.mid(section.size())).arg(properties.value(key).toString()));
+          else
+            lines.append(QString("%1: %2").arg(key).arg(properties.value(key).toString()));
+        }
+      }
+    }
+
+    if (!lines.isEmpty()) {
+      QString text = lines.join("\n");
+      showToolTipText(1, text);
+      return;
+    } else
+      showToolTipText(1, "");
+  }
+}
+
+void EditItemManager::showToolTipText(int priority, const QString &text)
+{
+  // Update the tooltip if it is not visible, the existing text is empty,
+  // the existing tooltip has the same priority or the new tip has a
+  // higher priority and contains text.
+  if (!QToolTip::isVisible() || tooltip_.text.isEmpty() || priority == tooltip_.priority
+      || (priority > tooltip_.priority && !text.isEmpty())) {
+    tooltip_.priority = priority;
+    tooltip_.text = text;
+    if (!text.isEmpty())
+      QToolTip::showText(QCursor::pos(), text);
+    else
+      QToolTip::hideText();
+  }
 }
 
 // Command classes
@@ -1850,58 +1956,4 @@ void ModifyItemsCommand::redo()
 int ModifyItemsCommand::id() const
 {
   return 0x4d6f6469; // "Modi"
-}
-
-bool ModifyItemsCommand::mergeWith(const QUndoCommand *command)
-{
-  if (command->id() != id())
-    return false;
-
-  // Don't merge commands that add or remove items.
-  if (!addItems_.isEmpty() || !removeItems_.isEmpty())
-    return false;
-
-  const ModifyItemsCommand *cmd = static_cast<const ModifyItemsCommand *>(command);
-
-  // Don't merge commands that add or remove items.
-  if (!cmd->addItems_.isEmpty() || !cmd->removeItems_.isEmpty())
-    return false;
-
-  // Only merge commands that operate on the same items.
-  if (newItemStates_.keys() != cmd->newItemStates_.keys())
-    return false;
-
-  // Only merge commands that involve only geometry changes.
-  QHash<int, QVariantMap> changes;
-  foreach (int id, newItemStates_.keys()) {
-
-    QVariantMap oldProps = cmd->oldItemStates_.value(id);
-    QVariantMap newProps = cmd->newItemStates_.value(id);
-
-    QList<QVariant> oldPoints = oldProps.value("latLonPoints").toList();
-    QList<QVariant> newPoints = newProps.value("latLonPoints").toList();
-
-    if (oldPoints == newPoints)
-      return false;
-
-    for (int i = 0; i < oldPoints.size(); ++i) {
-      if ((newPoints.at(i).toPointF() - oldPoints.at(i).toPointF()).manhattanLength() > 4)
-        return false;
-    }
-
-    // Discard the geometry properties and compare the others. Exit if the
-    // others are not identical.
-    oldProps.remove("latLonPoints");
-    newProps.remove("latLonPoints");
-    foreach (const QString &key, oldProps.keys()) {
-      if (oldProps.value(key) != newProps.value(key))
-        return false;
-    }
-  }
-
-  // Add the new geometries to the existing states.
-  foreach (int id, newItemStates_.keys())
-    newItemStates_[id]["latLonPoints"] = cmd->newItemStates_.value(id).value("latLonPoints");
-
-  return true;
 }

@@ -5,9 +5,7 @@
  *      Author: audunc
  */
 /*
- $Id:$
-
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -35,25 +33,27 @@
 #define FIMEXIO_H_
 
 #include "GridIO.h"
+#include "GridIOsetup.h"
 
-#include <fimex/CDMReader.h>
-#include <fimex/coordSys/CoordinateSystem.h>
-
-#include <boost/shared_array.hpp>
-#include <boost/shared_ptr.hpp>
+#include <fimex/CDMReaderDecl.h>
 
 #include <string>
 #include <vector>
 #include <map>
 
 namespace MetNoFimex {
-  // forward decl
-  class CoordinateSystemSliceBuilder;
-}
-
-namespace miutil {
-long path_ctime(const std::string& path);
-}
+// forward decl
+class CDM;
+class CoordinateSystem;
+typedef std::shared_ptr<const CoordinateSystem> CoordinateSystem_cp;
+typedef std::vector<CoordinateSystem_cp> CoordinateSystem_cp_v;
+class CoordinateSystemSliceBuilder;
+class CoordinateAxis;
+typedef std::shared_ptr<const CoordinateAxis> CoordinateAxis_cp;
+typedef std::vector<CoordinateAxis_cp> CoordinateAxis_cp_v;
+class Projection;
+typedef std::shared_ptr<const Projection> Projection_cp;
+} // namespace MetNoFimex
 
 class FimexIOsetup: public GridIOsetup {
 public:
@@ -86,12 +86,6 @@ public:
 };
 
 class FimexIO: public GridIO {
-public:
-  typedef boost::shared_ptr<const MetNoFimex::CoordinateSystem> CoordinateSystemPtr;
-  typedef std::vector<CoordinateSystemPtr> CoordinateSystems_t;
-  typedef boost::shared_ptr<MetNoFimex::CDMReader> CDMReaderPtr;
-
-
 private:
   //! begin and end indices of a named cross-section
   struct VcrossBeginEnd {
@@ -104,59 +98,67 @@ private:
 private:
   bool sourceOk;
   long modificationTime;
+  std::string source_name;
   std::string model_name;
   std::string source_type;
   std::string config_filename;
   std::string reftime_from_file; //! reference time from filename or from file
 
   std::string projDef; //proj4 definition from setup. If defined, use this projection.
-  CoordinateSystems_t coordSys;
+  MetNoFimex::CoordinateSystem_cp_v coordSys;
   bool singleTimeStep;
   int noOfClimateTimes;
   bool writeable;
   bool turnWaveDirection;
-  CDMReaderPtr feltReader;
+  bool vectorProjectionLonLat;
+  MetNoFimex::CDMReader_p feltReader;
 
   FimexIOsetup* setup;
 
-  vcross_indices_t mVcrossIndices; //! begin+end indices for vertical cross sections, set in makeInventory
-
-  void findAxisIndices(gridinventory::Taxis taxis, gridinventory::Zaxis zaxis,gridinventory::ExtraAxis extraaxis,
-      const miutil::miTime& time, const std::string& level, const std::string& elevel,
-      size_t& taxis_index, size_t& zaxis_index, size_t& extraaxis_index);
-  MetNoFimex::CoordinateSystemSliceBuilder createSliceBuilder(CDMReaderPtr reader, const CoordinateSystemPtr& varCS,
+  MetNoFimex::CoordinateSystemSliceBuilder createSliceBuilder(MetNoFimex::CDMReader_p reader, const MetNoFimex::CoordinateSystem_cp& varCS,
       const std::string& reftime, const gridinventory::GridParameter& param,
-      const std::string& zlevel, const miutil::miTime& time, const std::string& elevel, size_t& zaxis_index);
-  MetNoFimex::CoordinateSystemSliceBuilder createSliceBuilder(const CoordinateSystemPtr& varCS,
-      const std::string& reftime, const gridinventory::GridParameter& param,
-      const std::string& zlevel, const miutil::miTime& time, const std::string& elevel, size_t& zaxis_index);
+      int taxis_index, int zaxis_index, int extraaxis_index);
+  MetNoFimex::CoordinateSystemSliceBuilder createSliceBuilder(const MetNoFimex::CoordinateSystem_cp& varCS, const std::string& reftime,
+      const gridinventory::GridParameter& param,
+      int taxis_index, int zaxis_index, int extraaxis_index);
   bool paramExists(const std::string& reftime, const gridinventory::GridParameter& param);
-  void setHybridParametersIfPresent(const std::string& reftime, const gridinventory::GridParameter& param,
-      const std::string& apVar, const std::string& bVar, size_t zaxis_index, Field* field);
+  void setHybridParametersIfPresent(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& apVar, const std::string& bVar,
+                                    size_t zaxis_index, Field_p field);
   void copyFieldSwapY(const bool y_is_up, const int nx, const int ny, const float* fdataSrc, float* fdataDst);
 
   typedef std::map<std::string, std::string> name2id_t;
 
-  CDMReaderPtr createReader();
+  MetNoFimex::CDMReader_p createReader();
 
-  size_t findTimeIndex(const gridinventory::Taxis& taxis, const miutil::miTime& time);
-  size_t findZIndex(const gridinventory::Zaxis& zaxis, const std::string& zlevel);
-  size_t findExtraIndex(const gridinventory::ExtraAxis& extraaxis, const std::string& elevel);
+  /*! Find index of time in taxis.
+   * \return time index, or -1 if not found
+   */
+  int findTimeIndex(const gridinventory::Taxis& taxis, const miutil::miTime& time);
+
+  /*! Find index of zlevel in zaxis.
+   * \return index if found, or 0 if not found but length 1, or -1 if not found and length != 1
+   */
+  int findZIndex(const gridinventory::Zaxis& zaxis, const std::string& zlevel);
+
+  /*! Find index of elevel in extraaxis.
+   * \return index if found, or -1 if not found
+   */
+  int findExtraIndex(const gridinventory::ExtraAxis& extraaxis, const std::string& elevel);
 
   //! helper function for inventoryExtractGrid
-  void inventoryExtractGridProjection(boost::shared_ptr<const MetNoFimex::Projection> projection, gridinventory::Grid& grid,
-      MetNoFimex::CoordinateSystem::ConstAxisPtr xAxis, MetNoFimex::CoordinateSystem::ConstAxisPtr yAxis);
+  void inventoryExtractGridProjection(MetNoFimex::Projection_cp projection, gridinventory::Grid& grid,
+      MetNoFimex::CoordinateAxis_cp xAxis, MetNoFimex::CoordinateAxis_cp yAxis);
 
   //! helper function for makeInventory
-  void inventoryExtractGrid(std::set<gridinventory::Grid>& grids, CoordinateSystemPtr cs,
-      MetNoFimex::CoordinateSystem::ConstAxisPtr xAxis, MetNoFimex::CoordinateSystem::ConstAxisPtr yAxis);
+  void inventoryExtractGrid(std::set<gridinventory::Grid>& grids, MetNoFimex::CoordinateSystem_cp cs,
+      MetNoFimex::CoordinateAxis_cp xAxis, MetNoFimex::CoordinateAxis_cp yAxis);
 
   //! helper function for makeInventory
   void inventoryExtractVAxis(std::set<gridinventory::Zaxis>& zaxes, name2id_t& name2id,
-      MetNoFimex::CoordinateSystem::ConstAxisPtr vAxis, CoordinateSystemPtr& cs);
+      MetNoFimex::CoordinateAxis_cp vAxis, MetNoFimex::CoordinateSystem_cp& cs);
 
   void inventoryExtractExtraAxes(std::set<gridinventory::ExtraAxis>& extraaxes, name2id_t& name2id,
-      const std::vector<std::string>& unsetList, const MetNoFimex::CoordinateSystem::ConstAxisList axes);
+      const std::vector<std::string>& unsetList, const MetNoFimex::CoordinateAxis_cp_v axes);
 
   std::string fallbackGetReferenceTime();
 
@@ -164,8 +166,10 @@ private:
    * Also checks that it is a simple spatial grid and that both X/Lon and Y/Lat
    * axes are present.
    */
-  CoordinateSystemPtr findCoordinateSystem(const gridinventory::GridParameter& param);
+  MetNoFimex::CoordinateSystem_cp findCoordinateSystem(const gridinventory::GridParameter& param);
   const std::string& extractVariableName(const gridinventory::GridParameter& param);
+
+  bool checkSourceChanged(bool update);
 
   std::string reproj_name;
 
@@ -191,48 +195,43 @@ public:
    * Returns whether the source has changed since the last makeInventory
    * @return bool
    */
-  virtual bool sourceChanged(bool update);
+  bool sourceChanged() override;
 
   /**
    * Return referencetime from filename or file
    * @return reftime_from_file
    */
-  virtual std::string getReferenceTime() const
-    { return reftime_from_file; }
+  std::string getReferenceTime() const override { return reftime_from_file; }
 
   /**
    * Returns true if referencetime matches
    * @return bool
    */
-  virtual bool referenceTimeOK(const std::string& refTime)
-    { return (reftime_from_file.empty() || reftime_from_file == refTime);}
+  bool referenceTimeOK(const std::string& refTime) override { return (reftime_from_file.empty() || reftime_from_file == refTime); }
 
   /**
    * Build the inventory from source
    * @return status
    */
-  virtual bool makeInventory(const std::string& reftime);
+  bool makeInventory(const std::string& reftime) override;
 
   /**
    * Get data slice as Field
    */
-  virtual Field * getData(const std::string& reftime, const gridinventory::GridParameter& param,
-      const std::string& level, const miutil::miTime& time,
-      const std::string& run, const std::string& unit);
+  Field_p getData(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& level, const miutil::miTime& time,
+                  const std::string& elevel) override;
 
   /**
    * Get data
    */
-  virtual vcross::Values_p getVariable(const std::string& varName);
+  diutil::Values_p getVariable(const std::string& varName) override;
 
   /**
    * Put data slice from Field. Assumes that the field was generated by this same
    * FimexIO object.
    */
-  virtual bool putData(const std::string& reftime, const gridinventory::GridParameter& param,
-      const std::string& level, const miutil::miTime& time,
-      const std::string& run, const std::string& unit, const Field* field,
-      const std::string& output_time);
+  bool putData(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& level, const miutil::miTime& time,
+               const std::string& run, const std::string& unit, Field_cp field, const std::string& output_time) override;
 };
 
 #endif /* FIMEXIO_H_ */

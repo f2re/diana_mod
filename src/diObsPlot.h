@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2013 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -26,23 +26,47 @@
  along with Diana; if not, write to the Free Software
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
+
 #ifndef diObsPlot_h
 #define diObsPlot_h
 
-#include "diPlot.h"
-#include "diGLPainter.h"
-#include "diObsData.h"
+#include "diPlotOptionsPlot.h"
 
-#ifdef ROADOBS
-#ifdef NEWARK_INC
-#include <newarkAPI/diStation.h>
-#else
-#include <roadAPI/diStation.h>
-#endif
-#endif
+#include "diGLPainter.h"
+#include "diObsDataContainer.h"
+#include "diObsDataRotated.h"
+#include "diObsDialogInfo.h"
+#include "diObsPlotType.h"
+#include "diPlotCommand.h"
+
+#include <QPointF>
 
 #include <set>
 #include <vector>
+
+struct ObsPositions;
+class QTextCodec;
+
+struct ObsPlotCollider {
+  struct Box {
+    float x1, x2, y1, y2;
+    int index;
+  };
+
+  std::vector<Box> usedBox;
+  std::vector<float> xUsed;
+  std::vector<float> yUsed;
+
+  void clear();
+
+  bool positionFree(float, float, float, float);
+  void positionPop();
+
+  bool areaFree(const Box* b1, const Box* b2=0);
+  void areaPop();
+
+  bool collision(const Box& box) const;
+};
 
 /**
  \brief Plot observations
@@ -51,30 +75,16 @@
  - metar plot
  - list plot
  */
-class ObsPlot: public Plot {
+class ObsPlot : public PlotOptionsPlot
+{
+protected:
+  ObsDataRotated obsp;
+  size_t visible_positions_count_;
 
-private:
-  std::vector<ObsData> obsp;
-  //obs positions
+  // obs positions in getStaticPlot()->getMapArea().P() coordinates; updated in setData
   float *x, *y;
 
-  struct Parameter {
-    std::string name;
-    bool knotParam;
-    bool tempParam;
-    bool rrrParam;
-    int symbol;
-    int precision;
-    Parameter():
-    knotParam(0), tempParam(false), rrrParam(false), symbol(-1), precision(0)
-    {
-    }
-  };
-
-  std::vector<Parameter> vparam;
-
-  //from plotInfo
-  std::string infostr;
+  // from plotInfo
   float markerSize;
   float textSize;
   bool allObs;     //plot all observations
@@ -87,27 +97,26 @@ private:
   bool vertical_orientation;
   bool left_alignment;
   bool showpos;
-  bool devfield;
+  std::unique_ptr<ObsPositions> devfield;
   bool onlypos;
   bool showOnlyPrioritized;
+  float wind_scale; // used when wind is actually current
   std::string image;
   int level;
+  std::string levelsuffix;
   bool levelAsField;
   bool annotations;
-  std::string m_plottype;
+  const ObsPlotType m_plottype;
   std::string dialogname;
+  std::vector<ObsDialogInfo::Par> vparam;
 
-  const std::string& plottype() const
-  {
-    return m_plottype;
-  }
-
-  std::string currentDatatype; // BUFR only
-  std::vector<std::string> datatypes;
+  std::vector<std::string> readernames;
   bool priority;
   std::string priorityFile;
   bool tempPrecision; //temp and dewpoint in desidegrees or degrees
   bool unit_ms; //wind in m/s or knots
+  bool show_VV_as_code_; // hor. visibility in km or WMO codevisib
+  bool plotundef;
   bool parameterName; // parameter name printed in front of value (ascii only), from plotAscii
   bool popupText; // selected parameters in popup window
 
@@ -118,25 +127,17 @@ private:
 
   bool wmoFlag; // used in plotSynop and plotList to show only stations with wmonumber
 
-  bool allAirepsLevels;
   int timeDiff;
   bool moretimes; //if true, sort stations according to obsTime
-  miutil::miTime Time;
+  miutil::miTime obsTime;
   std::string annotation;
-  std::vector<std::string> labels; // labels from ascii-files or PlotModule(edit)
+  PlotCommand_cpv extraAnnotations; // labels from ascii-files or PlotModule(edit)
   std::map<std::string, std::vector<std::string> > popupSpec;
-  float current; //cuurent, not wind
   bool firstplot;
-  bool beendisabled; // obsplot was disabled while area changed
+  bool recalculate_densities_;
+  bool has_deltatime; // obsplot has the DeltaTime parameter
 
-  int startxy; //used in getposition/obs_mslp
-
-  std::set<std::string> knotParameters;
-  //Name and last modification time of files used
-  std::vector<std::string> fileNames;
-  std::vector<long> modificationTime;
-
-  //Criteria
+  // Criteria
   enum Sign {
     less_than = 0,
     less_than_or_equal_to = 1,
@@ -180,19 +181,9 @@ private:
   //which parameters to plot
   std::map<std::string, bool> pFlag;
 
-  // ------------------------------------------------------------------------
-  //Positions of plotted observations
-  struct UsedBox {
-    float x1, x2, y1, y2;
-  };
-  //  static
-  static std::vector<float> xUsed;
-  static std::vector<float> yUsed;
-  static std::vector<UsedBox> usedBox;
+  ObsPlotCollider* collider_;
 
-  bool positionFree(float, float, float, float);
-  void areaFreeSetup(float scale, float space, int num, float xdist,
-      float ydist);
+  void areaFreeSetup(float scale, float space, int num, float xdist, float ydist);
   bool areaFree(int idx);
   // ------------------------------------------------------------------------
 
@@ -201,20 +192,17 @@ private:
   static std::vector<std::string> priorityList;
 
   // static synop and metar plot tables
-  static short *itabSynop;
-  static short *iptabSynop;
-  static short *itabMetar;
-  static short *iptabMetar;
+  static std::vector<short> itabSynop;
+  static std::vector<short> iptabSynop;
+  static std::vector<short> itabMetar;
+  static std::vector<short> iptabMetar;
 
-  short *itab;
-  short *iptab;
+  const std::vector<short>* itab;
+  const std::vector<short>* iptab;
 
   float scale;
 
-  DiGLPainter::GLuint circle;
-  void prepareCircle(DiGLPainter* gl);
   void drawCircle(DiGLPainter* gl);
-  void finishCircle(DiGLPainter* gl);
 
   //Metar
   struct metarww {
@@ -246,73 +234,62 @@ private:
   float areaFreeXsize, areaFreeYsize;
   float areaFreeXmove[4], areaFreeYmove[4];
 
-  //Hqc
-  std::string hqcFlag;  //which parameter is flagged
-  bool flaginfo;
-  Colour flagColour;
-  std::map<std::string, Colour> paramColour;
-  std::string selectedStation;
-  std::string mark_parameter;
-
   void getObsLonLat(int obsidx, float& x, float& y);
+  void reprojectData();
 
-  bool readTable(const std::string& type, const std::string& filename);
+  int vtab(int idx) const;
+  QPointF xytab(int idxy) const;
+  QPointF xytab(int idx, int idy) const;
+  static bool readTable(const ObsPlotType type, const std::string& itab_filename, const std::string& iptab_filename,
+      std::vector<short>& ritab, std::vector<short>& riptab);
   void readPriorityFile(const std::string& filename);
 
-  void decodeCriteria(std::string critStr);
-  void decodeSort(std::string sortStr);
+  void decodeCriteria(const std::string& critStr);
+  void decodeSort(const std::string& sortStr);
 
-  bool getValueForCriteria(int index, const std::string& param, float& value);
+  bool getValueForCriteria(const ObsDataRef& dta, const std::string& param, float& value);
   void adjustRRR(float& value);
 
-  bool checkPlotCriteria(int index);
-  void checkTotalColourCriteria(DiGLPainter* gl, int index);
-  std::string checkMarkerCriteria(int index);
-  float checkMarkersizeCriteria(int index);
+  bool checkPlotCriteria(const ObsDataRef& dta);
+  void checkTotalColourCriteria(DiGLPainter* gl, const ObsDataRef& dta);
+  std::string checkMarkerCriteria(const ObsDataRef& dta);
+  float checkMarkersizeCriteria(const ObsDataRef& dta);
   void checkColourCriteria(DiGLPainter* gl, const std::string& param, float value);
-  void parameterDecode(std::string, bool = true);
+  void parameterDecode(const std::string&, bool = true);
 
   // used many times from plotList and once from plotAscii
-  void printUndef(DiGLPainter* gl, float&, float&, bool align_right = false);
+  void printUndef(DiGLPainter* gl, QPointF&, bool align_right = false);
 
   // used only from plotList
-  void printList(DiGLPainter* gl, float f, float& xpos, float& ypos, int precision,
-      bool align_right = false, std::string opt = "");
-  void printListParameter(DiGLPainter* gl, const ObsData& dta, const Parameter& param,
-      float& xpos, float& ypos, float yStep, bool align_right, float xshift);
-  void printListSymbol(DiGLPainter* gl, const ObsData& dta, const Parameter& param,
-      float& xpos, float& ypos, float yStep, bool align_right, const float& xshift);
-  void printListRRR(DiGLPainter* gl, const ObsData& dta, const std::string& param, float& xpos,
-      float& ypos, bool align_right);
-  void printListPos(DiGLPainter* gl, const ObsData& dta,
-      float& xpos, float& ypos, float yStep, bool align_right);
-
-  void plotAscii(DiGLPainter* gl, const ObsData& dta,const std::string& param,
-      float& xpos, float& ypos, const float& yStep, bool align_right);
+  void printList(DiGLPainter* gl, float f, QPointF& xypos, int precision,
+      bool align_right = false, bool fill_2 = false);
+  void printListParameter(DiGLPainter* gl, const ObsDataRef& dta, const ObsDialogInfo::Par& param, QPointF& xypos, float yStep, bool align_right, float xshift);
+  void printListSymbol(DiGLPainter* gl, const ObsDataRef& dta, const ObsDialogInfo::Par& param, QPointF& xypos, float yStep, bool align_right,
+                       const float& xshift);
+  void printListRRR(DiGLPainter* gl, const ObsDataRef& dta, const std::string& param, QPointF& xypos, bool align_right);
+  void printListPos(DiGLPainter* gl, const ObsDataRef& dta, QPointF& xypos, float yStep, bool align_right);
 
   // used from plotSynop, plotMetar, metarWind, ROAD/plotDBMetar, ROAD/plotDBSynop
-  void printNumber(DiGLPainter* gl, float, float, float,
+  void printNumber(DiGLPainter* gl, float, QPointF xypos,
       const std::string& align = "left", bool = false, bool = false);
 
   // from plotList, plotSynop
-  void printTime(DiGLPainter* gl, const miutil::miTime&, float, float,
+  void printTime(DiGLPainter* gl, const miutil::miTime&, QPointF,
       bool align_right = false, const std::string& = "");
 
   // from plotList and plotAscii
-  void printListString(DiGLPainter* gl, const std::string& txt,
-      float& xpos, float& ypos, bool align_right = false);
+  void printListString(DiGLPainter* gl, const std::string& txt, QPointF& xypos, bool align_right = false);
 
-  float advanceByStringWidth(DiGLPainter* gl, const std::string& txt, float& xpos);
-  void advanceByDD(int dd, float& xpos);
-  bool checkQuality(const ObsData& dta) const;
-  bool checkWMOnumber(const ObsData& dta) const;
+  float advanceByStringWidth(DiGLPainter* gl, const std::string& txt, QPointF& xypos);
+  void advanceByDD(int dd, QPointF& xypos);
+  bool checkQuality(const ObsDataRef& dta) const;
+  bool checkWMOnumber(const ObsDataRef& dta) const;
 
   // from plotList, plotSynop, plotMetar, metarWind, ROAD/plotDBMetar, ROAD/plotDBSynop
-  void printString(DiGLPainter* gl, const char *, float, float,
-      bool align_right = false, bool = false);
+  void printString(DiGLPainter* gl, const std::string&, QPointF xypos, bool align_right = false);
 
   // from plotMetar, ROAD/plotDBMetar (commented)
-  void metarSymbol(DiGLPainter* gl, const std::string&, float, float, int&);
+  void metarSymbol(DiGLPainter* gl, const std::string&, QPointF, int&);
 
   // from plotMetar, metarSymbol, ROAD/plotDBMetar (commented)
   void metarString2int(std::string ww, int intww[]);
@@ -321,13 +298,13 @@ private:
   void metarWind(DiGLPainter* gl, int, int, float &, int &);
 
   // from plotList, plotSynop, ROAD/plotDBSynop
-  void arrow(DiGLPainter* gl, float angle, float xpos, float ypos, float scale = 1.);
+  void arrow(DiGLPainter* gl, float angle, QPointF xypos, float scale = 1.);
 
   // from plotList, plotSynop, ROAD/plotDBSynop (commented out)
-  void zigzagArrow(DiGLPainter* gl, float angle, float xpos, float ypos, float scale = 1.);
+  void zigzagArrow(DiGLPainter* gl, float angle, QPointF xypos, float scale = 1.);
 
   // from plotList, plotSynop, plotMetar, metarSymbol, weather, pastWeather, ROAD/plotDBMetar, ROAD/plotDBSynop
-  void symbol(DiGLPainter* gl, int, float, float, float scale = 1, bool align_right = false);
+  void symbol(DiGLPainter* gl, int, QPointF, float scale = 1, bool align_right = false);
 
   // from plotSynop, metarWind, ROAD/plotDBSynop
   void cloudCover(DiGLPainter* gl, const float& fN, const float& radius);
@@ -336,96 +313,84 @@ private:
   void cloudCoverAuto(DiGLPainter* gl, const float& fN, const float &radius);
 
   // from plotList, plotAscii, plotSynop, ROAD/plotDBSynop
-  void plotWind(DiGLPainter* gl, int dd, float ff_ms, bool ddvar, float radius, float current =
-      -1);
+  void plotWind(DiGLPainter* gl, int dd, float ff_ms, bool ddvar, float radius, bool northernHemisphere);
 
   // used from plotList, plotSynop, ROAD/plotDBSynop, ROAD/plotDBMetar (commented out)
-  void weather(DiGLPainter* gl, short int ww, float TTT, int zone, float x, float y,
+  virtual void weather(DiGLPainter* gl, short int ww, float TTT, bool show_time_id, QPointF xy,
       float scale = 1, bool align_right = false);
 
   // used only from plotList, plotSynop, and ROAD/plotDBSynop
-  void pastWeather(DiGLPainter* gl, int w, float x, float y, float scale = 1, bool align_right =
-      false);
+  void pastWeather(DiGLPainter* gl, int w, QPointF xy, float scale = 1, bool align_right=false);
 
   // used only from plotList and plotSynop
-  void wave(DiGLPainter* gl, const float& PwPw, const float& HwHw, float x, float y,
-      bool align_right = false);
+  void wave(DiGLPainter* gl, const float& PwPw, const float& HwHw, QPointF xy, bool align_right = false);
 
   // used only from plotList and plotSynop
-  int visibility(float vv, bool ship);
+  void printVisibility(DiGLPainter* gl, const float& VV, bool ship, QPointF& vvxy, bool align_right = false);
+  int visibilityCode(float vv, bool ship);
 
   // used only from plotMetar (and commented out in ROAD/plotDBMetar)
   int vis_direction(float dv);
 
   // used only from plotSynop
-  void amountOfClouds(DiGLPainter* gl, short int, short int, float, float);
+  void amountOfClouds(DiGLPainter* gl, short int, short int, QPointF xypos);
 
-  // ROAD only used in plotDBMetar, plotDBSynop
-  void amountOfClouds_1(DiGLPainter* gl, short int Nh, short int h, float x, float y,
-      bool metar = false);
-  // ROAD only, used in plotDBMetar, plotDBSynop
-  void amountOfClouds_1_4(DiGLPainter* gl, short int Ns1, short int hs1, short int Ns2,
-      short int hs2, short int Ns3, short int hs3, short int Ns4, short int hs4,
-      float x, float y, bool metar = false);
+  void checkAccumulationTime(size_t index); // used in ::plot when testpos == true (ie updating text/symbol layers)
+  void checkGustTime(size_t index);
+  void checkMaxWindTime(size_t index);
 
-  void checkAccumulationTime(ObsData &dta); // used in ::plot when testpos == true (ie updating text/symbol layers)
-  void checkGustTime(ObsData &dta);
-  void checkMaxWindTime(ObsData &dta);
-
+  virtual void plotIndex(DiGLPainter* gl, int index);
   void plotSynop(DiGLPainter* gl, int index);
   void plotList(DiGLPainter* gl, int index);
   void plotMetar(DiGLPainter* gl, int index);
-#ifdef ROADOBS
-  void plotRoadobs(DiGLPainter* gl, int index);
-  void plotDBSynop(DiGLPainter* gl, int index);
-  void plotDBMetar(DiGLPainter* gl, int index);
-#endif
   void parameter_sort(const std::string& parameter, bool minValue);
   void priority_sort();
   void time_sort();
 
-  int getObsCount() const;
-  int numVisiblePositions(); // slow!
+  size_t getObsCount() const;
+  size_t numVisiblePositions() const;
+  void updateVisiblePositionCount(); // slow!
 
 public:
-  ObsPlot();
+  ObsPlot(const std::string& dialogname, ObsPlotType plottype);
   ~ObsPlot();
 
+  static std::string extractDialogname(const miutil::KeyValue_v& kvs);
+  static ObsPlotType extractPlottype(const std::string& dialogname);
+
+  void setPlotInfo(const miutil::KeyValue_v& pin) override;
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
+
   bool operator==(const ObsPlot &rhs) const;
+  std::string getEnabledStateKey() const override;
 
-  // clear info about text/symbol layers
-  static void clearPos();
-  // return the computed index in stationlist, ROADOBS only
-  std::vector<int> & getStationsToPlot();
-  // clear VisibleStations map from current plottype
-  void clearVisibleStations();
-  // Returns the allObs boolean
-  bool isallObs() {return allObs;};
+  ObsPlotType plottype() const { return m_plottype; }
 
-  void plot(DiGLPainter* gl, PlotOrder zorder);
+  void setCollider(ObsPlotCollider* collider)
+    { collider_ = collider; }
 
-  bool prepare(const std::string&);
-  bool setData();
+  void setShowVVAsCode(bool on) { show_VV_as_code_ = on; }
+
+  void plot(DiGLPainter* gl, PlotOrder zorder) override;
+
+  void setParameters(const std::vector<ObsDialogInfo::Par>& vp);
+  void setData(bool success);
   void clear();
-  void getObsAnnotation(std::string &, Colour &);
-  bool getDataAnnotations(std::vector<std::string>& anno);
+  void getAnnotation(std::string&, Colour&) const override;
+  void getDataAnnotations(std::vector<std::string>& anno) const override;
 
-  void setObsAnnotation(const std::string &anno) // from ObsManager::prepare and ObsManager::sendHqcdata
-    { annotation = anno; }
 
-  void setPopupSpec(std::vector<std::string>& txt); // from ObsManager::prepare
+  void setPopupSpec(const std::vector<std::string> &txt); // from ObsManager::prepare
 
-  const std::vector<std::string> getObsExtraAnnotations() const; // from PlotModule
+  const PlotCommand_cpv getObsExtraAnnotations() const; // from PlotModule
 
-  bool updateObs(); // from PlotModule::updateObs
   void logStations(); // from PlotModule::prepareObs, PlotModule::obsTime, PlotModule::updatePlots
   void readStations(); // from PlotModule::obsTime
 
-  void setLabel(const std::string& pin) // from PlotModule and ObsRoad
-    { labels.push_back(pin); }
-
-  bool getPositions(std::vector<float>&, std::vector<float>&);
-  void obs_mslp(DiGLPainter* gl, PlotOrder porder, float *);
+  void updateObsPositions();
+  ObsPositions* getObsPositions()
+    { return devfield.get(); }
+  void updateFromEditField();
 
   bool getObsPopupText(int xx,int yy, std::string& obstext );
 
@@ -433,106 +398,37 @@ public:
   int findObs(int x, int y, const std::string& type="");
   bool showpos_findObs(int x, int y);
 
-  // find name of observation near screen coordinates x, y
-  bool getObsName(int xx, int yy, std::string& station);
-
   // switch to next layer of symbols / text
   void nextObs(bool forward);
 
-  const std::string& getInfoStr() const
-    { return infostr; }
-
   bool mslp() const
-    { return devfield; }
+    { return devfield.get() != 0; }
 
-  bool moreTimes()
-    { return moretimes; }
+  const std::vector<std::string>& readerNames() const { return readernames; }
 
-  const std::vector<std::string>& dataTypes() const // only from ObsManager::prepare
-    { return datatypes; }
+  void setObsTime(const miutil::miTime& t);
 
-  void setObsTime(const miutil::miTime& t) // only from ObsManager::prepare
-    { Time = t; }
+  int getLevel();
 
-  void setCurrent(float cur) // only from ObsManager::prepare
-    { current = cur; }
-
-  void setModificationTime(const std::string& fname); // only from ObsManager::prepare
-
-  bool LevelAsField() const // from PlotModule
-    { return levelAsField; }
-
-  int getLevel()
-    { return level; }
-
-  void removeObs() // BUFR only
-    { obsp.pop_back(); }
-
-  void setDataType(std::string datatype)  // BUFR only
-    { currentDatatype = datatype; }
-
-  ObsData& getNextObs(); // BUFR only
-
-  void resetObs(int num) // BUFR only, called from ObsManager
-    { obsp.resize(num); }
-
-  int numPositions() const //BUFR only, called from ObsManager before resetobs
-    { return getObsCount(); }
-
-  // Dialog info: Name, tooltip and type of parameter buttons. ASCII only
+  void setObsExtraAnnotations(const PlotCommand_cpv& a) { extraAnnotations = a; }
   std::vector<std::string> columnName;
-  void addObsData(const std::vector<ObsData>& obs); // ASCII only (ObsAscii ctor)
-  void replaceObsData(std::vector<ObsData>& obs); // ROADOBS only, replaces fake data with correct data.)
-  const miutil::miTime& getObsTime() const // only from ObsRoad and ObsAscii
-    { return Time; }
+  void setObsData(ObsDataContainer_cp obs);
+  const miutil::miTime& getObsTime() const { return obsTime; }
 
-  void setLabels(const std::vector<std::string>& l) // ObsAscii only
-    { labels = l; }
+protected:
+  void updatePlotNameAndAnnotation();
 
-private:
+  int calcNum() const;
+  bool isSynopList() const;
+  bool isSynopMetar() const;
   bool updateDeltaTimes();
-  bool updateDeltaTime(ObsData &dta, const miutil::miTime& nowTime); // ASCII only
+  bool updateDeltaTime(size_t index, const miutil::miTime& nowTime); // ASCII only
   ObsPlot(const ObsPlot &rhs);
   ObsPlot& operator=(const ObsPlot &rhs);
 
 public:
-  void addObsVector(const std::vector<ObsData>& vdata)  // HQC only (from ObsManager::sendHqcdata)
-    { obsp = vdata; }
-
-  void changeParamColour(const std::string& param, bool select); // HQC only
-
-  bool flagInfo() const // HQC only
-    { return flaginfo; }
-
-  void setHqcFlag(const std::string& flag) // HQC only
-    { hqcFlag = flag; }
-
-  void setSelectedStation(const std::string& station) // HQC only
-    { selectedStation = station; }
-
-  /// copy some xpos and ypos from metaData map to obsp
-  void mergeMetaData(const std::map<std::string, ObsData>& metaData);
-
   int getTimeDiff() const
     { return timeDiff; }
-
-  void setTimeDiff(int diff)
-    { timeDiff = diff; }
-
-  // if timediff == -1 :use all observations
-  // if not: use all observations with abs(obsTime-Time)<timediff
-  bool timeOK(const miutil::miTime& t) const;
-
-  // get pressure level etc from field (if needed)
-  void updateLevel(const std::string& dataType);
-
-  // Returns the file names containing observation data.
-  const std::vector<std::string>& getFileNames() const;
-
-  // observations from road
-#ifdef ROADOBS
-  bool preparePlot(void);
-#endif
 };
 
 #endif

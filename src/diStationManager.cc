@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2011 met.no
+  Copyright (C) 2011-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,103 +27,36 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diStationManager.h"
 #include "diStationPlot.h"
+#include "diStationPlotCommand.h"
 #include "diUtilities.h"
+#include "miSetupParser.h"
+#include "util/misc_util.h"
 
-#include <puTools/miSetupParser.h>
 #include <puTools/miTime.h>
-#include <boost/algorithm/string/join.hpp>
+#include <puTools/miStringFunctions.h>
 
 #define MILOGGER_CATEGORY "diana.StationManager"
 #include <miLogger/miLogging.h>
 
 using namespace miutil;
-using namespace std;
 
 StationManager::StationManager()
 {
 }
 
-/**
- * Updates the vector of \a plots with the data provided in \a inp.
-*/
-bool StationManager::init(const vector<string>& inp)
+
+StationManager::~StationManager()
 {
-  // Hide all the station plots to begin with so that we can later
-  // show and select/unselect them.
-
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    if (it->second->isVisible())
-      it->second->show();
-    else
-      it->second->hide();
-  }
-
-  for (unsigned int i = 0; i < inp.size(); ++i) {
-
-    std::string plotStr = inp[i];
-
-    vector<std::string> pieces = miutil::split(plotStr, " ");
-    pieces.erase(pieces.begin());
-
-    std::string select = pieces.back();
-    pieces.pop_back();
-
-    std::string url = pieces.back();
-    pieces.pop_back();
-
-    std::string name = boost::algorithm::join(pieces, " ");
-
-    stationPlots_t::iterator it = stationPlots.find(name);
-    StationPlot* plot = 0;
-
-    if (it == stationPlots.end()) {
-      // No existing plot exists. If the select part of the plot command
-      // contains the word "hidden" then we ignore this set of stations.
-
-      if (select != "hidden") {
-        // Load the stations.
-        plot = importStations(name, url);
-        if (plot)
-          putStations(plot);
-      }
-
-    } else {
-      // An existing plot containing a loaded list of stations.
-      plot = it->second;
-    }
-
-    if (plot) {
-      if (select == "hidden") {
-        plot->hide();
-        m_info.chosen[url] = false;
-      } else {
-        plot->show();
-        m_info.chosen[url] = true;
-      }
-
-      if (select == "selected") {
-        m_info.selected = name;
-        vector<Station*> stations = plot->getStations();
-        for (unsigned int k = 0; k < stations.size(); ++k)
-          stations[k]->isSelected = true;
-
-      } else
-        plot->unselect();
-    }
-  }
-  return true;
 }
 
 /**
  * Returns information about the StationPlot objects held by this manager.
  */
-stationDialogInfo StationManager::initDialog()
+stationDialogInfo& StationManager::initDialog()
 {
   return m_info;
 }
@@ -139,22 +72,22 @@ bool StationManager::parseSetup()
   METLIBS_LOG_SCOPE();
 
   // Create stationSetInfo objects to be stored for later retrieval by the StationDialog.
-  vector<std::string> section;
+  std::vector<std::string> section;
 
   // Return true if there is no STATIONS section.
   if (!SetupParser::getSection("STATIONS", section))
     return true;
 
-  set<std::string> urls;
+  std::set<std::string> urls;
 
   for (unsigned int i = 0; i < section.size(); ++i) {
-    if (section[i].find("image") != string::npos) {
+    if (section[i].find("image") != std::string::npos) {
       // split on blank, preserve ""
-      vector<std::string> tokens = miutil::split_protected(section[i], '"','"'," ",true);
+      std::vector<std::string> tokens = miutil::split_protected(section[i], '"', '"', " ", true);
       stationSetInfo s_info;
       for (size_t k = 0; k < tokens.size(); k++) {
      //  METLIBS_LOG_DEBUG("TOKENS = " << tokens[k]);
-        vector<std::string> pieces = miutil::split(tokens[k], "=");
+        std::vector<std::string> pieces = miutil::split(tokens[k], "=");
         // tag name=url
         if (k == 0 && pieces.size() == 2) {
           if (urls.find(pieces[1]) == urls.end()) {
@@ -174,9 +107,8 @@ bool StationManager::parseSetup()
         }
       }
       m_info.sets.push_back(s_info);
-    }
-    else {
-      vector<std::string> pieces = miutil::split(section[i], "=");
+    } else {
+      std::vector<std::string> pieces = miutil::split(section[i], "=");
       if (pieces.size() == 2) {
         if (urls.find(pieces[1]) == urls.end()) {
           stationSetInfo s_info;
@@ -200,21 +132,21 @@ bool StationManager::parseSetup()
 /**
  * Imports the set of stations from the specified \a url.
  */
-StationPlot* StationManager::importStations(std::string& name, std::string& url)
+StationPlot* StationManager::importStations(const std::string& name, const std::string& url)
 {
-  vector<std::string> lines;
+  std::vector<std::string> lines;
   if (not diutil::getFromAny(url, lines)) {
 #ifdef DEBUGPRINT
-    METLIBS_LOG_DEBUG("*** Failed to open " << url);
+    METLIBS_LOG_DEBUG("*** Failed to open '" << url << "'");
 #endif
     return 0;
   }
 
-  vector<Station*> stations;
+  std::vector<Station*> stations;
   bool useImage = false;
   for (unsigned int i = 0; i < lines.size(); ++i) {
 
-    vector<std::string> pieces = miutil::split(lines[i], ";");
+    std::vector<std::string> pieces = miutil::split(lines[i], ";");
     if (pieces.size() >= 7) {
 
       // Create a station with the latitude, longitude and a combination of
@@ -222,8 +154,8 @@ StationPlot* StationManager::importStations(std::string& name, std::string& url)
       // of station and update time.
       Station *station = new Station;
       station->name = pieces[2] + " " + pieces[3];
-      station->lat = atof(pieces[0].c_str());
-      station->lon = atof(pieces[1].c_str());
+      const float lat = miutil::to_float(pieces[0]), lon = miutil::to_float(pieces[1]);
+      station->pos = miCoordinates(lon, lat);
       station->url = pieces[5];
       station->isVisible = true;
       switch (atoi(pieces[4].c_str())) {
@@ -247,7 +179,7 @@ StationPlot* StationManager::importStations(std::string& name, std::string& url)
         station->type = Station::visual;
 
       std::string timeString = pieces[6];
-      vector<std::string> timePieces = miutil::split(pieces[6], " ");
+      std::vector<std::string> timePieces = miutil::split(pieces[6], " ");
       if (timePieces.size() == 2 && miutil::count_char(timePieces[0], '-') == 2) {
         if (miutil::count_char(timePieces[1], ':') == 1)
           timeString += ":00";
@@ -277,10 +209,10 @@ StationPlot* StationManager::importStations(std::string& name, std::string& url)
   return plot;
 }
 
-Station* StationManager::parseSMHI(std::string& miLine, std::string& url)
+Station* StationManager::parseSMHI(const std::string& miLine, const std::string& url)
 {
   Station* st = NULL;
-  vector<std::string> stationVector;
+  std::vector<std::string> stationVector;
 
   std::string image = "";
   for (size_t i  = 0; i<m_info.sets.size(); ++i) {
@@ -295,8 +227,8 @@ Station* StationManager::parseSMHI(std::string& miLine, std::string& url)
     if (stationVector.size() == 6) {
       st = new Station();
       st->name = stationVector[0];
-      st->lat = miutil::to_double(stationVector[1]);
-      st->lon = miutil::to_double(stationVector[2]);
+      const float lat = miutil::to_float(stationVector[1]), lon = miutil::to_float(stationVector[2]);
+      st->pos = miCoordinates(lon, lat);
       st->height = miutil::to_int(stationVector[3], -1);
       st->barHeight = miutil::to_int(stationVector[4], -1);
       st->id = stationVector[5];
@@ -314,8 +246,8 @@ Station* StationManager::parseSMHI(std::string& miLine, std::string& url)
     if (stationVector.size() == 6) {
       st = new Station();
       st->name = stationVector[0];
-      st->lat = miutil::to_double(stationVector[1]);
-      st->lon = miutil::to_double(stationVector[2]);
+      const float lat = miutil::to_float(stationVector[1]), lon = miutil::to_float(stationVector[2]);
+      st->pos = miCoordinates(lon, lat);
       st->height = miutil::to_int(stationVector[3], -1);
       st->barHeight = miutil::to_int(stationVector[4], -1);
       st->id = stationVector[5];
@@ -328,292 +260,4 @@ Station* StationManager::parseSMHI(std::string& miLine, std::string& url)
     }
   }
   return st;
-}
-
-float StationManager::getStationsScale()
-{
-  if (!stationPlots.empty()) {
-    return stationPlots.begin()->second->getImageScale(0);
-  } else
-    return .0;
-}
-
-void StationManager::setStationsScale(float new_scale)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it)
-    it->second->setImageScale(new_scale);
-}
-
-//********** plotting and selecting stations on the map***************
-
-void StationManager::putStations(StationPlot* stationPlot)
-{
-  METLIBS_LOG_SCOPE();
-
-  std::string name = stationPlot->getName();
-  map <std::string,StationPlot*>::iterator p = stationPlots.begin();
-  map <std::string,StationPlot*>::iterator pend = stationPlots.end();
-
-  //delete old stationPlot
-  while (p != pend && name != (*p).second->getName())
-    p++;
-  if (p != pend) {
-    if (!((*p).second->isVisible()))
-      stationPlot->hide();
-    stationPlot->setEnabled((*p).second->isEnabled());
-    delete (*p).second;
-    stationPlots.erase(p);
-  }
-
-  //put new stationPlot into vector (sorted by priority and number of stations)
-  p = stationPlots.begin();
-  pend = stationPlots.end();
-
-  int pri = stationPlot->getPriority();
-  while (p != pend && pri > (*p).second->getPriority())
-    p++;
-  if (p != pend && pri == (*p).second->getPriority())
-    while (p != pend && (*stationPlot) < *((*p).second))
-      p++;
-  stationPlots[stationPlot->getName()] = stationPlot;
-}
-
-void StationManager::makeStationPlot(const std::string& commondesc,
-    const std::string& common, const std::string& description, int from,
-    const vector<std::string>& data)
-{
-  StationPlot* stationPlot = new StationPlot(commondesc, common, description,
-      from, data);
-  putStations(stationPlot);
-}
-
-Station* StationManager::findStation(int x, int y)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    Station* station = it->second->stationAt(x, y);
-    if (station)
-      return station;
-  }
-  return 0;
-}
-
-vector<Station*> StationManager::findStations(int x, int y)
-{
-  vector<Station*> stations;
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    if (it->second->isVisible()) {
-      vector<Station*> found = it->second->stationsAt(x, y);
-      stations.insert(stations.end(), found.begin(), found.end());
-    }
-  }
-  return stations;
-}
-
-string StationManager::findStation(int x, int y, const std::string& name, int id)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    if ((id == -1 || id == it->second->getId())
-        && (name == it->second->getName()))
-    {
-      vector<std::string> st = it->second->findStation(x, y);
-      if (st.size() > 0)
-        return st[0];
-    }
-  }
-  return std::string();
-}
-
-vector<string> StationManager::findStations(int x, int y, const std::string& name, int id)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    if ((id == -1 || id == it->second->getId()) && (name == it->second->getName())) {
-      vector<std::string> st = (*it).second->findStations(x, y);
-      if (st.size() > 0)
-        return st;
-    }
-  }
-  return vector<std::string>();
-}
-
-void StationManager::findStations(int x, int y, bool add, std::vector<std::string>& name,
-    std::vector<int>& id, std::vector<std::string>& station)
-{
-  int ii;
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    vector<std::string> st = it->second->findStation(x, y, add);
-    if ((ii = it->second->getId()) > -1) {
-      for (unsigned int j = 0; j < st.size(); j++) {
-        name.push_back(it->second->getName());
-        id.push_back(ii);
-        station.push_back(st[j]);
-      }
-    }
-  }
-}
-
-void StationManager::getStationData(vector<std::string>& data)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it)
-    data.push_back(it->second->stationRequest("selected"));
-}
-
-void StationManager::stationCommand(const std::string& command,
-    const vector<std::string>& data, const std::string& name, int id, const std::string& misc)
-{
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-    if ((id == -1 || id == it->second->getId()) &&
-        (name == it->second->getName() || name.empty()))
-    {
-      it->second->stationCommand(command, data, misc);
-      break;
-    }
-  }
-}
-
-void StationManager::stationCommand(const std::string& command, const std::string& name, int id)
-{
-  if (command == "delete") {
-    map <std::string,StationPlot*>::iterator p = stationPlots.begin();
-
-    while (p != stationPlots.end()) {
-      if ((name == "all" && (*p).second->getId() != -1) ||
-          (id == (*p).second->getId() && (name == (*p).second->getName() || name.empty()))) {
-        delete (*p).second;
-        stationPlots.erase(p);
-        if (name != "all")
-          break;
-        else
-          p++;
-      } else {
-        p++;
-      }
-    }
-
-  } else {
-    for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it) {
-      if ((id == -1 || id == it->second->getId()) &&
-          (name == it->second->getName() || name.empty()))
-        it->second->stationCommand(command);
-    }
-  }
-}
-
-vector <StationPlot*> StationManager::plots()
-{
-  vector <StationPlot*> values;
-  for (stationPlots_t::iterator it = stationPlots.begin(); it != stationPlots.end(); ++it)
-    values.push_back(it->second);
-
-  return values;
-}
-
-QString StationManager::getStationsText(int x, int y)
-{
-  QString stationsText;
-  vector<Station*> allStations = findStations(x, y);
-  vector<Station*> stations;
-  for (unsigned int i = 0; i < allStations.size(); ++i) {
-    if (allStations[i]->status != Station::noStatus)
-      stations.push_back(allStations[i]);
-  }
-
-  if (stations.size() > 0) {
-
-    // Count the number of times each station name appears in the list.
-    // This is used later to decide whether or not to show the "auto" or
-    // "vis" text.
-    map<std::string, unsigned int> stationNames;
-    for (unsigned int i = 0; i < stations.size(); ++i) {
-      unsigned int number = stationNames.count(stations[i]->name);
-      stationNames[stations[i]->name] = number + 1;
-    }
-
-    stationsText = "<table>";
-    for (unsigned int i = 0; i < stations.size(); ++i) {
-      if (!stations[i]->isVisible)
-        continue;
-
-      stationsText += "<tr>";
-      stationsText += "<td>";
-      switch (stations[i]->status) {
-      case Station::failed:
-        stationsText += "<span style=\"background: red; color: red\">X</span>";
-        break;
-      case Station::underRepair:
-        stationsText += "<span style=\"background: yellow; color: yellow\">X</span>";
-        break;
-      case Station::working:
-        stationsText += "<span style=\"background: lightgreen; color: lightgreen\">X</span>";
-        break;
-      default:
-        ;
-      }
-      stationsText += "</td>";
-
-      stationsText += "<td>";
-      stationsText += QString("<a href=\"%1\">%2</a>").arg(
-          QString::fromStdString(stations[i]->url)).arg(QString::fromStdString(stations[i]->name));
-      if (stationNames[stations[i]->name] > 1) {
-        if (stations[i]->type == Station::automatic)
-          stationsText += "&nbsp;auto";
-        else
-          stationsText += "&nbsp;vis";
-      }
-      stationsText += "</td>";
-
-      stationsText += "<td>";
-      if (stations[i]->lat >= 0)
-        stationsText += QString("%1&nbsp;N,&nbsp;").arg(stations[i]->lat);
-      else
-        stationsText += QString("%1&nbsp;S,&nbsp;").arg(-stations[i]->lat);
-      if (stations[i]->lon >= 0)
-        stationsText += QString("%1&nbsp;E").arg(stations[i]->lon);
-      else
-        stationsText += QString("%1&nbsp;W").arg(-stations[i]->lon);
-      stationsText += "</td>";
-
-      stationsText += "<td>";
-      stationsText += QString("%1&nbsp;m").arg(stations[i]->height);
-      stationsText += "</td>";
-
-      stationsText += "</tr>";
-   
-//Here comes stations info for climate number, wmo number and nationalid.
-      // stationsText += "<tr>";
-      // stationsText += "<td>";
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText += QString(tr("ClimateNr:  "));
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText +=  tr("%1&nbsp;").arg(stations[i]->height);
-      // stationsText += "</td>";
-      // stationsText += "</tr>";
-
-      // stationsText += "<tr>";
-      // stationsText += "<td>";
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText += QString(tr("WMO Nr  :"));
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText +=  tr("%1&nbsp;").arg(stations[i]->barHeight);
-      // stationsText += "</td>";
-      // stationsText += "</tr>";
-      // stationsText += "<tr>";
-      // stationsText += "<td>";
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText += QString(tr("NationalId:"));
-      // stationsText += "</td>";
-      // stationsText += "<td>";
-      // stationsText +=  tr("%1&nbsp;").arg(QString::fromStdString(stations[i]->id));
-      // stationsText += "</td>";
-      // stationsText += "</tr>";
-   }
-    stationsText += "</table>";
-
-  }
-
-  return stationsText;
 }

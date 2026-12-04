@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2008 met.no
+ Copyright (C) 2008-2020 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,46 +27,39 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-//#define DEBUGPRINT
+#include "diHDF5.h"
+#include "miRaster/satimgh5.h"
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include <puTools/miStringFunctions.h>
 
 #define MILOGGER_CATEGORY "diana.HDF5"
 #include <miLogger/miLogging.h>
 
-#include "diHDF5.h"
+// #define DEBUGPRINT
 
 using namespace::miutil;
 
 HDF5::HDF5()
 {
-
 }
 
-
-bool HDF5::readHDF5Palette(SatFileInfo& file, vector<Colour>& col)
+bool HDF5::readHDF5Palette(SatFileInfo& file, std::vector<Colour>& col)
 {
+#ifdef DEBUGPRINT
+  METLIBS_LOG_SCOPE(LOGVAL(file.metadata) << LOGVAL(file.name));
+#endif
 
   satimg::dihead ginfo;
-
   ginfo.metadata = file.metadata;
   ginfo.paletteinfo = file.paletteinfo;
   ginfo.channelinfo = file.channelinfo;
   ginfo.hdf5type = file.hdf5type;
 
-#ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Palette ginfo.metadata " << ginfo.metadata);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Palette filename " << file.name);
-#endif
-
   // if not colour palette image
-  //if (hdf5api.HDF5_head_diana(file.name, ginfo)!= 2)
-  if (file.name == "") {
+  if (file.name.empty())
     return false;
-  }
-  if(metno::satimgh5::HDF5_head_diana(file.name, ginfo)!= 2)
+
+  if (metno::satimgh5::HDF5_head_diana(file.name, ginfo) != 2)
     return false;
 
   // index -> RGB
@@ -85,17 +78,12 @@ bool HDF5::readHDF5Palette(SatFileInfo& file, vector<Colour>& col)
     col.push_back(Colour(colmap[0][j], colmap[1][j], colmap[2][j]));
 
   return true;
-
 }
 
 bool HDF5::readHDF5Header(SatFileInfo& file)
 {
 #ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Header");
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Header file.name: " << file.name);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Header hdf5type: " << file.hdf5type);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5Header time: " <<file.time);
-
+  METLIBS_LOG_SCOPE(LOGVAL(file.name) << LOGVAL(file.hdf5type) << LOGVAL(file.time));
 #endif
 
   satimg::dihead ginfo;
@@ -121,20 +109,18 @@ bool HDF5::readHDF5Header(SatFileInfo& file)
     file.time = ginfo.time;
   file.opened = true;
 
-  std::string ch=ginfo.channel;
-  file.channel=miutil::split(ch, " ");
+  file.channel = miutil::split(ginfo.channel, " ");
   return true;
 }
 
 bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
 {
-
   //Read HDF5-file using libsatimgh5, HDF5_read_diana returns the images
   //for each channel (index[i]) in rawimage[i], and  information about the
   // satellite pictures in the structure ginfo
 
 #ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 (index:" << index);
+  METLIBS_LOG_SCOPE(LOGVAL(index));
 #endif
 
   satimg::dihead ginfo;
@@ -154,21 +140,11 @@ bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
   }
 
 #ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.name: " << ginfo.name);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.noofcl: " << ginfo.noofcl);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.satellite: " << ginfo.satellite);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.time: " << ginfo.time);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.xsize: " << ginfo.xsize);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.ysize: " << ginfo.ysize);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.trueLat: " << ginfo.trueLat);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.gridRot: " << ginfo.gridRot);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.Ax: " << ginfo.Ax);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.Ay: " << ginfo.Ay);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.Bx: " << ginfo.Bx);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.By: " << ginfo.By);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.cal_vis: " << ginfo.cal_vis);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> ginfo.cal_ir: " << ginfo.cal_ir);
-  METLIBS_LOG_DEBUG("HDF5::readHDF5 -> rres: " << rres);
+  METLIBS_LOG_DEBUG(LOGVAL(ginfo.name) << LOGVAL(ginfo.noofcl) << LOGVAL(ginfo.satellite) << LOGVAL(ginfo.time)
+                    << LOGVAL(ginfo.xsize) << LOGVAL(ginfo.ysize)
+                    << LOGVAL(ginfo.Ax) << LOGVAL(ginfo.Ay)
+                    << LOGVAL(ginfo.Bx) << LOGVAL(ginfo.By)
+                    << LOGVAL(ginfo.cal_vis) << LOGVAL(ginfo.cal_ir) << LOGVAL(rres));
 #endif
 
   if (rres == 2) {
@@ -179,9 +155,9 @@ bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
     sd.paletteInfo.clname = ginfo.clname;
 
 #ifdef DEBUGPRINT
-    METLIBS_LOG_DEBUG("HDF5::readHDF5 sd.paletteInfo.name: " << sd.paletteInfo.name);
+    METLIBS_LOG_DEBUG(LOGVAL(sd.paletteInfo.name));
     for (size_t d = 0; d < sd.paletteInfo.clname.size(); d++)
-      METLIBS_LOG_DEBUG("HDF5::readHDF5 sd.paletteInfo.clname: " << sd.paletteInfo.clname[d]);
+      METLIBS_LOG_DEBUG("sd.paletteInfo.clname[" << d << "]='" << sd.paletteInfo.clname[d] << "'");
 #endif
 
     for (int j=0; j<3; j++)
@@ -193,8 +169,6 @@ bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
   sd.satellite_name = ginfo.satellite;
 
   //time
-  if (!ginfo.time.undef())
-    sd.time = ginfo.time;
   sd.time = ginfo.time;
 
   //dimension
@@ -202,18 +176,14 @@ bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
   sd.area.ny=ginfo.ysize;
 
   //grid
-  sd.TrueLat= ginfo.trueLat;
-  sd.GridRot= ginfo.gridRot;
   sd.Ax = ginfo.Ax;
   sd.Ay = ginfo.Ay;
-  sd.Bx = ginfo.Bx;
-  sd.By = ginfo.By;
+  sd.Bx = 0;
+  sd.By = 0;
 
-  //Projection
-  sd.projection = ginfo.projection;
   // Use proj4string from setupfile if present
-  if ( sd.proj_string.empty() ) {
-    sd.proj_string = ginfo.proj_string;
+  if (!sd.projection.isDefined()) {
+    sd.projection = ginfo.projection;
   }
 
   // Calibration
@@ -222,26 +192,4 @@ bool HDF5::readHDF5(const std::string& filename, Sat& sd, int index)
   sd.cal_table = ginfo.cal_table;
 
   return true;
-
 }
-
-/*
- bool HDF5::day_night(const std::string& filename, std::string& channels)
- {
-
-
- int aa = metno::satimgh5::day_night(filename);
-
- if(aa<0) return false;
-
- if(aa==0){       //twilight
- channels = "4";
- } else if(aa==2){ //day
- channels = "1+2+4";
- } else if(aa==1){ //night
- channels = "3+4+5";
- }
-
- return true;
- }
- */

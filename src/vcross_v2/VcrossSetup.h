@@ -2,6 +2,8 @@
 #ifndef VcrossSetup_h
 #define VcrossSetup_h 1
 
+#include "util/diKeyValue.h"
+
 #include <diField/VcrossData.h>
 #include <diField/VcrossSource.h>
 
@@ -48,7 +50,7 @@ struct ConfiguredPlot {
   std::string name;
   Type type;
   string_v arguments;
-  string_v options;
+  miutil::KeyValue_v options;
 
   ConfiguredPlot() : type(T_NONE) { }
   ConfiguredPlot(std::string n, Type t) : name(n), type(t) { };
@@ -59,8 +61,8 @@ struct ConfiguredPlot {
   operator bool() const
     { return valid(); }
 };
-typedef boost::shared_ptr<ConfiguredPlot> ConfiguredPlot_p;
-typedef boost::shared_ptr<const ConfiguredPlot> ConfiguredPlot_cp;
+typedef std::shared_ptr<ConfiguredPlot> ConfiguredPlot_p;
+typedef std::shared_ptr<const ConfiguredPlot> ConfiguredPlot_cp;
 typedef std::vector<ConfiguredPlot_p> ConfiguredPlot_pv;
 typedef std::vector<ConfiguredPlot_cp> ConfiguredPlot_cpv;
 typedef std::vector<ConfiguredPlot> ConfiguredPlot_v;
@@ -98,9 +100,9 @@ public:
     { return mPlots; }
 
 
-  std::string getPlotOptions(const std::string& name) const
+  miutil::KeyValue_v getPlotOptions(const std::string& name) const
     { return getPlotOptions(findPlot(name)); }
-  std::string getPlotOptions(ConfiguredPlot_cp cp) const;
+  miutil::KeyValue_v getPlotOptions(ConfiguredPlot_cp cp) const;
 
   const string_string_m& getModelOptions(const std::string& name) const;
 
@@ -115,7 +117,7 @@ private:
   ConfiguredPlot_cpv mPlots;
 };
 
-typedef boost::shared_ptr<Setup> Setup_p;
+typedef std::shared_ptr<Setup> Setup_p;
 
 // ########################################################################
 

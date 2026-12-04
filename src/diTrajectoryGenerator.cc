@@ -1,8 +1,38 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2015-2020 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "diTrajectoryGenerator.h"
 
-#include "diFieldPlotManager.h"
 #include "diFieldPlot.h"
+#include "diFieldPlotManager.h"
+#include "diKVListPlotCommand.h"
+#include "diStaticPlot.h"
 
 #include <diField/diField.h>
 
@@ -10,23 +40,16 @@
 #include <miLogger/miLogging.h>
 
 namespace {
-const Field* duplicateFieldWidthData(const Field* f, const float* data)
+Field_cp duplicateFieldWidthData(Field_cp f, const float* data)
 {
   METLIBS_LOG_SCOPE();
-  Field* frx= new Field();
+  Field_p frx = std::make_shared<Field>();
   frx->area=   f->area;
-  frx->allDefined= true;
   frx->data = new float[frx->area.gridSize()];
   for (int i=0; i<frx->area.gridSize(); ++i)
     frx->data[i] = data[i];
+  frx->checkDefined();
   return frx;
-}
-
-// TODO move elsewhere, same code also in PlotModule
-void freeFields(FieldPlotManager* fpm, std::vector<Field*>& fv)
-{
-  fpm->freeFields(fv);
-  fv.clear();
 }
 } // namespace
 
@@ -61,9 +84,6 @@ TrajectoryGenerator::~TrajectoryGenerator()
   delete[] v2;
   delete[] rx;
   delete[] ry;
-
-  delete frx;
-  delete fry;
 }
 
 TrajectoryData_v TrajectoryGenerator::compute()
@@ -74,10 +94,8 @@ TrajectoryData_v TrajectoryGenerator::compute()
     return trajectories;
 
   // 1. get field times
-  pinfo = std::vector<std::string>(1, fp->getPlotInfo());
-  METLIBS_LOG_DEBUG(LOGVAL(pinfo.back()));
-
-  const std::vector<miutil::miTime> times = fpm->getFieldTime(pinfo, false);
+  const plottimes_t ftimes = fp->getFieldTimes();
+  const std::vector<miutil::miTime> times(ftimes.begin(), ftimes.end());
   const int nTimes = times.size();
   METLIBS_LOG_DEBUG(LOGVAL(nTimes));
   if (nTimes == 0)
@@ -139,24 +157,28 @@ void TrajectoryGenerator::timeLoop(int i0, int di, const std::vector<miutil::miT
   const int nTimes = times.size();
   if (i0 < 0 || i0 >= nTimes)
     return;
+  if (!haveTrajectories())
+    return;
 
-  std::vector<Field*> fv0, fv1;
-  fpm->makeFields(pinfo.back(), times[i0], fv0);
-
-  for (int i = i0+di; i >= 0 && i-di >= 0 && i < nTimes && i-di < nTimes; i += di) {
-    METLIBS_LOG_DEBUG(LOGVAL(i));
-    const miutil::miTime& t1 = times[i-di];
-    const miutil::miTime& t2 = times[i];
-    METLIBS_LOG_DEBUG(LOGVAL(t1) << LOGVAL(t2));
-
-    fpm->makeFields(pinfo.back(), t2, fv1);
-
-    computeSingleStep(t1, t2, fv0, fv1, trajectories);
-
-    std::swap(fv0, fv1);
-    freeFields(fpm, fv1);
+  Field_pv fv0, fv1;
+  fpm->makeFields(fp->command(), times[i0], fv0);
+  while (fv0.size() < 2 && i0 >= 0 && i0-di >= 0 && i0 < nTimes && i0-di < nTimes) {
+    i0 += di;
   }
-  freeFields(fpm, fv0);
+
+  for (int i1 = i0+di; i1 >= 0 && i1-di >= 0 && i1 < nTimes && i1-di < nTimes; i1 += di) {
+    if (!haveTrajectories())
+      break;
+    METLIBS_LOG_DEBUG(LOGVAL(i1));
+    const miutil::miTime& t1 = times[i1];
+    fpm->makeFields(fp->command(), t1, fv1);
+    if (fv1.size() >= 2) {
+      const miutil::miTime& t0 = times[i0];
+      computeSingleStep(t0, t1, fv0, fv1, trajectories);
+      std::swap(fv0, fv1);
+      i0 = i1;
+    }
+  }
 }
 
 void TrajectoryGenerator::reprojectStartPositions()
@@ -169,7 +191,7 @@ void TrajectoryGenerator::reprojectStartPositions()
     yt[i] = mStartPositions[i].latDeg();
   }
 
-  const Field* fu1 = fp->getFields().front();
+  Field_cp fu1 = fp->getFields().front();
   fu1->area.P().convertFromGeographic(npos, xt, yt);
   fu1->convertToGrid(npos, xt, yt);
 }
@@ -181,7 +203,7 @@ void TrajectoryGenerator::initAborted()
   mAborted.clear();
   mAborted.reserve(npos);
   float *su = new float[npos];
-  const Field* fu1 = fp->getFields().front();
+  Field_cp fu1 = fp->getFields().front();
   fu1->interpolate(npos, xt, yt, su, Field::I_BESSEL);
   for (int i=0; i<npos; i++) {
     mAborted.push_back(su[i] == fieldUndef);
@@ -200,7 +222,7 @@ TrajectoryGenerator::LonLat_v TrajectoryGenerator::reprojectStepPositions()
     lly[i] = yt[i];
   }
 
-  const Field* fu1 = fp->getFields().front();
+  Field_cp fu1 = fp->getFields().front();
   fu1->convertFromGrid(npos, llx, lly);
   fu1->area.P().convertToGeographic(npos, llx, lly);
 
@@ -218,20 +240,49 @@ TrajectoryGenerator::LonLat_v TrajectoryGenerator::reprojectStepPositions()
 void TrajectoryGenerator::calculateMapFields()
 {
   METLIBS_LOG_SCOPE();
-  const Field* fu1 = fp->getFields().front();
-  const float *xmapr, *ymapr;
-  if (!StaticPlot::gc.getMapFields(fu1->area, &xmapr, &ymapr, 0)) {
+  Field_cp fu1 = fp->getFields().front();
+  MapFields_cp mf = StaticPlot::gc.getMapFields(fu1->area);
+  if (!mf) {
     METLIBS_LOG_ERROR("getMapFields ERROR, cannot compute trajectories!");
     return;
   }
 
-  frx = duplicateFieldWidthData(fu1, xmapr);
-  fry = duplicateFieldWidthData(fu1, ymapr);
+  frx = duplicateFieldWidthData(fu1, mf->xmapr);
+  fry = duplicateFieldWidthData(fu1, mf->ymapr);
 }
 
-void TrajectoryGenerator::computeSingleStep(const miutil::miTime& t1, const miutil::miTime& t2,
-    const std::vector<Field*>& fields1, const std::vector<Field*>& fields2,
-    TrajectoryData_v& tracjectories)
+void TrajectoryGenerator::reprojectRoundTripLonLat()
+{
+  Field_cp fu1 = fp->getFields().front();
+  const int npos = mStartPositions.size();
+  for (int i=0; i<npos; i++) {
+    if (mAborted[i])
+      continue;
+    if (xt[i] < 0 || xt[i] >= fu1->area.nx-1 || yt[i] < 0 || yt[i] >= fu1->area.ny-1) {
+      METLIBS_LOG_DEBUG(i << ": before reprojection lon-lat and back: x=" << xt[i] << " y=" << yt[i]);
+      float& x = xt[i], y = yt[i];
+      fu1->convertFromGrid(1, &x, &y);
+      fu1->area.P().convertToGeographic(1, &x, &y);
+      METLIBS_LOG_DEBUG(i << ": during reprojection lon-lat =" << xt[i] << " / " << yt[i]);
+      fu1->area.P().convertFromGeographic(1, &x, &y);
+      fu1->convertToGrid(1, &x, &y);
+      METLIBS_LOG_DEBUG(i << ": after reprojection lon-lat and back: x=" << xt[i] << " y=" << yt[i]);
+    }
+  }
+}
+
+bool TrajectoryGenerator::haveTrajectories() const
+{
+  const int npos = mStartPositions.size();
+  bool haveTrajectories = false;
+  for (int i=0; i<npos && !haveTrajectories; i++) {
+    haveTrajectories |= !mAborted[i];
+  }
+  return haveTrajectories;
+}
+
+void TrajectoryGenerator::computeSingleStep(const miutil::miTime& t1, const miutil::miTime& t2, const Field_pv& fields1, const Field_pv& fields2,
+                                            TrajectoryData_v& tracjectories)
 {
   const int npos = mStartPositions.size();
 
@@ -240,10 +291,21 @@ void TrajectoryGenerator::computeSingleStep(const miutil::miTime& t1, const miut
   const int nstep = std::max(int(fabsf(seconds)/timeStep + 0.5), 1);
   const float nstepi =  1.0/nstep, tStep = seconds*nstepi, dt = tStep * 0.5;
 
-  const Field *fu1 = fields1[0], *fv1 = fields1[1];
-  const Field *fu2 = fields2[0], *fv2 = fields2[1];
+  if (fields1.size() < 2 || fields2.size() < 2) {
+    METLIBS_LOG_DEBUG("fields1/2 too short");
+    return;
+  }
+
+  Field_cp fu1 = fields1[0], fv1 = fields1[1];
+  Field_cp fu2 = fields2[0], fv2 = fields2[1];
+
+  if (!(fu1 && fv1 && fu2 && fv2)) {
+    METLIBS_LOG_DEBUG("missing one of fu1 / fv1 / fu2 / fv2");
+    return;
+  }
 
   // stop trajectories if it is more than one grid point outside the field
+  reprojectRoundTripLonLat();
   for (int i=0; i<npos; i++) {
     if (mAborted[i])
       continue;
@@ -262,12 +324,12 @@ void TrajectoryGenerator::computeSingleStep(const miutil::miTime& t1, const miut
     // iteration no. 0 to get a first guess (then the real iterations)
 
     for (int iter=0; iter<=numIterations; iter++) {
-      fu1->interpolate(npos, xt, yt, u1, Field::I_BESSEL);
-      fv1->interpolate(npos, xt, yt, v1, Field::I_BESSEL);
-      fu2->interpolate(npos, xt, yt, u2, Field::I_BESSEL);
-      fv2->interpolate(npos, xt, yt, v2, Field::I_BESSEL);
-      frx->interpolate(npos, xt, yt, rx, Field::I_BESSEL);
-      fry->interpolate(npos, xt, yt, ry, Field::I_BESSEL);
+      fu1->interpolate(npos, xt, yt, u1, Field::I_BESSEL_EX);
+      fv1->interpolate(npos, xt, yt, v1, Field::I_BESSEL_EX);
+      fu2->interpolate(npos, xt, yt, u2, Field::I_BESSEL_EX);
+      fv2->interpolate(npos, xt, yt, v2, Field::I_BESSEL_EX);
+      frx->interpolate(npos, xt, yt, rx, Field::I_BESSEL_EX);
+      fry->interpolate(npos, xt, yt, ry, Field::I_BESSEL_EX);
 
       for (int i=0; i<npos; i++) {
         if (mAborted[i])
@@ -290,6 +352,7 @@ void TrajectoryGenerator::computeSingleStep(const miutil::miTime& t1, const miut
         xt[i] = xa[i] + rx[i] * u * dt;
         yt[i] = ya[i] + ry[i] * v * dt;
       }
+      reprojectRoundTripLonLat();
     }  // end of iteration loop
 
     const LonLat_v ll = reprojectStepPositions();

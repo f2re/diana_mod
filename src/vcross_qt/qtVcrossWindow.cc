@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2017 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtVcrossWindow.h"
 
@@ -41,13 +39,15 @@
 #include "diLogFile.h"
 #include "diUtilities.h"
 
+#include "qtMainWindow.h"
 #include "qtUtility.h"
 #include "qtVcrossSetupDialog.h"
-#include "qtPrintManager.h"
 
 #include "EditItems/kml.h"
 
-#include <diField/VcrossUtil.h>
+#include "diField/VcrossUtil.h"
+#include "export/PrinterDialog.h"
+#include "export/VcrossImageSource.h"
 
 #include <puTools/miStringFunctions.h>
 
@@ -61,8 +61,6 @@
 #include <QLayout>
 #include <QMessageBox>
 #include <QPixmap>
-#include <QPrintDialog>
-#include <QPrinter>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QStatusBar>
@@ -74,7 +72,7 @@
 #define MILOGGER_CATEGORY "diana.VcrossWindow"
 #include <miLogger/miLogging.h>
 
-#include "vcross_window.ui.h"
+#include "ui_vcross_window.h"
 
 #include "addempty.xpm"
 #include "bakover.xpm"
@@ -165,8 +163,10 @@ std::string posIf(QWidget* widget, const QPoint& pos)
 
 void moveIf(QWidget* widget, const QPoint& pos)
 {
+#ifdef DIANA_RESTORE_DIALOG_POSITIONS
   if (widget)
     widget->move(pos);
+#endif
 }
 
 void hideIf(QWidget* widget)
@@ -178,17 +178,17 @@ void hideIf(QWidget* widget)
 } // namespace anonymous
 
 VcrossWindow::VcrossWindow(vcross::QtManager_p vcm)
-  : QWidget(0)
-  , ui(new Ui_VcrossWindow)
-  , vcrossm(vcm)
-  , vcAddPlotDialog(0)
-  , vcReplaceModelDialog(0)
-  , vcStyleDialog(0)
-  , vcSetupDialog(0)
-  , firstTime(true)
-  , active(false)
-  , mInFieldChangeGroup(false)
-  , mGroupChangedFields(false)
+    : QWidget()
+    , ui(new Ui_VcrossWindow)
+    , vcrossm(vcm)
+    , vcAddPlotDialog(0)
+    , vcReplaceModelDialog(0)
+    , vcStyleDialog(0)
+    , vcSetupDialog(0)
+    , firstTime(true)
+    , active(false)
+    , mInFieldChangeGroup(false)
+    , mGroupChangedFields(false)
 {
   METLIBS_LOG_SCOPE();
   setupUi();
@@ -210,29 +210,18 @@ VcrossWindow::VcrossWindow(vcross::QtManager_p vcm)
   //connected dialogboxes
 
   { vcross::QtManager* m = vcrossm.get();
-    connect(m, SIGNAL(fieldChangeBegin(bool)),
-        this, SLOT(onFieldChangeBegin(bool)));
-    connect(m, SIGNAL(fieldAdded(int)),
-        this, SLOT(onFieldAdded(int)));
-    connect(m, SIGNAL(fieldRemoved(int)),
-        this, SLOT(onFieldRemoved(int)));
-    connect(m, SIGNAL(fieldOptionsChanged(int)),
-        this, SLOT(onFieldOptionsChanged(int)));
-    connect(m, SIGNAL(fieldVisibilityChanged(int)),
-        this, SLOT(onFieldVisibilityChanged(int)));
-    connect(m, SIGNAL(fieldChangeEnd()),
-        this, SLOT(onFieldChangeEnd()));
+    connect(m, &vcross::QtManager::fieldChangeBegin, this, &VcrossWindow::onFieldChangeBegin);
+    connect(m, &vcross::QtManager::fieldAdded, this, &VcrossWindow::onFieldAdded);
+    connect(m, &vcross::QtManager::fieldRemoved, this, &VcrossWindow::onFieldRemoved);
+    connect(m, &vcross::QtManager::fieldOptionsChanged, this, &VcrossWindow::onFieldOptionsChanged);
+    connect(m, &vcross::QtManager::fieldVisibilityChanged, this, &VcrossWindow::onFieldVisibilityChanged);
+    connect(m, &vcross::QtManager::fieldChangeEnd, this, &VcrossWindow::onFieldChangeEnd);
 
-    connect(m, SIGNAL(crossectionListChanged()),
-        this, SLOT(crossectionListChangedSlot()));
-    connect(m, SIGNAL(crossectionIndexChanged(int)),
-        this, SLOT(crossectionChangedSlot(int)));
-    connect(m, SIGNAL(timeListChanged()),
-        this, SLOT(timeListChangedSlot()));
-    connect(m, SIGNAL(timeIndexChanged(int)),
-        this, SLOT(timeChangedSlot(int)));
-    connect(m, SIGNAL(timeGraphModeChanged(bool)),
-        this, SLOT(timeGraphModeChangedSlot(bool)));
+    connect(m, &vcross::QtManager::crossectionListChanged, this, &VcrossWindow::crossectionListChangedSlot);
+    connect(m, &vcross::QtManager::crossectionIndexChanged, this, &VcrossWindow::crossectionChangedSlot);
+    connect(m, &vcross::QtManager::timeListChanged, this, &VcrossWindow::timeListChangedSlot);
+    connect(m, &vcross::QtManager::timeIndexChanged, this, &VcrossWindow::timeChangedSlot);
+    connect(m, &vcross::QtManager::timeGraphModeChanged, this, &VcrossWindow::timeGraphModeChangedSlot);
   }
 
   enableTimeGraphIfSupported();
@@ -310,7 +299,10 @@ void VcrossWindow::onAddField()
   METLIBS_LOG_SCOPE();
   if (!vcAddPlotDialog) {
     vcAddPlotDialog = new VcrossAddPlotDialog(this, vcrossm);
+    connectRestartAddAfterReplace();
+#ifdef DIANA_RESTORE_DIALOG_POSITIONS
     vcAddPlotDialog->move(mPositionAddPlot);
+#endif
   }
   vcAddPlotDialog->show();
 }
@@ -320,10 +312,19 @@ void VcrossWindow::onReplaceModel()
   METLIBS_LOG_SCOPE();
   if (!vcReplaceModelDialog) {
     vcReplaceModelDialog = new VcrossReplaceModelDialog(this, vcrossm);
+    connectRestartAddAfterReplace();
+#ifdef DIANA_RESTORE_DIALOG_POSITIONS
     vcReplaceModelDialog->move(mPositionReplaceModel);
+#endif
     vcReplaceModelDialog->restart();
   }
   vcReplaceModelDialog->show();
+}
+
+void VcrossWindow::connectRestartAddAfterReplace()
+{
+  if (vcReplaceModelDialog && vcAddPlotDialog)
+    connect(vcReplaceModelDialog, SIGNAL(replacedModel()), vcAddPlotDialog, SLOT(restart()));
 }
 
 void VcrossWindow::onRemoveAllFields()
@@ -345,7 +346,9 @@ void VcrossWindow::ensureStyleDialog()
   if (!vcStyleDialog) {
     vcStyleDialog = new VcrossStyleDialog(this);
     vcStyleDialog->setManager(vcrossm);
+#ifdef DIANA_RESTORE_DIALOG_POSITIONS
     vcStyleDialog->move(mPositionStyle);
+#endif
   }
 }
 
@@ -512,6 +515,8 @@ void VcrossWindow::timeListChangedSlot()
   ui->comboTimeStep->setEnabled(enabled);
 
   enableTimeGraphIfSupported();
+
+  ui->spinRealization->setMaximum(vcrossm->getRealizationCount()-1);
 }
 
 
@@ -538,44 +543,36 @@ void VcrossWindow::timeBoxActivated(int index)
   vcrossm->setTimeIndex(index);
 }
 
+void VcrossWindow::onRealizationChanged(int value)
+{
+  vcrossm->setRealization(value);
+}
+
+VcrossImageSource* VcrossWindow::imageSource()
+{
+  if (!imageSource_) {
+    imageSource_.reset(new VcrossImageSource(vcrossm));
+    connect(ui->vcross, &vcross::QtWidget::resized, imageSource_.get(), &ImageSource::resized);
+    connect(imageSource_.get(), &ImageSource::prepared, ui->vcross, &QWidget::hide);
+    connect(imageSource_.get(), &ImageSource::finished, ui->vcross, &QWidget::show);
+  }
+  return imageSource_.get();
+}
 
 /***************************************************************************/
 
 void VcrossWindow::printClicked()
 {
-  printerManager pman;
-  std::string command = pman.printCommand();
-
-  QPrinter qprt;
-  fromPrintOption(qprt, priop);
-
-  QPrintDialog printerDialog(&qprt, this);
-  if (printerDialog.exec()) {
-    // fill printOption from qprinter-selections
-    toPrintOption(qprt, priop);
-
-    diutil::OverrideCursor waitCursor;
-    ui->vcross->print(qprt);
-  }
+  PrinterDialog dialog(this, imageSource(), &priop);
+  dialog.print();
 }
 
 /***************************************************************************/
 
 void VcrossWindow::saveClicked()
 {
-  QString filename = QFileDialog::getSaveFileName(this,
-      tr("Save plot as image"),
-      mRasterFilename,
-      tr("Images (*.png *.xpm *.bmp);;All (*.*)"));
-  
-  if (not filename.isNull()) {// got a filename
-    mRasterFilename = filename;
-    if (not ui->vcross->saveRasterImage(filename))
-      QMessageBox::warning(this, tr("Save image failed"),
-          tr("Saving the vertical cross section plot as '%1' failed. Sorry.").arg(filename));
-  }
+  DianaMainWindow::instance()->showExportDialog(imageSource());
 }
-
 
 /***************************************************************************/
 
@@ -720,12 +717,10 @@ void VcrossWindow::makeVisible(bool visible)
 {
   METLIBS_LOG_SCOPE();
 
-  if (visible and active) {
-    raise();
-  } else if (visible != active) {
+  if (visible != active) {
     active = visible;
     if (visible) {
-      show(); // includes raise() ?
+      show();
     } else {
       quitClicked();
     }
@@ -776,7 +771,7 @@ void VcrossWindow::readLog(const LogFileIO& logfile,
           if (tokens[0]=="VcrossWindow.size") this->resize(p.x(), p.y());
         }
         if (p.x() >= 0 && p.y() >= 0 && p.x() < displayWidth-20 && p.y() < displayHeight-20) {
-          if      (tokens[0]=="VcrossWindow.pos")      this->move(p);
+          if      (tokens[0]=="VcrossWindow.pos") { this->move(p); }
           else if (tokens[0]=="VcrossDialog.pos")      moveIf(vcAddPlotDialog, mPositionAddPlot = p);
           else if (tokens[0]=="VcrossSetupDialog.pos") moveIf(vcSetupDialog, mPositionSetup = p);
           else if (tokens[0]=="VcrossStyleDialog.pos") moveIf(vcStyleDialog, mPositionStyle = p);

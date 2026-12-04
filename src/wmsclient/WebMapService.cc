@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2015 MET Norway
+  Copyright (C) 2015-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,81 +29,25 @@
 
 #include "WebMapService.h"
 
+#include "WebMapUtilities.h"
+#include "diField/diRectangle.h"
 #include "diUtilities.h"
 
-#include <puTools/miStringFunctions.h>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QUrlQuery>
 
-#include <QImage>
+#include "diana_config.h"
 
-WebMapDimension::WebMapDimension(const std::string& identifier)
-  : mIdentifier(identifier)
-  , mDefaultIndex(0)
+#define MILOGGER_CATEGORY "diana.WebMapService"
+#include <miLogger/miLogging.h>
+
+WebMapService::WebMapService(const std::string& identifier, QNetworkAccessManager* network)
+    : mIdentifier(identifier)
+    , mExcludeLayersWithChildren(false)
+    , mNetworkAccess(network)
 {
 }
-
-void WebMapDimension::addValue(const std::string& value, bool isDefault)
-{
-  if (isDefault)
-    mDefaultIndex = mValues.size();
-  mValues.push_back(value);
-}
-
-void WebMapDimension::clearValues()
-{
-  mValues.clear();
-  mDefaultIndex = 0;
-}
-
-const std::string& WebMapDimension::defaultValue() const
-{
-  if (/*mDefaultIndex >= 0 &&*/ mDefaultIndex < mValues.size())
-    return mValues[mDefaultIndex];
-  static const std::string DEFAULT("default");
-  return DEFAULT;
-}
-
-bool WebMapDimension::isTime() const
-{
-  return miutil::to_lower(identifier()) == "time";
-}
-
-bool WebMapDimension::isElevation() const
-{
-  return miutil::to_lower(identifier()) == "elevation";
-}
-
-// ========================================================================
-
-WebMapLayer::WebMapLayer(const std::string& identifier)
-  : mIdentifier(identifier)
-{
-}
-
-WebMapLayer::~WebMapLayer()
-{
-}
-
-int WebMapLayer::findDimensionByIdentifier(const std::string& dimId) const
-{
-  for (size_t i=0; i<countDimensions(); ++i) {
-    if (dimension(i).identifier() == dimId)
-      return i;
-  }
-  return -1;
-}
-
-// ========================================================================
-
-WebMapRequest::~WebMapRequest()
-{
-}
-
-QImage WebMapRequest::legendImage() const
-{
-  return QImage();
-}
-
-// ========================================================================
 
 WebMapService::~WebMapService()
 {
@@ -113,6 +57,28 @@ WebMapService::~WebMapService()
 void WebMapService::destroyLayers()
 {
   diutil::delete_all_and_clear(mLayers);
+}
+
+QNetworkReply* WebMapService::submitUrl(QUrl url)
+{
+  if (!mExtraQueryItems.empty()) {
+    QUrlQuery urlq(url.query());
+    for (auto&& kv : mExtraQueryItems)
+      urlq.addQueryItem(diutil::sq(kv.first), diutil::sq(kv.second));
+    url.setQuery(urlq);
+  }
+
+  QNetworkRequest nr(url);
+  nr.setRawHeader("User-Agent", "diana " PVERSION);
+
+  if (!mBasicAuth.empty()) {
+    QString concatenated = QString::fromStdString(mBasicAuth);
+    QByteArray data = concatenated.toUtf8().toBase64();
+    QString headerData = "Basic " + data;
+    nr.setRawHeader("Authorization", headerData.toLocal8Bit());
+  }
+
+  return mNetworkAccess->get(nr);
 }
 
 int WebMapService::refreshInterval() const

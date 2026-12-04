@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,8 +29,10 @@
 #ifndef _satdialog_h
 #define _satdialog_h
 
-#include <diController.h>
-#include <QDialog>
+#include "qtDataDialog.h"
+
+#include "diSatDialogData.h"
+#include "diSatPlotCommand.h"
 
 #include <vector>
 #include <map>
@@ -46,132 +46,100 @@ class QListWidget;
 class QListWidgetItem;
 class QLCDNumber;
 class SatDialogAdvanced;
+class SatDialogData;
 
 /**
-  \brief Dialogue for plotting satellite and radar pictures 
+  \brief Dialogue for plotting satellite and radar pictures
 */
-class SatDialog: public QDialog
+class SatDialog : public DataDialog
 {
-    Q_OBJECT
+  Q_OBJECT
+
 public:
+  typedef std::map<std::string, SatPlotCommand_cp> subtypeoptions_t;
+  typedef std::map<std::string, subtypeoptions_t> imageoptions_t;
 
+  SatDialog(SatDialogData* sdd, QWidget* parent = 0);
+  ~SatDialog();
 
-/**
-  \brief struct state describing selected picture
-*/  
-  struct state{
-    std::string OKString;
-    int iname;
-    int iarea;
-    int ifiletime;
-    int ichannel;
-    int iautotimefile;
-    std::string name; ///<satellite name
-    std::string area; ///>filetype
-    miutil::miTime filetime; ///<time
-    std::string channel; ///<selected channel
-    std::string filename; ///<filename
-    std::string advanced; ///<plotting options
-    std::string external; ///<nothing to do whith the dialog
-    bool mosaic; ///<plot mosaic of pictures       
-    int totalminutes;///<timediff
-  };
+  std::string name() const override;
 
-
-  SatDialog( QWidget* parent, Controller* llctrl );
   ///return command strings
-  std::vector<std::string> getOKString();
-  ///insert command strings
-  void putOKString(const std::vector<std::string>& vstr);
+  PlotCommand_cpv getOKString() override;
+
+  //! called from MainWindow to put values into dialog
+  void putOKString(const PlotCommand_cpv& vstr) override;
+
   ///return short name of current commonad
   std::string getShortname();
-  /// refresh list of files in timefilelist
-  void RefreshList();
+
   /// set mode to read files from archive
-  void archiveMode(){emitSatTimes(true); updateTimefileList();}
-  std::vector<std::string> writeLog() ;
+  void archiveMode();
+
+  std::vector<std::string> writeLog();
+
   /// read log string
-  void readLog(const std::vector<std::string>& vstr,
-	       const std::string& thisVersion, const std::string& logVersion);
-  ///called when the dialog is closed by the window manager
+  void readLog(const std::vector<std::string>& vstr, const std::string& thisVersion, const std::string& logVersion);
+
+  //! read log -- this is public so that it can be tested
+  static void readSatOptionsLog(const std::vector<std::string>& vstr, imageoptions_t& satoptions);
+
+public /*Q_SLOTS*/:
+  void updateTimes() override;
+
+  void updateDialog() override;
+
 protected:
-  void closeEvent( QCloseEvent* );
+  void doShowMore(bool show) override;
 
 private:
-
-  std::map< std::string, std::map< std::string,std::string > > satoptions;
-  std::vector<state> m_state; //pictures to plot
-  std::vector<miutil::miTime> times;    //emitted to TimeSlider 
-  static miutil::miTime ztime;
-
-
-  void updateFileListWidget(int);
-  void updateTimefileList();
+  void updateSubTypeList(int);
+  void updateTimefileList(bool update);
   void updateChannelBox(bool select);
   void updatePictures(int index, bool updateAbove);
-  void emitSatTimes(bool update=false);
+  void enableUpDownButtons();
+  void emitSatTimes(bool update);
   int addSelectedPicture();
-  //decode part of OK string
-  state decodeString(const std::vector<std::string> & tokens);
-  // make string from state
-  std::string makeOKString(state & okVar);
-  void putOptions(const state okVar);
 
-  std::string pictureString(state,bool);  
-  // get the time string on the form yyyymmddhhmn from time
-  std::string stringFromTime(const miutil::miTime& t);
-  //get time from string
-  miutil::miTime timeFromString(const std::string & timeString);
+  void putOptions(SatPlotCommand_cp cmd);
 
-private slots:
+  std::string pictureString(SatPlotCommand_cp cmd, bool);
+  SatImageAndSubType currentSatImageAndSubType() const;
+
+private Q_SLOTS:
   void DeleteClicked();
   void DeleteAllClicked();
-  void nameActivated( int in );
+  void imageNameBoxActivated(int in);
   void timefileClicked(int tt);
-  void Refresh();
   void timefileListSlot(QListWidgetItem * item);
-  void fileListWidgetClicked(QListWidgetItem * item);
+  void subtypeNameListClicked(QListWidgetItem* item);
   void channelboxSlot(QListWidgetItem * item);
   void picturesSlot(QListWidgetItem * item);
   void doubleDisplayDiff( int number );
   void mosaicToggled(bool on);
-  void helpClicked();
-  void applyhideClicked();
-  void advancedtoggled( bool on );
-  void hideClicked();
   void advancedChanged();
   void upPicture();
   void downPicture();
   void updateColours();
 
-signals:
-  void SatApply();
-  void SatHide();
-  void showsource(const std::string, const std::string="");
-  void emitTimes(const std::string&, const std::vector<miutil::miTime>&,bool );
-
 private:
+  std::unique_ptr<SatDialogData> sdd_;
 
-  Controller* m_ctrl;
-  
-  int m_nr_image;
- 
+  imageoptions_t satoptions;
+  std::vector<SatPlotCommand_p> m_state; // pictures to plot
+
   std::string m_channelstr;
-  miutil::miTime m_time;  
-  std::vector<SatFileInfo> files;
-  
-  float m_scalediff;
+  miutil::miTime m_time;
+  SatFile_v files;
 
-  SatDialogInfo dialogInfo;
-  
-  QComboBox* namebox;
-  QListWidget* fileListWidget;
-  
+  SatImage_v availableImages;
+
+  QComboBox* imageNameBox;
+  QListWidget* subtypeNameList;
+
   QLCDNumber* diffLcdnum;
   QSlider* diffSlider;
-  
-  QPushButton* refresh;
-  //  ToggleButton* onoff;
+
   ToggleButton* multiPicture;
   ToggleButton* mosaic;
   QPushButton* Delete;
@@ -179,7 +147,6 @@ private:
   QPushButton* upPictureButton;
   QPushButton* downPictureButton;
 
-  
   QButtonGroup* timefileBut;
   ToggleButton* autoButton;
   ToggleButton* timeButton;
@@ -187,10 +154,9 @@ private:
   QListWidget*  timefileList;
   QListWidget*  channelbox;
   QListWidget*  pictures;
-    
+
   SatDialogAdvanced* sda;
   ToggleButton* advanced;
-  
 };
 
 #endif

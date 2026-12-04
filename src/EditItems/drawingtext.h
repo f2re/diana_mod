@@ -49,8 +49,8 @@ public:
 
   void updateRect();
 
-  virtual bool hit(const QPointF &pos, bool selected) const;
-  virtual bool hit(const QRectF &bbox) const;
+  virtual HitType hit(const QPointF &pos, bool selected) const;
+  virtual HitType hit(const QRectF &bbox) const;
 
   // Returns the category of the item as required by the style manager.
   virtual Category category() const;
@@ -59,10 +59,10 @@ public:
   float spacing() const;
   float fontSize() const;
   QSizeF getStringSize(const QString &text, int index = -1) const;
+  QRectF getStringRect(const QString &text, int index = -1) const;
 
-private:
-  static float defaultMargin() { return 4; }
-  static float defaultSpacing() { return 0.5; }
+  static float defaultMargin() { return 8; }
+  static float defaultSpacing() { return 0.4; }
 };
 
 } // namespace

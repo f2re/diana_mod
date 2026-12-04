@@ -1,27 +1,71 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2014-2022 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "FimexSource.h"
 
 #include "DataReshape.h"
-#include "FimexIO.h" // for miutil::path_ctime
-#include "TimeFilter.h"
 #include "VcrossUtil.h"
 
-#include <puTools/mi_boost_compatibility.hh>
-#include <puTools/miStringBuilder.h>
+#include "../diUtilities.h"
+#include "../util/charsets.h"
+#include "../util/diUnitsConverter.h"
+#include "../util/string_util.h"
 
-#include <puCtools/glob_cache.h>
+#include <mi_fieldcalc/math_util.h>
+
 #include <puCtools/puCglob.h>
 
+#include <puTools/miStringBuilder.h>
+#include <puTools/miDirtools.h>
+#include <puTools/TimeFilter.h>
+
 #include <fimex/CDM.h>
+#include <fimex/CDMException.h>
 #include <fimex/CDMExtractor.h>
 #include <fimex/CDMFileReaderFactory.h>
 #include <fimex/CDMInterpolator.h>
-#include <fimex/Data.h>
+#include <fimex/CDMReader.h>
 #include <fimex/CoordinateSystemSliceBuilder.h>
-#include <fimex/coordSys/verticalTransform/ToVLevelConverter.h>
+#include <fimex/Data.h>
+#include <fimex/UnitsConverter.h>
+#include <fimex/coordSys/CoordinateSystem.h>
 
-#include <boost/foreach.hpp>
-#include <boost/make_shared.hpp>
+#if MIFI_VERSION_CURRENT_INT >= MIFI_VERSION_INT(0, 64, 0)
+#define FIMEX_HAS_VERTICALCONVERTER 1
+#endif
+
+#ifdef FIMEX_HAS_VERTICALCONVERTER
+#include <fimex/coordSys/verticalTransform/VerticalConverter.h>
+#include <fimex/coordSys/verticalTransform/VerticalTransformationUtils.h>
+#else // !FIMEX_HAS_VERTICALCONVERTER
+#include <fimex/coordSys/verticalTransform/ToVLevelConverter.h>
+#endif // !FIMEX_HAS_VERTICALCONVERTER
 
 #include <sstream>
 
@@ -44,6 +88,7 @@ const char TIME[] = "time";
 const char FORECAST_REFERENCE_TIME[] = "forecast_reference_time";
 const char LONGITUDE[] = "longitude";
 const char LATITUDE[]  = "latitude";
+const char COORD_X[]  = "x";
 const char COORD_Y[]  = "y";
 
 const char WAVE_FREQ[] = "freq";
@@ -51,15 +96,6 @@ const char WAVE_DIRECTION[]  = "direction";
 
 const char VCROSS_NAME[]   = "vcross_name";
 const char VCROSS_BOUNDS[] = "bounds";
-
-DataPtr getScaledDataSlice(vcross::FimexReftimeSource::CDMReader_p reader, const SliceBuilder& sb,
-    const std::string& varName, const std::string& unit)
-{
-  if (unit.empty())
-    return reader->getScaledDataSlice(varName, sb);
-  else
-    return reader->getScaledDataSliceInUnit(varName, unit, sb);
-}
 
 bool isPositiveUp(std::string zAxisName, const CDM& cdm)
 {
@@ -79,49 +115,9 @@ struct is_near {
     { return std::abs(v-value) < tolerance; }
 };
 
-namespace vcutil {
-typedef std::vector<std::string> string_v;
-string_v glob(const std::string& pattern, int glob_flags, bool& error)
-{
-  glob_t globBuf;
-  error = (glob(pattern.c_str(), glob_flags, 0, &globBuf) != 0);
-
-  string_v matches;
-  if (not error)
-    matches = string_v(globBuf.gl_pathv, globBuf.gl_pathv + globBuf.gl_pathc);
-
-  globfree(&globBuf);
-  return matches;
-}
-inline string_v glob(const std::string& pattern, int glob_flags=0)
-{ bool error; return glob(pattern, glob_flags, error); }
-} // namespace vcutil
-
-// ========== FIXME start copy from diana/src/diUtilities.cc ==========
-static bool startsOrEndsWith(const std::string& txt, const std::string& sub, int startcompare)
-{
-  if (sub.empty())
-    return true;
-  if (txt.size() < sub.size())
-    return false;
-  return txt.compare(startcompare, sub.size(), sub) == 0;
-}
-
-bool startswith(const std::string& txt, const std::string& start)
-{
-  return startsOrEndsWith(txt, start, 0);
-}
-
-bool endswith(const std::string& txt, const std::string& end)
-{
-  return startsOrEndsWith(txt, end,
-      ((int)txt.size()) - ((int)end.size()));
-}
-// ========== FIXME end copy from diana/src/diUtilities.cc ==========
-
 bool isHttpUrl(const std::string& pattern)
 {
-  return startswith(pattern, "http://");
+  return diutil::startswith(pattern, "http://") || diutil::startswith(pattern, "https://");
 }
 
 int findTimeIndex(vcross::Inventory_p inv, const vcross::Time& time)
@@ -132,13 +128,13 @@ int findTimeIndex(vcross::Inventory_p inv, const vcross::Time& time)
 
   const vcross::Times& times = inv->times;
   vcross::Time::timevalue_t t = time.value;
-  if (not vcross::util::unitsIdentical(time.unit, times.unit)) {
-    vcross::util::UnitsConverterPtr uconv = vcross::util::unitConverter(time.unit, times.unit);
+  if (!diutil::unitsIdentical(time.unit, times.unit)) {
+    auto uconv = diutil::unitConverter(time.unit, times.unit);
     if (not uconv) {
       METLIBS_LOG_DEBUG("unit mismatch: '" << time.unit << "' -- '" << times.unit << "'");
       return -1;
     }
-    t = uconv->convert(time.value);
+    t = uconv->convert1(time.value);
     METLIBS_LOG_DEBUG(LOGVAL(t));
   }
   const vcross::Times::timevalue_v::const_iterator itT
@@ -151,15 +147,6 @@ int findTimeIndex(vcross::Inventory_p inv, const vcross::Time& time)
   return tIdx;
 }
 
-static bool isTimeAxisUnlimited(const CDM& cdm, vcross::FimexReftimeSource::CoordinateSystem_p cs)
-{
-  CoordinateSystem::ConstAxisPtr tAxis = cs->getTimeAxis();
-  if (tAxis and tAxis->getShape().size() == 1)
-    return cdm.getDimension(tAxis->getShape().at(0)).isUnlimited();
-  else
-    return true;
-}
-
 int verticalTypeFromId(const std::string& id)
 {
   const size_t doubleslash = id.find("//");
@@ -169,6 +156,10 @@ int verticalTypeFromId(const std::string& id)
   const std::string verticalTypeText = id.substr(doubleslash+2);
   if (verticalTypeText == "altitude")
     return MIFI_VINT_ALTITUDE;
+  else if (verticalTypeText == "height")
+    return MIFI_VINT_HEIGHT;
+  if (verticalTypeText == "depth")
+    return MIFI_VINT_DEPTH;
   else if (verticalTypeText == "pressure")
     return MIFI_VINT_PRESSURE;
   else
@@ -183,19 +174,16 @@ std::string transformedZAxisName(const std::string& id)
   return id.substr(0, doubleslash);
 }
 
-typedef boost::shared_ptr<const VerticalTransformation> VerticalTransformation_cp;
-typedef boost::shared_ptr<ToVLevelConverter> ToVLevelConverter_p;
-
-vcross::Values::Shape shapeFromCDM(const CDM& cdm, const std::string& vName)
+diutil::Values::Shape shapeFromCDM(const CDM& cdm, const std::string& vName)
 {
   METLIBS_LOG_SCOPE(LOGVAL(vName));
-  vcross::Values::Shape shape;
+  diutil::Values::Shape shape;
   if (not cdm.hasVariable(vName) and cdm.hasDimension(vName)) {
     const size_t length = cdm.getDimension(vName).getLength();
     shape.add(vName, length);
   } else {
-    const vcross::Values::Shape::string_v& shapeCdm = cdm.getVariable(vName).getShape();
-    for (vcross::Values::Shape::string_v::const_iterator it = shapeCdm.begin(); it != shapeCdm.end(); ++it) {
+    const diutil::Values::Shape::string_v& shapeCdm = cdm.getVariable(vName).getShape();
+    for (diutil::Values::Shape::string_v::const_iterator it = shapeCdm.begin(); it != shapeCdm.end(); ++it) {
       const size_t length = cdm.getDimension(*it).getLength();
       shape.add(*it, length);
       METLIBS_LOG_DEBUG(LOGVAL(*it) << LOGVAL(length));
@@ -204,17 +192,17 @@ vcross::Values::Shape shapeFromCDM(const CDM& cdm, const std::string& vName)
   return shape;
 }
 
-void addAxisToShape(vcross::Values::Shape& shape, const CDM& cdm, CoordinateSystem::ConstAxisPtr ax)
+void addAxisToShape(diutil::Values::Shape& shape, const CDM& cdm, CoordinateAxis_cp ax)
 {
   if (ax)
     shape.add(ax->getName(), cdm.getDimension(ax->getName()).getLength());
 }
 
-vcross::Values::Shape shapeFromCS(const CDM& cdm, vcross::FimexReftimeSource::CoordinateSystem_p cs)
+diutil::Values::Shape shapeFromCS(const CDM& cdm, CoordinateSystem_cp cs)
 {
   METLIBS_LOG_SCOPE();
 
-  vcross::Values::Shape shape;
+  diutil::Values::Shape shape;
   addAxisToShape(shape, cdm, cs->getGeoXAxis());
   addAxisToShape(shape, cdm, cs->getGeoYAxis());
   addAxisToShape(shape, cdm, cs->getGeoZAxis());
@@ -222,7 +210,7 @@ vcross::Values::Shape shapeFromCS(const CDM& cdm, vcross::FimexReftimeSource::Co
   return shape;
 }
 
-vcross::Values::Shape shapeFromCDM(const CDM& cdm, vcross::FimexReftimeSource::CoordinateSystem_p cs, vcross::InventoryBase_cp v)
+diutil::Values::Shape shapeFromCDM(const CDM& cdm, CoordinateSystem_cp cs, vcross::InventoryBase_cp v)
 {
   METLIBS_LOG_SCOPE(LOGVAL(v->id()));
   if (cs and verticalTypeFromId(v->id()) >= 0)
@@ -230,36 +218,40 @@ vcross::Values::Shape shapeFromCDM(const CDM& cdm, vcross::FimexReftimeSource::C
   return shapeFromCDM(cdm, v->id());
 }
 
-vcross::FimexReftimeSource::CoordinateSystem_p findGeoZTransformed(const vcross::FimexReftimeSource::CoordinateSystem_pv& coordinateSystems,
-    const std::string& id)
+CoordinateSystem_cp findGeoZTransformed(const CoordinateSystem_cp_v& coordinateSystems,
+    const std::string& ztid, const std::string& csid)
 {
-  METLIBS_LOG_SCOPE(LOGVAL(id));
-  const std::string& zid = transformedZAxisName(id);
-  BOOST_FOREACH(vcross::FimexReftimeSource::CoordinateSystem_p cs, coordinateSystems) {
+  METLIBS_LOG_SCOPE(LOGVAL(ztid) << LOGVAL(csid));
+  for (CoordinateSystem_cp cs : coordinateSystems) {
     if (not (cs->isSimpleSpatialGridded()))
       continue;
+    if (cs->id() == csid) {
+      return cs;
+    }
 
-    CoordinateSystem::ConstAxisPtr zAxis = cs->getGeoZAxis();
-    if (not zAxis or zAxis->getName() != zid)
+    CoordinateAxis_cp zAxis = cs->getGeoZAxis();
+    if (not zAxis or zAxis->getName() != ztid)
+      continue;
+    if (!cs->getGeoXAxis() || !cs->getTimeAxis())
       continue;
 
-    if (VerticalTransformation_cp vt = cs->getVerticalTransformation())
+    if (MetNoFimex::VerticalTransformation_cp vt = cs->getVerticalTransformation())
       return cs;
   }
-  return vcross::FimexReftimeSource::CoordinateSystem_p();
+  return CoordinateSystem_cp();
 }
 
-vcross::FimexReftimeSource::CoordinateSystem_p findCsForVariable(const CDM& cdm,
-    const vcross::FimexReftimeSource::CoordinateSystem_pv& coordinateSystems, const std::string& vName)
+CoordinateSystem_cp findCsForVariable(const CDM& cdm,
+    const CoordinateSystem_cp_v& coordinateSystems, const std::string& vName)
 {
   METLIBS_LOG_SCOPE(LOGVAL(vName));
-  const std::vector<vcross::FimexReftimeSource::CoordinateSystem_p>::const_iterator it =
+  const std::vector<CoordinateSystem_cp>::const_iterator it =
       std::find_if(coordinateSystems.begin(), coordinateSystems.end(),
           MetNoFimex::CompleteCoordinateSystemForComparator(vName));
   if (it == coordinateSystems.end()) {
     if (cdm.hasDimension(vName)) {
-      METLIBS_LOG_SCOPE("has dimension '" << vName << "'");
-      return vcross::FimexReftimeSource::CoordinateSystem_p();
+      METLIBS_LOG_DEBUG("has dimension '" << vName << "'");
+      return CoordinateSystem_cp();
     }
     THROW(std::runtime_error, "no cs found for '" << vName << "'");
   }
@@ -269,19 +261,7 @@ vcross::FimexReftimeSource::CoordinateSystem_p findCsForVariable(const CDM& cdm,
   return *it;
 }
 
-vcross::FimexReftimeSource::CoordinateSystem_p findCsForVariable(const CDM& cdm,
-    const vcross::FimexReftimeSource::CoordinateSystem_pv& coordinateSystems, vcross::InventoryBase_cp v)
-{
-  METLIBS_LOG_SCOPE(LOGVAL(v->id()) << LOGVAL(v->dataType()));
-  vcross::FimexReftimeSource::CoordinateSystem_p cs;
-  if (verticalTypeFromId(v->id()) >= 0)
-    cs = findGeoZTransformed(coordinateSystems, v->id());
-  if (not cs)
-    cs = findCsForVariable(cdm, coordinateSystems, v->id());
-  return cs;
-}
-
-CoordinateSystem::ConstAxisPtr findAxisOfType(vcross::FimexReftimeSource::CoordinateSystem_p cs, CoordinateAxis::AxisType axisType)
+CoordinateAxis_cp findAxisOfType(CoordinateSystem_cp cs, CoordinateAxis::AxisType axisType)
 {
   if (axisType == CoordinateAxis::GeoX)
     return cs->getGeoXAxis();
@@ -295,30 +275,30 @@ CoordinateSystem::ConstAxisPtr findAxisOfType(vcross::FimexReftimeSource::Coordi
   return cs->findAxisOfType(axisType);
 }
 
-int findShapeIndex(CoordinateAxis::AxisType type, vcross::FimexReftimeSource::CoordinateSystem_p cs, const vcross::Values::Shape& shapeCdm)
+int findShapeIndex(CoordinateAxis::AxisType type, CoordinateSystem_cp cs, const diutil::Values::Shape& shapeCdm)
 {
   if (not cs)
     return -1;
-  CoordinateSystem::ConstAxisPtr axisCdm = findAxisOfType(cs, type);
+  CoordinateAxis_cp axisCdm = findAxisOfType(cs, type);
   if (not axisCdm)
     return -1;
   return shapeCdm.position(axisCdm->getName());
 }
 
-vcross::Values::Shape translateAxisNames(const vcross::Values::Shape& shapeReq, const CDM& cdm, vcross::FimexReftimeSource::CoordinateSystem_p cs)
+diutil::Values::Shape translateAxisNames(const diutil::Values::Shape& shapeReq, const CDM& cdm, CoordinateSystem_cp cs)
 {
-  const int N_AXES = 4;
-  const CoordinateAxis::AxisType axesCDM[N_AXES] = { CoordinateAxis::GeoX,  CoordinateAxis::GeoY,  CoordinateAxis::GeoZ,  CoordinateAxis::Time };
-  const char* axesV[N_AXES]                      = { vcross::Values::GEO_X, vcross::Values::GEO_Y, vcross::Values::GEO_Z, vcross::Values::TIME };
+  const int N_AXES = 5;
+  const CoordinateAxis::AxisType axesCDM[N_AXES] = { CoordinateAxis::GeoX,  CoordinateAxis::GeoY,  CoordinateAxis::GeoZ,  CoordinateAxis::Time, CoordinateAxis::Realization };
+  const char* axesV[N_AXES]                      = { diutil::Values::GEO_X, diutil::Values::GEO_Y, diutil::Values::GEO_Z, diutil::Values::TIME, diutil::Values::REALIZATION };
 
-  vcross::Values::Shape shape;
+  diutil::Values::Shape shape;
   for (size_t p = 0; p < shapeReq.rank(); ++p) {
     std::string name = shapeReq.name(p);
     size_t length    = shapeReq.length(p);
     const int i = std::find(axesV, axesV + N_AXES, name) - axesV;
     if (i != N_AXES) {
       // standard axis, replace name
-      CoordinateSystem::ConstAxisPtr axisCdm = findAxisOfType(cs, axesCDM[i]);
+      CoordinateAxis_cp axisCdm = findAxisOfType(cs, axesCDM[i]);
       if (axisCdm) {
         name = axisCdm->getName();
       } else if (length != 1) {
@@ -349,11 +329,6 @@ string_v findVariablesByStandardNameOrName(const CDM& cdm, const std::string& sN
   return variables;
 }
 
-bool hasVariablesByStandardNameOrName(const CDM& cdm, const std::string& sName)
-{
-  return not findVariablesByStandardNameOrName(cdm, sName).empty();
-}
-
 std::string findVariableByStandardNameOrName(const CDM& cdm, const std::string& sName)
 {
   string_v variables = findVariablesByStandardNameOrName(cdm, sName);
@@ -363,7 +338,7 @@ std::string findVariableByStandardNameOrName(const CDM& cdm, const std::string& 
     return std::string();
 }
 
-vcross::LonLat_v makeCrossectionPoints(const boost::shared_array<float> vLon, const boost::shared_array<float> vLat,
+vcross::LonLat_v makeCrossectionPoints(const MetNoFimex::shared_array<float> vLon, const MetNoFimex::shared_array<float> vLat,
     size_t lola_begin, size_t lola_end)
 {
   vcross::LonLat_v points;
@@ -390,13 +365,14 @@ vcross::LonLat_v makePointsRequested(const vcross::LonLat_v& points)
 
 namespace vcross {
 
-FimexReftimeSource::FimexReftimeSource(std::string filename, std::string filetype, std::string fileconfig,
-  const Time& reftime)
-  : mFileName(filename)
-  , mFileType(filetype)
-  , mFileConfig(fileconfig)
-  , mModificationTime(0)
-  , mSupportsDynamic(false)
+FimexReftimeSource::FimexReftimeSource(const std::string& filename, const std::string& filetype, const std::string& fileconfig,
+                                       diutil::CharsetConverter_p csNameCharsetConverter, const Time& reftime)
+    : mFileName(filename)
+    , mFileType(filetype)
+    , mFileConfig(fileconfig)
+    , mCsNameCharsetConverter(csNameCharsetConverter)
+    , mModificationTime(0)
+    , mSupportsDynamic(false)
 {
   METLIBS_LOG_SCOPE(LOGVAL(filename) << LOGVAL(filetype) << LOGVAL(fileconfig));
 
@@ -443,12 +419,15 @@ ReftimeSource::Update_t FimexReftimeSource::update()
         METLIBS_LOG_DEBUG("using variable '" << reftime_var << "' to extract reference time");
         if (DataPtr rtData = mReader->getScaledData(reftime_var)) {
           if (rtData->size() > 0) {
-            if (boost::shared_array<Time::timevalue_t> rtValues = rtData->asDouble()) {
+            if (MetNoFimex::shared_array<Time::timevalue_t> rtValues = rtData->asDouble()) {
               mReferenceTime = Time(mReader->getCDM().getUnits(reftime_var), rtValues[0]);
               METLIBS_LOG_DEBUG(LOGVAL(util::to_miTime(mReferenceTime)));
             }
           }
         }
+      } else if (makeInventory() && mInventory->times.npoint() > 0) {
+        mReferenceTime = mInventory->times.at(0);
+        METLIBS_LOG_WARN("using first time " << util::to_miTime(mReferenceTime) << " as reference time for vcross file '" << mFileName << "'");
       }
     }
   }
@@ -463,14 +442,33 @@ Inventory_cp FimexReftimeSource::getInventory()
   return mInventory;
 }
 
+CoordinateSystem_cp FimexReftimeSource::findCsForVariable(const CDM& cdm,
+    const CoordinateSystem_cp_v& coordinateSystems, vcross::InventoryBase_cp v)
+{
+  METLIBS_LOG_SCOPE(LOGVAL(v->id()) << LOGVAL(v->dataType()));
+  CoordinateSystem_cp cs;
+  const int verticalType = verticalTypeFromId(v->id());
+  if (verticalType >= 0) {
+    const std::string& ztid = transformedZAxisName(v->id());
+    zaxis_cs_m::const_iterator itCsId = zaxis_cs.find(ztid);
+    if (itCsId != zaxis_cs.end()) {
+      cs = findGeoZTransformed(coordinateSystems, ztid, itCsId->second);
+    }
+  }
+  if (not cs)
+    cs = ::findCsForVariable(cdm, coordinateSystems, v->id());
+  return cs;
+}
+
+
 void FimexReftimeSource::prepareGetValues(Crossection_cp cs,
-    FimexCrossection_cp& fcs, CDMReader_p& reader, CoordinateSystem_pv& coordinateSystems)
+    FimexCrossection_cp& fcs, CDMReader_p& reader, CoordinateSystem_cp_v& coordinateSystems)
 {
   METLIBS_LOG_TIME();
   if (not mInventory and not makeInventory())
     THROW(std::runtime_error, "no inventory");
 
-  fcs = boost::dynamic_pointer_cast<const FimexCrossection>(cs);
+  fcs = std::dynamic_pointer_cast<const FimexCrossection>(cs);
   if (not fcs)
     THROW(std::runtime_error, "no crossection given, or not a fimex crossection");
 
@@ -482,29 +480,30 @@ void FimexReftimeSource::prepareGetValues(Crossection_cp cs,
 }
 
 void FimexReftimeSource::getCrossectionValues(Crossection_cp crossection, const Time& time,
-    const InventoryBase_cps& data, name2value_t& n2v)
+    const InventoryBase_cps& data, name2value_t& n2v, int realization)
 {
   METLIBS_LOG_TIME();
   FimexCrossection_cp fcs;
   CDMReader_p reader;
-  CoordinateSystem_pv coordinateSystems;
+  CoordinateSystem_cp_v coordinateSystems;
   prepareGetValues(crossection, fcs, reader, coordinateSystems);
   const CDM& cdm = reader->getCDM();
 
   const size_t t_start = findTimeIndex(mInventory, time);
 
-  BOOST_FOREACH(InventoryBase_cp b, data) {
+  for (InventoryBase_cp b : data) {
     METLIBS_LOG_DEBUG(LOGVAL(b->id()) << LOGVAL(b->nlevel()));
     try {
-      CoordinateSystem_p cs = findCsForVariable(cdm, coordinateSystems, b);
-      Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
-      Values::ShapeSlice sliceCdm(shapeCdm);
+      CoordinateSystem_cp cs = findCsForVariable(cdm, coordinateSystems, b);
+      diutil::Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
+      diutil::Values::ShapeSlice sliceCdm(shapeCdm);
       sliceCdm.cut(findShapeIndex(CoordinateAxis::GeoX, cs, shapeCdm), fcs->start_index, fcs->length()) // cut on x axis
-          .    cut(findShapeIndex(CoordinateAxis::Time, cs, shapeCdm), t_start, 1);                     // single time
+          .    cut(findShapeIndex(CoordinateAxis::Time, cs, shapeCdm), t_start, 1)                      // single time
+          .    cut(findShapeIndex(CoordinateAxis::Realization, cs, shapeCdm), realization, 1);          // single point on ensemble_member axis
 
-      Values::Shape shapeOut(Values::GEO_X, fcs->length(), Values::GEO_Z, b->nlevel());
+      diutil::Values::Shape shapeOut(diutil::Values::GEO_X, fcs->length(), diutil::Values::GEO_Z, b->nlevel());
 
-      if (Values_p v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
+      if (auto v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
         n2v[b->id()] = v;
     } catch (std::exception& ex) {
       METLIBS_LOG_WARN("exception: " << ex.what());
@@ -513,26 +512,27 @@ void FimexReftimeSource::getCrossectionValues(Crossection_cp crossection, const 
 }
 
 void FimexReftimeSource::getTimegraphValues(Crossection_cp crossection,
-    size_t crossection_index, const InventoryBase_cps& data, name2value_t& n2v)
+    size_t crossection_index, const InventoryBase_cps& data, name2value_t& n2v, int realization)
 {
   METLIBS_LOG_TIME();
   FimexCrossection_cp fcs;
   CDMReader_p reader;
-  CoordinateSystem_pv coordinateSystems;
+  CoordinateSystem_cp_v coordinateSystems;
   prepareGetValues(crossection, fcs, reader, coordinateSystems);
   const CDM& cdm = reader->getCDM();
 
-  BOOST_FOREACH(InventoryBase_cp b, data) {
+  for (InventoryBase_cp b : data) {
     try {
-      CoordinateSystem_p cs = findCsForVariable(cdm, coordinateSystems, b);
-      Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
-      Values::ShapeSlice sliceCdm(shapeCdm);
-      sliceCdm.cut(findShapeIndex(CoordinateAxis::GeoX, cs, shapeCdm), fcs->start_index + crossection_index, 1); // single point on x axis
+      CoordinateSystem_cp cs = findCsForVariable(cdm, coordinateSystems, b);
+      diutil::Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
+      diutil::Values::ShapeSlice sliceCdm(shapeCdm);
+      sliceCdm.cut(findShapeIndex(CoordinateAxis::GeoX, cs, shapeCdm), fcs->start_index + crossection_index, 1) // single point on x axis
+          .    cut(findShapeIndex(CoordinateAxis::Realization, cs, shapeCdm), realization, 1);                  // single point on ensemble_member axis
 
-      Values::Shape shapeOut(Values::TIME, mInventory->times.npoint(), Values::GEO_Z, b->nlevel());
+      diutil::Values::Shape shapeOut(diutil::Values::TIME, mInventory->times.npoint(), diutil::Values::GEO_Z, b->nlevel());
 
-      if (Values_p v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b)) {
-        METLIBS_LOG_DEBUG("values for '" << b->id() << " has npoint=" << v->npoint() << " and nlevel=" << v->nlevel());
+      if (auto v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b)) {
+        METLIBS_LOG_DEBUG("values for '" << b->id() << " has npoint=" << v->shape().length(0) << " and nlevel=" << v->shape().length(1));
         n2v[b->id()] = v;
       }
     } catch (std::exception& ex) {
@@ -542,28 +542,29 @@ void FimexReftimeSource::getTimegraphValues(Crossection_cp crossection,
 }
 
 void FimexReftimeSource::getPointValues(Crossection_cp crossection,
-    size_t crossection_index, const Time& time, const InventoryBase_cps& data, name2value_t& n2v)
+    size_t crossection_index, const Time& time, const InventoryBase_cps& data, name2value_t& n2v, int realization)
 {
   METLIBS_LOG_TIME();
   FimexCrossection_cp fcs;
   CDMReader_p reader;
-  CoordinateSystem_pv coordinateSystems;
+  CoordinateSystem_cp_v coordinateSystems;
   prepareGetValues(crossection, fcs, reader, coordinateSystems);
   const CDM& cdm = reader->getCDM();
 
   const size_t t_start = findTimeIndex(mInventory, time);
 
-  BOOST_FOREACH(InventoryBase_cp b, data) {
+  for (InventoryBase_cp b : data) {
     try {
-      CoordinateSystem_p cs = findCsForVariable(cdm, coordinateSystems, b);
-      Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
-      Values::ShapeSlice sliceCdm(shapeCdm);
+      CoordinateSystem_cp cs = findCsForVariable(cdm, coordinateSystems, b);
+      diutil::Values::Shape shapeCdm = shapeFromCDM(cdm, cs, b);
+      diutil::Values::ShapeSlice sliceCdm(shapeCdm);
       sliceCdm.cut(findShapeIndex(CoordinateAxis::GeoX, cs, shapeCdm), fcs->start_index + crossection_index, 1) // single point on x axis
-          .    cut(findShapeIndex(CoordinateAxis::Time, cs, shapeCdm), t_start, 1);                     // single time
+          .    cut(findShapeIndex(CoordinateAxis::Time, cs, shapeCdm), t_start, 1)                              // single time
+          .    cut(findShapeIndex(CoordinateAxis::Realization, cs, shapeCdm), realization, 1);                  // single point on ensemble_member axis
 
-      Values::Shape shapeOut(Values::GEO_Z, b->nlevel());
+      diutil::Values::Shape shapeOut(diutil::Values::GEO_Z, b->nlevel());
 
-      if (Values_p v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
+      if (auto v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
         n2v[b->id()] = v;
     } catch (std::exception& ex) {
       METLIBS_LOG_WARN("exception: " << ex.what());
@@ -572,23 +573,23 @@ void FimexReftimeSource::getPointValues(Crossection_cp crossection,
 }
 
 void FimexReftimeSource::getWaveSpectrumValues(Crossection_cp crossection, size_t crossection_index,
-    const Time& time, const InventoryBase_cps& data, name2value_t& n2v)
+    const Time& time, const InventoryBase_cps& data, name2value_t& n2v, int realization)
 {
   METLIBS_LOG_TIME();
   FimexCrossection_cp fcs;
   CDMReader_p reader;
-  CoordinateSystem_pv coordinateSystems;
+  CoordinateSystem_cp_v coordinateSystems;
   prepareGetValues(crossection, fcs, reader, coordinateSystems);
   const CDM& cdm = reader->getCDM();
 
   const size_t t_start = findTimeIndex(mInventory, time);
 
-  BOOST_FOREACH(InventoryBase_cp b, data) {
+  for (InventoryBase_cp b : data) {
     try {
-      CoordinateSystem_p cs = findCsForVariable(cdm, coordinateSystems, b);
-      Values::Shape shapeCdm = shapeFromCDM(reader->getCDM(), cs, b);
-      Values::ShapeSlice sliceCdm(shapeCdm);
-      Values::Shape shapeOut;
+      CoordinateSystem_cp cs = findCsForVariable(cdm, coordinateSystems, b);
+      diutil::Values::Shape shapeCdm = shapeFromCDM(reader->getCDM(), cs, b);
+      diutil::Values::ShapeSlice sliceCdm(shapeCdm);
+      diutil::Values::Shape shapeOut;
       if (not cs) {
         shapeOut = shapeCdm;
       } else {
@@ -598,7 +599,7 @@ void FimexReftimeSource::getWaveSpectrumValues(Crossection_cp crossection, size_
         shapeOut.add(WAVE_FREQ,      shapeCdm.length(WAVE_FREQ));
       }
 
-      if (Values_p v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
+      if (auto v = getSlicedValues(reader, cs, sliceCdm, shapeOut, b))
         n2v[b->id()] = v;
     } catch (std::exception& ex) {
       METLIBS_LOG_WARN("exception: " << ex.what());
@@ -606,23 +607,23 @@ void FimexReftimeSource::getWaveSpectrumValues(Crossection_cp crossection, size_
   }
 }
 
-// converted must be one of zaxis->altitudeField() or pressureField()
-Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, CoordinateSystem_p cs,
-    const Values::ShapeSlice& sliceCdm, const Values::Shape& shapeOut, InventoryBase_cp converted)
+// converted must be one of zaxis->getField(...)
+diutil::Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, CoordinateSystem_cp cs, const diutil::Values::ShapeSlice& sliceCdm,
+                                                                    const diutil::Values::Shape& shapeOut, InventoryBase_cp converted)
 {
   METLIBS_LOG_TIME();
 
   const int verticalType = verticalTypeFromId(converted->id());
   if (verticalType < 0)
-    return Values_p();
+    return diutil::Values_p();
 
   METLIBS_LOG_DEBUG(LOGVAL(converted->id()));
 
   // this function does not support requested dimensions other than GEO_X, GEO_Y and TIME
-  const int px = shapeOut.position(Values::GEO_X);
-  const int py = shapeOut.position(Values::GEO_Y);
-  const int pz = shapeOut.position(Values::GEO_Z);
-  const int pt = shapeOut.position(Values::TIME);
+  const int px = shapeOut.position(diutil::Values::GEO_X);
+  const int py = shapeOut.position(diutil::Values::GEO_Y);
+  const int pz = shapeOut.position(diutil::Values::GEO_Z);
+  const int pt = shapeOut.position(diutil::Values::TIME);
   const int rk = shapeOut.rank();
   METLIBS_LOG_DEBUG(LOGVAL(px) << LOGVAL(py) << LOGVAL(pz) << LOGVAL(pt));
   if (pz < 0)
@@ -640,8 +641,8 @@ Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, 
   const int pct = findShapeIndex(CoordinateAxis::Time, cs, sliceCdm.shape());
   METLIBS_LOG_DEBUG(LOGVAL(pcx) << LOGVAL(pcy) << LOGVAL(pcz) << LOGVAL(pct));
 
-  Values_p v = miutil::make_shared<Values>(shapeOut);
-  Values::ShapeIndex idx(v->shape());
+  auto v = std::make_shared<diutil::Values>(shapeOut);
+  diutil::Values::ShapeIndex idx(v->shape());
 
   const size_t t_begin = sliceCdm.start(pct), t_length = sliceCdm.length(pct);
   const size_t x_begin = sliceCdm.start(pcx), x_length = sliceCdm.length(pcx);
@@ -652,7 +653,7 @@ Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, 
       << LOGVAL(y_begin) << LOGVAL(y_length)
       << LOGVAL(z_begin) << LOGVAL(z_length));
 
-  boost::shared_ptr<CDMExtractor> extractor(new CDMExtractor(reader));
+  std::shared_ptr<CDMExtractor> extractor = std::make_shared<CDMExtractor>(reader);
   if (cs->getTimeAxis())
     extractor->reduceDimension(cs->getTimeAxis()->getName(), t_begin, t_length);
   if (cs->getGeoXAxis())
@@ -661,21 +662,47 @@ Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, 
     extractor->reduceDimension(cs->getGeoYAxis()->getName(), y_begin, y_length);
   if (cs->getGeoZAxis())
     extractor->reduceDimension(cs->getGeoZAxis()->getName(), z_begin, z_length);
+  if (CoordinateAxis_cp rAxis = cs->findAxisOfType(CoordinateAxis::Realization)) {
+    const int pcr = findShapeIndex(CoordinateAxis::Realization, cs, sliceCdm.shape());
+    const size_t r_begin = sliceCdm.start(pcr), r_length = sliceCdm.length(pcr);
+    extractor->reduceDimension(rAxis->getName(), r_begin, r_length);
+  }
 
-  CoordinateSystem_p ex_cs = findGeoZTransformed
-      (MetNoFimex::listCoordinateSystems(extractor),
-          transformedZAxisName(converted->id()));
+  const std::string& ztid = transformedZAxisName(converted->id());
+  zaxis_cs_m::const_iterator itCsId = zaxis_cs.find(ztid);
+  if (itCsId == zaxis_cs.end())
+    THROW(std::runtime_error, "no z-axis '" << ztid << "' for '" << converted->id() << "'");
+
+  // this is almost the same as cs, except that it may be for a different CDMReader
+  CoordinateSystem_cp ex_cs = findGeoZTransformed
+      (MetNoFimex::listCoordinateSystems(extractor), ztid, itCsId->second);
   if (!ex_cs)
-    return Values_p();
-
-  const bool timeIsUnlimitedDim = isTimeAxisUnlimited(extractor->getCDM(), ex_cs);
+    THROW(std::runtime_error, "no cs with z-axis '" << ztid << "' for '" << converted->id() << "'");
 
   VerticalTransformation_cp ex_vt = ex_cs->getVerticalTransformation();
-  if (not ex_vt)
-    return Values_p();
+  if (!ex_vt)
+    THROW(std::runtime_error, "no vertical transformation for z-axis '" << ztid << "' for '" << converted->id() << "'");
 
   METLIBS_LOG_DEBUG(LOGVAL(ex_vt->getName()));
 
+#ifdef FIMEX_HAS_VERTICALCONVERTER
+  if (VerticalConverter_p vc_p = ex_vt->getConverter(extractor, ex_cs, verticalType)) {
+    const SliceBuilder sb = createSliceBuilder(extractor->getCDM(), vc_p);
+    DataPtr dataCdm = vc_p->getDataSlice(sb);
+    if (!dataCdm)
+      THROW(std::runtime_error, "no vertical data for z-axis '" << ztid << "' for '" << converted->id() << "'");
+    MetNoFimex::shared_array<float> floats = dataCdm->asFloat();
+
+    const diutil::Values::Shape shapeVC(vc_p->getShape(), getDimSizes(extractor->getCDM(), vc_p->getShape()));
+    const diutil::Values::Shape shapeCdmOut = translateAxisNames(shapeOut, extractor->getCDM(), cs);
+    floats = reshape(shapeVC, shapeCdmOut, floats);
+
+    METLIBS_LOG_DEBUG(LOGVAL(sb) << LOGVAL(shapeVC) << LOGVAL(shapeCdmOut) << LOGVAL(shapeOut));
+
+    v = std::make_shared<diutil::Values>(shapeOut, floats);
+  }
+#else // !FIMEX_HAS_VERTICALCONVERTER
+  const bool timeIsUnlimitedDim = isTimeAxisUnlimited(extractor->getCDM(), ex_cs);
   for (size_t t=0; t < t_length; ++t) {
     idx.set(pt, t);
     const size_t t_vlc = timeIsUnlimitedDim ? t : 0 /* FIXME 0 is not necessarily correct */;
@@ -696,11 +723,12 @@ Values_p FimexReftimeSource::getSlicedValuesGeoZTransformed(CDMReader_p reader, 
       }
     }
   }
+#endif // !FIMEX_HAS_VERTICALCONVERTER
   return v;
 }
 
-Values_p FimexReftimeSource::getSlicedValues(CDMReader_p reader, CoordinateSystem_p cs,
-    const Values::ShapeSlice& sliceCdm, const Values::Shape& shapeOut, InventoryBase_cp b)
+diutil::Values_p FimexReftimeSource::getSlicedValues(CDMReader_p reader, CoordinateSystem_cp cs, const diutil::Values::ShapeSlice& sliceCdm,
+                                                     const diutil::Values::Shape& shapeOut, InventoryBase_cp b)
 {
   METLIBS_LOG_SCOPE(LOGVAL(b->id()) << LOGVAL(b->dataType()));
 
@@ -711,18 +739,18 @@ Values_p FimexReftimeSource::getSlicedValues(CDMReader_p reader, CoordinateSyste
       THROW(std::runtime_error, "no data for '" << b->id() << "'");
     if (b->dataType() == ZAxisData::DATA_TYPE()) {
       METLIBS_LOG_SCOPE("z levels, using GEO_Z" << LOGVAL(dataCdm->size()) << LOGVAL(b->nlevel()));
-      return boost::make_shared<Values>(Values::Shape(Values::GEO_Z, b->nlevel()), dataCdm->asFloat());
+      return std::make_shared<diutil::Values>(diutil::Values::Shape(diutil::Values::GEO_Z, b->nlevel()), dataCdm->asFloat());
     } else {
-      return boost::make_shared<Values>(shapeOut, dataCdm->asFloat());
+      return std::make_shared<diutil::Values>(shapeOut, dataCdm->asFloat());
     }
   }
 
-  if (Values_p v = getSlicedValuesGeoZTransformed(reader, cs, sliceCdm, shapeOut, b))
+  if (auto v = getSlicedValuesGeoZTransformed(reader, cs, sliceCdm, shapeOut, b))
     return v;
 
   const CDM& cdm = reader->getCDM();
 
-  const Values::Shape shapeCdmOut = translateAxisNames(shapeOut, cdm, cs);
+  const diutil::Values::Shape shapeCdmOut = translateAxisNames(shapeOut, cdm, cs);
 
   CoordinateSystemSliceBuilder sb(cdm, cs);
   for (size_t p = 0; p < sliceCdm.shape().rank(); ++p)
@@ -732,21 +760,16 @@ Values_p FimexReftimeSource::getSlicedValues(CDMReader_p reader, CoordinateSyste
   if (not dataCdm)
     THROW(std::runtime_error, "no sliced data for '" << b->id() << "'");
 
-  boost::shared_array<float> floatsReshaped = reshape(sliceCdm, shapeCdmOut, dataCdm->asFloat());
-  return boost::make_shared<Values>(shapeOut, floatsReshaped);
+  MetNoFimex::shared_array<float> floatsReshaped = reshape(sliceCdm, shapeCdmOut, dataCdm->asFloat());
+  return std::make_shared<diutil::Values>(shapeOut, floatsReshaped);
 }
 
 bool FimexReftimeSource::makeReader()
 {
   METLIBS_LOG_SCOPE(LOGVAL(mFileName) << LOGVAL(mFileType) << LOGVAL(mFileConfig));
+  METLIBS_LOG_INFO(LOGVAL(mFileName));
   try {
-    int ftype = mifi_get_filetype(mFileType.c_str());
-    if (ftype == MIFI_FILETYPE_UNKNOWN) {
-      METLIBS_LOG_ERROR("unknown source_type:" << mFileType);
-      return CDMReader_p();
-    }
-
-    mReader = CDMReader_p(CDMFileReaderFactory::create(ftype, mFileName, mFileConfig));
+    mReader = CDMFileReaderFactory::create(mFileType, mFileName, mFileConfig);
     return true;
   } catch (std::exception& ex) {
     METLIBS_LOG_WARN("Problem creating reader for '" << mFileName << "': " << ex.what());
@@ -755,7 +778,7 @@ bool FimexReftimeSource::makeReader()
   }
 }
 
-FimexReftimeSource::CDMReader_p FimexReftimeSource::makeReader(FimexCrossection_cp cs)
+CDMReader_p FimexReftimeSource::makeReader(FimexCrossection_cp cs)
 {
   METLIBS_LOG_SCOPE();
   if (not (cs and cs->reader)) {
@@ -773,7 +796,8 @@ bool FimexReftimeSource::makeInventory()
     if (not mReader and not makeReader())
       return false;
 
-    mInventory = boost::make_shared<Inventory>();
+    mInventory = std::make_shared<Inventory>();
+    zaxis_cs.clear();
 
     const CDM& cdm = mReader->getCDM();
 
@@ -785,7 +809,7 @@ bool FimexReftimeSource::makeInventory()
     mCoordinateSystems = MetNoFimex::listCoordinateSystems(mReader);
 
     const std::vector<CDMVariable>& variables = cdm.getVariables();
-    BOOST_FOREACH(const CDMVariable& var, variables) {
+    for (const CDMVariable& var : variables) {
       const std::string& vName = var.getName(), vsName = standardNameOrName(cdm, vName);
       METLIBS_LOG_DEBUG(LOGVAL(vName) << LOGVAL(vsName));
 
@@ -796,11 +820,11 @@ bool FimexReftimeSource::makeInventory()
 
       FieldData_p field(new FieldData(vName, cdm.getUnits(vName)));
 
-      const std::vector<CoordinateSystem_p>::const_iterator itVarCS =
+      const std::vector<CoordinateSystem_cp>::const_iterator itVarCS =
           std::find_if(mCoordinateSystems.begin(), mCoordinateSystems.end(),
               MetNoFimex::CompleteCoordinateSystemForComparator(vName));
       if (itVarCS != mCoordinateSystems.end()) {
-        CoordinateSystem_p cs = *itVarCS;
+        CoordinateSystem_cp cs = *itVarCS;
 
 #if 0
         if (!cs->getGeoXAxis() || !cs->getGeoYAxis()) {
@@ -811,7 +835,7 @@ bool FimexReftimeSource::makeInventory()
 
         METLIBS_LOG_DEBUG("variable '" << vName << "' looks good");
 
-        CoordinateSystem::ConstAxisPtr tAxis = cs->getTimeAxis();
+        CoordinateAxis_cp tAxis = cs->getTimeAxis();
         if (tAxis) {
           if (not knownTAxis.empty() and tAxis->getName() != knownTAxis) {
             METLIBS_LOG_DEBUG("variable '" << vName << "' has different time axis, ignoring");
@@ -825,14 +849,17 @@ bool FimexReftimeSource::makeInventory()
             mInventory->times.unit = tUnit;
 
             if (DataPtr tData = mReader->getScaledData(tAxis->getName())) {
-              if (boost::shared_array<Time::timevalue_t> tValues = tData->asDouble()) {
+              if (MetNoFimex::shared_array<Time::timevalue_t> tValues = tData->asDouble()) {
                 times.values.insert(times.values.end(), tValues.get(), tValues.get()+tData->size());
               }
             }
           }
         }
 
-        CoordinateSystem::ConstAxisPtr zAxis = cs->getGeoZAxis();
+        if (CoordinateAxis_cp rAxis = cs->findAxisOfType(CoordinateAxis::Realization))
+          miutil::maximize(mInventory->realizationCount, cdm.getDimension(rAxis->getShape().front()).getLength());
+
+        CoordinateAxis_cp zAxis = cs->getGeoZAxis();
         if (zAxis) {
           const std::string& zName = zAxis->getName();
           METLIBS_LOG_DEBUG("variable '" << vName << "' has z axis '" << zName << "'");
@@ -841,35 +868,34 @@ bool FimexReftimeSource::makeInventory()
           const std::pair<std::string,std::string> zName_csId(zName, cs->id());
           const knownZAxes_t::const_iterator it = knownZAxes.find(zName_csId);
           if (it == knownZAxes.end()) {
-            ZAxisData_p znew = boost::make_shared<ZAxisData>(zName, cdm.getUnits(zName));
+            ZAxisData_p znew = std::make_shared<ZAxisData>(zName, cdm.getUnits(zName));
             znew->setZDirection(isPositiveUp(zName, cdm) ? Z_DIRECTION_UP : Z_DIRECTION_DOWN);
             znew->setNlevel(cdm.getDimension(zName).getLength());
             if (VerticalTransformation_cp vt = cs->getVerticalTransformation()) {
               METLIBS_LOG_DEBUG("z axis '" << zName << "' has vertical transformation '" <<  vt->getName() << "'");
-              try {
-                if (ToVLevelConverter_p pc = vt->getConverter(mReader, MIFI_VINT_PRESSURE, 0, cs)) {
-                  METLIBS_LOG_DEBUG("got pressure converter for '" << zName << "'");
-                  FieldData_p pressure(new FieldData(zName + "//pressure", "hPa"));
-                  pressure->setNlevel(znew->nlevel());
-                  znew->setPressureField(pressure);
+              const int n_z_types = 4;
+              const int mifi_z_types[n_z_types] = {MIFI_VINT_PRESSURE, MIFI_VINT_ALTITUDE, MIFI_VINT_HEIGHT, MIFI_VINT_DEPTH};
+              const Z_AXIS_TYPE vcross_z_types[n_z_types] = {Z_TYPE_PRESSURE, Z_TYPE_ALTITUDE, Z_TYPE_HEIGHT, Z_TYPE_DEPTH};
+              const std::string vcross_z_ids[n_z_types] = {"pressure", "altitude", "height", "depth"};
+              const std::string vcross_z_units[n_z_types] = {"hPa", "m", "m", "m"};
+              for (int i = 0; i < n_z_types; ++i) {
+                try {
+                  if (ToVLevelConverter_p pc = vt->getConverter(mReader, mifi_z_types[i], 0, cs)) {
+                    METLIBS_LOG_DEBUG("got " << vcross_z_ids[i] << " converter for '" << zName << "'");
+                    FieldData_p zfield(new FieldData(zName + "//" + vcross_z_ids[i], vcross_z_units[i]));
+                    zfield->setNlevel(znew->nlevel());
+                    znew->setField(vcross_z_types[i], zfield);
+                  }
+                } catch (CDMException& ex) {
+                  METLIBS_LOG_DEBUG("problem with " << vcross_z_ids[i] << " converter for '" << zName << "', no " << vcross_z_ids[i]
+                                                    << " field; exception=" << ex.what());
                 }
-              } catch (CDMException& ex) {
-                METLIBS_LOG_DEBUG("problem with pressure converter for '" << zName << "', no pressure field; exception=" << ex.what());
-              }
-              try {
-                if (ToVLevelConverter_p ac = vt->getConverter(mReader, MIFI_VINT_ALTITUDE, 0, cs)) {
-                  METLIBS_LOG_DEBUG("got altitude converter for '" << zName << "'");
-                  FieldData_p altitude(new FieldData(zName + "//altitude", "m"));
-                  altitude->setNlevel(znew->nlevel());
-                  znew->setAltitudeField(altitude);
-                }
-              } catch (CDMException& ex) {
-                METLIBS_LOG_DEBUG("problem with altitude converter for '" << zName << "', no altitude field");
               }
             }
 
             zlevels = znew;
             knownZAxes.insert(std::make_pair(zName_csId, zlevels));
+            zaxis_cs.insert(zName_csId);
             METLIBS_LOG_DEBUG("z axis '" << zName << "' has " << zlevels->nlevel()
                 << " levels, unit '" << zlevels->unit()
                 << "' and is " << (zlevels->zdirection() == Z_DIRECTION_UP ? "up" : "down"));
@@ -917,7 +943,7 @@ void FimexReftimeSource::makeCrossectionInventory()
 
   bool has_longitude_latitude = false;
   DataPtr dataLon, dataLat;
-  boost::shared_array<float> vLon, vLat;
+  MetNoFimex::shared_array<float> vLon, vLat;
   if (!longitude.empty() && !latitude.empty()) {
     dataLon = mReader->getScaledData(longitude);
     dataLat = mReader->getScaledData(latitude);
@@ -930,8 +956,8 @@ void FimexReftimeSource::makeCrossectionInventory()
     }
   }
 
-  const bool has_y_1 = cdm.hasDimension(COORD_Y)
-      && cdm.getDimension(COORD_Y).getLength() == 1;
+  const bool has_xNy1 = (cdm.hasDimension(COORD_X) && (cdm.getDimension(COORD_X).getLength() == dataLon->size()) &&
+                         (!cdm.hasDimension(COORD_Y) || cdm.getDimension(COORD_Y).getLength() == 1));
 
   if (!vc_name.empty() && !vc_bounds.empty() && has_longitude_latitude) {
     mSupportsDynamic = false;
@@ -947,7 +973,7 @@ void FimexReftimeSource::makeCrossectionInventory()
         METLIBS_LOG_WARN(vc_bounds << " size != 2");
         continue;
       }
-      boost::shared_array<int> valuesBounds = dataBounds->asInt();
+      MetNoFimex::shared_array<int> valuesBounds = dataBounds->asInt();
       if (not valuesBounds) {
         METLIBS_LOG_WARN(vc_bounds << " values missing");
         continue;
@@ -961,30 +987,26 @@ void FimexReftimeSource::makeCrossectionInventory()
 
       SliceBuilder sb_name(cdm, vc_name);
       sb_name.setStartAndSize(vc_shape.back(), ivc, 1);
-      DataPtr dataName = mReader->getScaledDataSlice(vc_name, sb_name);
+      DataPtr dataName = mReader->getDataSlice(vc_name, sb_name);
       if (not dataName) {
         METLIBS_LOG_WARN(vc_name << " data missing");
         continue;
       }
-      boost::shared_array<char> valuesName = dataName->asChar();
-      if (not valuesName) {
-        METLIBS_LOG_WARN(vc_name << " values missing");
-        continue;
-      }
-      const std::string csname(valuesName.get());
+      const std::string csname_encoded = dataName->asString();
+      const std::string csname = mCsNameCharsetConverter->convert(&csname_encoded[0]);
 
       const LonLat_v csPoints = makeCrossectionPoints(vLon, vLat, lola_begin, lola_end);
-      FimexCrossection_p cs = miutil::make_shared<FimexCrossection>
+      FimexCrossection_p cs = std::make_shared<FimexCrossection>
           (csname, csPoints, makePointsRequested(csPoints), lola_begin);
       mInventory->crossections.push_back(cs);
       METLIBS_LOG_DEBUG("added segment crossection '" << cs->label()
           << "' with '" << cs->length() << "' points");
     }
-  } else if (has_longitude_latitude and has_y_1) {
+  } else if (has_longitude_latitude and has_xNy1) {
     // assuming it is a file with a single readymade cross-section
     mSupportsDynamic = false;
     const LonLat_v csPoints = makeCrossectionPoints(vLon, vLat, 0, dataLon->size());
-    FimexCrossection_p cs = miutil::make_shared<FimexCrossection>
+    FimexCrossection_p cs = std::make_shared<FimexCrossection>
         ("single_cs", csPoints, makePointsRequested(csPoints), 0);
     mInventory->crossections.push_back(cs);
     METLIBS_LOG_DEBUG("added single crossection '" << cs->label()
@@ -1008,7 +1030,7 @@ Crossection_cp FimexReftimeSource::addDynamicCrossection(std::string label, cons
   for (LonLat_v::const_iterator it = positions.begin(); it != positions.end(); ++it)
     lonLatCoordinates.push_back(LonLatPair(it->lonDeg(), it->latDeg()));
 
-  boost::shared_ptr<CDMInterpolator> interpolator(new CDMInterpolator(mReader));
+  CDMInterpolator_p interpolator = std::make_shared<CDMInterpolator>(mReader);
   const std::vector<CrossSectionDefinition> csd1(1, CrossSectionDefinition(label, lonLatCoordinates));
   interpolator->changeProjectionToCrossSections(MIFI_INTERPOL_BILINEAR, csd1);
 
@@ -1018,13 +1040,13 @@ Crossection_cp FimexReftimeSource::addDynamicCrossection(std::string label, cons
   const DataPtr dataLat = interpolator->getScaledData(LATITUDE);
   if (not (dataLon and dataLat and dataLon->size() == dataLat->size()))
     return Crossection_cp();
-  const boost::shared_array<float> vLon = dataLon->asFloat(), vLat = dataLat->asFloat();
+  const MetNoFimex::shared_array<float> vLon = dataLon->asFloat(), vLat = dataLat->asFloat();
   LonLat_v actualPoints;
   actualPoints.reserve(dataLon->size());
   for (size_t i=0; i<dataLon->size(); ++i)
     actualPoints.push_back(LonLat::fromDegrees(vLon[i], vLat[i]));
 
-  FimexCrossection_p cs = miutil::make_shared<FimexCrossection>
+  FimexCrossection_p cs = std::make_shared<FimexCrossection>
       (label, actualPoints, positions, 0, interpolator);
 
   // if a cross-section with the same name is known, replace it
@@ -1049,7 +1071,7 @@ void FimexReftimeSource::dropDynamicCrossection(Crossection_cp cs)
 {
   METLIBS_LOG_SCOPE();
 
-  if (FimexCrossection_cp fcs = boost::dynamic_pointer_cast<const FimexCrossection>(cs)) {
+  if (FimexCrossection_cp fcs = std::dynamic_pointer_cast<const FimexCrossection>(cs)) {
     Crossection_cpv& ics =  mInventory->crossections;
     for (Crossection_cpv::iterator it = ics.begin(); it != ics.end(); ++it) {
       if (*it == fcs) {
@@ -1067,7 +1089,7 @@ void FimexReftimeSource::dropDynamicCrossections()
   METLIBS_LOG_SCOPE();
   Crossection_cpv crossections;
   for (Crossection_cpv::iterator it = mInventory->crossections.begin(); it != mInventory->crossections.end(); ) {
-    FimexCrossection_cp fcs = boost::static_pointer_cast<const FimexCrossection>(*it);
+    FimexCrossection_cp fcs = std::static_pointer_cast<const FimexCrossection>(*it);
     if (not fcs->dynamic())
       crossections.push_back(fcs);
   }
@@ -1077,10 +1099,12 @@ void FimexReftimeSource::dropDynamicCrossections()
 // ########################################################################
 
 FimexSource::FimexSource(const std::string& filename_pattern,
-    const std::string& filetype, const std::string& config)
+    const std::string& filetype, const std::string& config,
+    diutil::CharsetConverter_p csNameCharsetConverter)
   : mFilePattern(filename_pattern)
   , mFileType(filetype)
   , mFileConfig(config)
+  , mCsNameCharsetConverter(csNameCharsetConverter)
 {
   METLIBS_LOG_SCOPE();
 }
@@ -1096,20 +1120,20 @@ Source::ReftimeUpdate FimexSource::update()
 
   ReftimeSource_pv sources;
 
-  for (ReftimeSource_pv::const_iterator it = mReftimeSources.begin(); it != mReftimeSources.end(); ++it) {
-    METLIBS_LOG_DEBUG(LOGVAL(util::to_miTime((*it)->getReferenceTime())));
-    ReftimeSource::Update_t ru = (*it)->update();
+  for (ReftimeSource_p rts : mReftimeSources) {
+    METLIBS_LOG_DEBUG(LOGVAL(util::to_miTime(rts->getReferenceTime())));
+    ReftimeSource::Update_t ru = rts->update();
     METLIBS_LOG_DEBUG(LOGVAL(u));
     if (ru == ReftimeSource::GONE) {
       // file disappeared
-      u.gone.insert((*it)->getReferenceTime());
+      u.gone.insert(rts->getReferenceTime());
       continue;
     }
     if (ru == ReftimeSource::CHANGED) {
       // file modified
-      u.changed.insert((*it)->getReferenceTime());
+      u.changed.insert(rts->getReferenceTime());
     }
-    sources.push_back(*it);
+    sources.push_back(rts);
   }
   std::swap(mReftimeSources, sources);
 
@@ -1119,28 +1143,25 @@ Source::ReftimeUpdate FimexSource::update()
       u.appeared.insert(reftime);
   } else {
     // init time filter and replace yyyy etc. with ????
-    TimeFilter tf;
     std::string before_slash, after_slash;
     const size_t last_slash = mFilePattern.find_last_of("/");
     if (last_slash != std::string::npos) {
       before_slash = mFilePattern.substr(0, last_slash+1);
-      after_slash = mFilePattern.substr(last_slash+1, mFilePattern.size());
+      after_slash = mFilePattern.substr(last_slash+1);
     } else {
       after_slash = mFilePattern;
     }
-    tf.initFilter(after_slash, true);
+    const miutil::TimeFilter tf(after_slash);
     std::string pattern = before_slash + after_slash;
     METLIBS_LOG_DEBUG(LOGVAL(pattern));
 
     // expand filenames, even if there is no wildcard
-    const vcutil::string_v matches = vcutil::glob(pattern, GLOB_BRACE);
-    for (vcutil::string_v::const_iterator it = matches.begin(); it != matches.end(); ++it) {
-      const std::string& path = *it;
+    const diutil::string_v matches = diutil::glob(pattern, GLOB_BRACE);
+    for (const std::string& path : matches) {
       Time reftime;
-      if (tf.ok()) {
-        const std::string reftime_from_filename = tf.getTimeStr(path);
-        METLIBS_LOG_DEBUG(LOGVAL(reftime_from_filename));
-        reftime = vcross::util::from_miTime(miutil::miTime(reftime_from_filename));
+      miutil::miTime rt;
+      if (tf.getTime(path, rt)) {
+        reftime = vcross::util::from_miTime(rt);
       }
       if (addSource(path, reftime))
         u.appeared.insert(reftime);
@@ -1154,7 +1175,7 @@ bool FimexSource::addSource(const std::string& path, Time& reftime)
 {
   if (reftime.valid() && findSource(reftime))
     return false;
-  ReftimeSource_p s = miutil::make_shared<FimexReftimeSource>(path, mFileType, mFileConfig, reftime);
+  ReftimeSource_p s = std::make_shared<FimexReftimeSource>(path, mFileType, mFileConfig, mCsNameCharsetConverter, reftime);
   if (!reftime.valid()) {
     reftime = s->getReferenceTime();
     if (findSource(reftime))

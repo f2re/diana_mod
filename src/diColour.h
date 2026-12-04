@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -66,7 +66,6 @@ public:
 private:
   std::string name;
   values v;
-  unsigned char colourindex;
   static std::map<std::string,Colour> cmap;
   static std::vector<ColourInfo> colours;
 
@@ -74,11 +73,11 @@ private:
   void generateName();
 
 public:
+  Colour();
   explicit Colour(const std::string&);
   explicit Colour(const values&);
-  explicit Colour(unsigned long int =0);
-  explicit Colour(unsigned char, unsigned char, unsigned char, unsigned char = maxv);
-  static Colour fromF(float, float, float, float = 1.0f);
+  explicit Colour(unsigned char r, unsigned char g, unsigned char b, unsigned char a = maxv);
+  static Colour fromF(float r, float g, float b, float a = 1.0f);
   Colour(const Colour &rhs);
 
   ~Colour() { }
@@ -86,12 +85,19 @@ public:
   Colour& operator=(const Colour &rhs);
   bool operator==(const Colour &rhs) const;
 
+  static Colour BLACK;
+  static Colour WHITE;
+  static Colour RED;
+  static Colour GREEN;
+  static Colour BLUE;
+  static Colour YELLOW;
+  static Colour CYAN;
+
   // static functions for static colour-map
   static void define(const std::string&, const unsigned char, const unsigned char,
       const unsigned char, const unsigned char =maxv);
   static void define(const std::string, const values&);
   static void defineColourFromString(const std::string& rgba_string);
-  static void setindex(const std::string&, const unsigned char);
 
   // static functions for static vector <ColourInfo> colours
   static void addColourInfo(const ColourInfo& ci);
@@ -124,7 +130,6 @@ public:
 
   const unsigned char* RGBA() const {return v.rgba; }
   const unsigned char* RGB()  const {return v.rgba; }
-  unsigned char Index() const {return colourindex; }
 
   const std::string& Name() const {return name;}
 

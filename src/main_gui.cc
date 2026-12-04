@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,168 +30,226 @@
 // Diana main program
 //
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
-#include <QApplication>
+#include "qtDianaApplication.h"
 #include <QTranslator>
 #include <QMessageBox>
 
-// required to tell fimex to use log4cpp
-#include <fimex/Logger.h>
-
-#include "diBuild.h"
-#include "diLocalSetupParser.h"
-#include "diPrintOptions.h"
+#include "diCommandlineOptions.h"
 #include "diController.h"
 #include "diEditItemManager.h"
+#include "diLocalSetupParser.h"
+#include "diPrintOptions.h"
+#include "miSetupParser.h"
+#include "util/fimex_logging.h"
 
 #include "qtMainWindow.h"
 
-#include <puTools/miSetupParser.h>
+#include <QDir>
+#include <QInputDialog>
+#include <QStringList>
+#include <QString>
+
 #include <iostream>
 
 #define MILOGGER_CATEGORY "diana.main_gui"
 #include <miLogger/miLogging.h>
 
-using namespace std;
+
 using namespace miutil;
 
-void printUsage()
+namespace {
+
+namespace po = miutil::program_options;
+
+const po::option op_version = std::move(po::option("version", "show version info").set_narg(0));
+const po::option op_lang = std::move(po::option("lang", "select language used in dialogs").set_shortkey("l").set_overwriting());
+const po::option op_instancename = std::move(po::option("instancename", "instance name for coserver ('?' to choose at startup)").set_shortkey("I"));
+const po::option op_quickmenu = std::move(
+    po::option("quickmenu", "apply a quickmenu at start; has two arguments, menu name and item, like \"my menu\" \"my item\"").set_shortkey("qm").set_narg(2));
+
+class LanguageInstaller {
+public:
+  LanguageInstaller(QCoreApplication* a, const QString& f);
+  ~LanguageInstaller();
+  void load(const QString& path);
+
+private:
+  QCoreApplication* app;
+  QTranslator* translator;
+  QString filename;
+  bool loaded;
+};
+
+LanguageInstaller::LanguageInstaller(QCoreApplication* a, const QString& f)
+  : app(a)
+  , translator(new QTranslator(app))
+  , filename(f)
+  , loaded(false)
 {
-  cout << "----------------------------------------------------------" << endl
-       << "Diana - a 2D presentation system for meteorological data, " <<endl
-       << "including fields, observations, satellite- and radarimages, "<<endl
-       << "vertical profiles and cross sections. Diana has tools for  " <<endl
-       << "on-screen fieldediting and drawing of objects (fronts, areas, "<<endl
-       << "symbols etc."<<endl
-      << " Copyright (C) 2006 met.no" << endl
-      << "----------------------------------------------------------" << endl
-      << "Command line arguments:                                 "  << endl
-      << "  -h            :  Show help  "                            <<  endl
-      << "  -v            :  Version "                                << endl
-      << "  -s <filename> :  name of setupfile (def. diana.setup)   " << endl
-      << "  -l <language> :  language used in dialogs                               " << endl
-      << "  -L <logger>   :  loggerFile for debugging               " << endl
-      << "  -T <title>    :  Change Main window title "               << endl
-       << "----------------------------------------------------------"<<endl;
 }
+
+LanguageInstaller::~LanguageInstaller()
+{
+  if (loaded)
+    app->installTranslator(translator);
+  else
+    delete translator;
+
+}
+
+void LanguageInstaller::load(const QString& dir)
+{
+  if (!loaded)
+    loaded = translator->load(filename, dir);
+}
+
+void setupQtLanguage(QCoreApplication* app, const QString& lang)
+{
+  if (lang.isEmpty())
+    return;
+
+  METLIBS_LOG_INFO("SYSTEM LANGUAGE: " << lang.toStdString());
+  LanguageInstaller liQt(app, "qt_"+lang), liDiana(app, "diana_"+lang), liQUtilities(app, "qUtilities_"+lang);
+
+  // translation files for application strings
+  const std::vector<std::string> langpaths = LocalSetupParser::languagePaths();
+  for (std::vector<std::string>::const_iterator it = langpaths.begin(); it != langpaths.end(); ++it) {
+    const QString dir = QString::fromStdString(*it);
+    liQt.load(dir);
+    liDiana.load(dir);
+    liQUtilities.load(dir);
+  }
+}
+
+void setupLanguage(QCoreApplication* app, QString lang)
+{
+  if (lang.isEmpty())
+    // language from setup
+    lang = QString::fromStdString(LocalSetupParser::basicValue("language"));
+
+  miTime::setDefaultLanguage(lang.toStdString());
+
+  setupQtLanguage(app, lang);
+}
+
+int criticalStartupError(const QString& message)
+{
+  METLIBS_LOG_ERROR(message.toStdString());
+  QMessageBox::critical(0, diutil::titleDianaVersion, message);
+  return 1;
+}
+
+} // namespace
+
+// ========================================================================
 
 int main(int argc, char **argv)
 {
-  cout << argv[0] << " : DIANA version: " << VERSION
-       << "  build: " << diana_build_string
-       << "  commit: " << diana_build_commit
-       << endl;
+  diutil::printVersion(std::cout, argv[0]);
+
+  // if LC_NUMERIC this is not "C" or something with '.' as decimal
+  // separator, udunits will not be able to read unit specifications, which
+  // leads to errors when reading netcdf files with fimex
+
+  // this seems to be necessary to prevent kde image plugins / libkdecore
+  // from resetting LC_NUMERIC from the environment; image plugins might,
+  // e.g., be loaded when the clipboard is accessed
+  setenv("LC_NUMERIC", "C", 1);
 
 #if defined(Q_WS_QWS)
   QApplication a(argc, argv, QApplication::GuiServer);
 #else
-  #if defined(USE_PAINTGL) // either QPA or X11 without OpenGL
-    QApplication a(argc, argv);
-  #else
-  #if (QT_VERSION >= QT_VERSION_CHECK(4, 8, 0))
-    QCoreApplication::setAttribute(Qt::AA_X11InitThreads);
-  #endif
-    QApplication a( argc, argv );
-  #endif
+#if (QT_VERSION >= QT_VERSION_CHECK(4, 8, 0))
+  QCoreApplication::setAttribute(Qt::AA_X11InitThreads);
+#endif
+  DianaApplication a( argc, argv );
 #endif
 
-  string logfilename;
-  string cl_lang;
-  string diana_title="diana";
-  string setupfile;
-  string lang;
-  map<std::string, std::string> user_variables;
+  // setlocale must be called after initializing QApplication,
+  // see http://doc.qt.io/qt-4.8/qcoreapplication.html#locale-settings
+  setlocale(LC_NUMERIC, "C");
+  setenv("LC_NUMERIC", "C", 1);
 
-  user_variables["PVERSION"]= PVERSION;
-  user_variables["SYSCONFDIR"]= SYSCONFDIR;
-    // parsing command line arguments
-  int ac= 1;
-  while (ac < argc){
-    const string sarg = argv[ac];
+  po::option_set cmdline_options;
+  cmdline_options
+      << diutil::op_help
+      << diutil::op_setup
+      << diutil::op_logger
+      << op_lang
+      << op_version
+      << op_instancename
+      << op_quickmenu;
 
-    if (sarg == "-h" || sarg == "--help"){
-      printUsage();
-      return 0;
-
-    } else if (sarg=="-s" || sarg=="--setup") {
-      ac++;
-      if (ac >= argc) {
-        printUsage();
-        return 99;
-      }
-      setupfile= argv[ac];
-
-    } else if (sarg=="-l" || sarg=="--lang") {
-      ac++;
-      if (ac >= argc) {
-        printUsage();
-        return 99;
-      }
-      cl_lang= argv[ac];
-
-    } else if (sarg=="-L" || sarg=="--logger") {
-      ac++;
-      if (ac >= argc) {
-        printUsage();
-        return 99;
-      }
-      logfilename= argv[ac];
-
-    } else if (sarg=="-v" || sarg=="--version") {
-      //METLIBS_LOG_DEBUG(argv[0] << " : DIANA version: " << version_string << "  build: "<<build_string);
-      return 0;
-
-    } else if (sarg=="-T" || sarg=="--title") {
-      ac++;
-      if (ac >= argc) {
-        printUsage();
-        return 99;
-      }
-      diana_title = argv[ac];
-
-    } else {
-      vector<string> ks= miutil::split(sarg, "=");
-      if (ks.size()==2) {
-        user_variables[miutil::to_upper(ks[0])] = ks[1];
-      } else {
-        METLIBS_LOG_WARN("WARNING, unknown argument on commandline:" << sarg);
-      }
-    }
-    ac++;
-  } // command line parameters
-
-  if ( logfilename.empty() ){
-    logfilename = "/etc/diana/";
-    logfilename += PVERSION;
-    logfilename += "/log4cpp.properties";
+  std::vector<std::string> positional;
+  po::value_set vm;
+  try {
+    vm = parse_command_line(argc, argv, cmdline_options, positional);
+  } catch (po::option_error& e) {
+    std::cerr << "ERROR while parsing commandline options: " << e.what() << std::endl;
+    diutil::printUsage(std::cout, cmdline_options);
+    return 1;
   }
 
-  // tell fimex to use log4cpp
-  MetNoFimex::Logger::setClass(MetNoFimex::Logger::LOG4CPP);
-  milogger::LoggingConfig log4cpp(logfilename);
+  if (vm.is_set(op_version)) {
+    return 0;
+  } else if (vm.is_set(diutil::op_help)) {
+    diutil::printUsage(std::cout, cmdline_options);
+    return 0;
+  }
 
+  FimexLoggingAdapter fla;
+  milogger::LoggingConfig log4cpp(vm.value(diutil::op_logger));
+
+  const std::map<std::string, std::string> user_variables = diutil::parse_user_variables(positional);
   SetupParser::setUserVariables(user_variables);
+  std::string setupfile = vm.value(diutil::op_setup);
   if (!LocalSetupParser::parse(setupfile)){
-    if (setupfile.empty()) {
-      METLIBS_LOG_ERROR("No setup file specified.");
-      QMessageBox::critical(0, QString("Diana %1").arg(VERSION),
-        QString("No setup file specified."));
-    } else {
-      METLIBS_LOG_ERROR("An error occurred while reading setup: " << setupfile);
-      QMessageBox::critical(0, QString("Diana %1").arg(VERSION),
-        QString("An error occurred while reading setup: %1").arg(QString::fromStdString(setupfile)));
-    }
-    return 99;
+    const QString message = setupfile.empty()
+                          ? ("No setup file specified.")
+                          : QString("An error occurred while reading setup: %1").arg(QString::fromStdString(setupfile));
+    return criticalStartupError(message);
   }
+
+  QString lang;
+  diutil::value_if_set(vm, op_lang, lang);
+  setupLanguage(&a, lang);
+
+  QString diana_instancename;
+  diutil::value_if_set(vm, op_instancename, diana_instancename);
+  if (diana_instancename == "?") {
+    QDir logdir(QString::fromStdString(DianaMainWindow::getLogFileDir()));
+    const QString ext = QString::fromStdString(DianaMainWindow::getLogFileExt());
+    logdir.setNameFilters(QStringList("*" + ext));
+    logdir.setFilter(QDir::Files | QDir::Readable);
+    logdir.setSorting(QDir::Time);
+    const QStringList logfilenames = logdir.entryList();
+    QStringList instancenames;
+    for (int i=0; i<logfilenames.count(); ++i) {
+      const QString& lfn = logfilenames.at(i);
+      const QString inn = lfn.left(lfn.size() - ext.size());
+      if (DianaMainWindow::allowedInstanceName(inn)) {
+        instancenames << inn;
+        METLIBS_LOG_INFO("allowed" << LOGVAL(inn.toStdString()));
+      } else {
+        METLIBS_LOG_INFO("forbidden" << LOGVAL(inn.toStdString()));
+      }
+    }
+    if (instancenames.size() == 1) {
+      diana_instancename = instancenames.first();
+    } else if (instancenames.size() >= 1) {
+      bool ok;
+      const QString item = QInputDialog::getItem(0,
+          QCoreApplication::translate("DianaMainWindow", "Select name"),
+          QCoreApplication::translate("DianaMainWindow", "Select diana name:"),
+          instancenames, 0, false, &ok);
+      if (ok && !item.isEmpty())
+        diana_instancename = item;
+    }
+  }
+
   printerManager printman;
   if (!printman.parseSetup()) {
-    METLIBS_LOG_ERROR("An error occurred while reading print setup: " << setupfile);
-    QMessageBox::critical(0, QString("Diana %1").arg(VERSION),
-      QString("An error occurred while reading print setup: %1").arg(QString::fromStdString(setupfile)));
-    return 99;
+    return criticalStartupError(QString("An error occurred while reading print setup: %1").arg(QString::fromStdString(setupfile)));
   }
 
   Controller contr;
@@ -199,58 +257,12 @@ int main(int argc, char **argv)
 
   // read setup
   if (!contr.parseSetup()){
-    METLIBS_LOG_ERROR("An error occurred while reading setup: " << setupfile);
-    QMessageBox::critical(0, QString("Diana %1").arg(VERSION),
-      QString("An error occurred while reading setup: %1").arg(QString::fromStdString(setupfile)));
-    return 99;
+    return criticalStartupError(QString("An error occurred while applying setup: %1").arg(QString::fromStdString(setupfile)));
   }
 
-  // language from setup
-  if (not LocalSetupParser::basicValue("language").empty())
-    lang = LocalSetupParser::basicValue("language");
-
-  // language from command line
-  if (not cl_lang.empty())
-    lang = cl_lang;
-
-  { miTime x; x.setDefaultLanguage(lang.c_str()); }
-
-  QTranslator qutil( 0 );
-  QTranslator myapp( 0 );
-  QTranslator qt( 0 );
-
-  if (not lang.empty()) {
-
-    METLIBS_LOG_INFO("SYSTEM LANGUAGE: " << lang);
-
-    string qtlang   = "qt_" +lang;
-    string dilang   = "diana_"+lang;
-    string qulang   = "qUtilities_"+lang;
-
-    // translation files for application strings
-    vector<string> langpaths = LocalSetupParser::languagePaths();
-
-    for(unsigned int i=0;i<langpaths.size(); i++ )
-      if( qt.load(    qtlang.c_str(),langpaths[i].c_str()))
-	break;
-
-    for(unsigned int i=0;i<langpaths.size(); i++ )
-      if( myapp.load( dilang.c_str(),langpaths[i].c_str()))
-	break;
-
-    for(unsigned int i=0;i<langpaths.size(); i++ )
-      if( qutil.load( qulang.c_str(),langpaths[i].c_str()))
-	break;
-
-    a.installTranslator( &qt    );
-    a.installTranslator( &myapp );
-    a.installTranslator( &qutil );
-  }
-
-  DianaMainWindow * mw = new DianaMainWindow(&contr, diana_title);
+  DianaMainWindow * mw = new DianaMainWindow(&contr, diana_instancename);
   mw->start();
 
-//  a.setMainWidget(mw);
 #if defined(Q_WS_QWS)
   mw->showFullScreen();
 #else
@@ -261,6 +273,16 @@ int main(int argc, char **argv)
 
   // news ?
   mw->checkNews();
+
+  if (vm.is_set(op_quickmenu)) {
+    const auto& qm_values = vm.values(op_quickmenu);
+    if (qm_values.size() == 2) {
+      const QString qm_menu = QString::fromStdString(qm_values[0]);
+      const QString qm_item = QString::fromStdString(qm_values[1]);
+      if (!qm_menu.isEmpty() && !qm_item.isEmpty())
+        mw->applyQuickMenu(qm_menu, qm_item);
+    }
+  }
 
   return a.exec();
 }

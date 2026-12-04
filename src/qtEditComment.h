@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -32,11 +30,9 @@
 #define _editComment_h
 
 #include <QDialog>
-#include <qsplitter.h>
 
 class QTextEdit;
 class ToggleButton;
-class Controller;
 class ObjectManager;
 
 /**
@@ -46,32 +42,8 @@ class EditComment :public QDialog
 {
   Q_OBJECT
 public:
+  EditComment(QWidget* parent, ObjectManager* objm, bool edit);
 
-  EditComment( QWidget* parent, Controller* llctrl, bool edit);
-protected:
-  void closeEvent( QCloseEvent* );
-
-private:
-  Controller*    m_ctrl;
-  ObjectManager* m_objm;
-
-  QTextEdit * mEdit;
-  QTextEdit * mEdit2;
-  QSplitter *split;
-  ToggleButton *showOld;
-
-  bool inComment; //true if editing comment
-  bool inEditSession;    //true if comments for edit session
-
-signals:
-  void CommentHide();
-
-private slots:
- void showOldToggled(bool);
- void textChanged();
-
-
-public slots:
   /// start writing comments
   void startComment();
   ///  read old comments for this edit product
@@ -80,10 +52,26 @@ public slots:
   void saveComment();
   /// stop writing comments
   void stopComment();
+
+protected:
+  void closeEvent( QCloseEvent* );
+
+private:
+  ObjectManager* m_objm;
+
+  QTextEdit * mEdit;
+  QTextEdit * mEdit2;
+  ToggleButton *showOld;
+
+  bool inComment; //true if editing comment
+  bool inEditSession;    //true if comments for edit session
+
+Q_SIGNALS:
+  void CommentHide();
+
+private slots:
+ void showOldToggled(bool);
+ void textChanged();
 };
 
 #endif
-
-
-
-

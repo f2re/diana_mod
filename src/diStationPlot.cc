@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,93 +27,109 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include "diStationPlot.h"
+#include "diGlUtilities.h"
 #include "diPlotModule.h"
+#include "diStaticPlot.h"
+#include "diStationPlot.h"
+#include "diUtilities.h"
+#include "util/misc_util.h"
+
+#include <mi_fieldcalc/math_util.h>
+
+#include <puTools/miStringFunctions.h>
 
 #include <boost/algorithm/string.hpp>
+
+#include <QString>
+
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.StationPlot"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
-//  static members
-std::string StationPlot::ddString[16];
+static std::string ddString[16]; // norwegian directions North, NorthNorthEast, NorthEast, EastNorthEast, etc.
 
-StationPlot::StationPlot(const vector<float> & lons, const vector<float> & lats)
+static const float RAD_TO_DEG = 180 / M_PI;
+
+//! distance in km
+static double distance(const miCoordinates& pos, const Station* s)
+{
+  return pos.distanceTo(s->pos) / 1000;
+}
+
+StationPlot::StationPlot(const std::vector<float>& lons, const std::vector<float>& lats)
 {
   init();
-  unsigned int n = lons.size();
-  if (n > lats.size())
-    n = lats.size();
+  const size_t n = std::min(lons.size(), lats.size());
   for (unsigned int i = 0; i < n; i++) {
     addStation(lons[i], lats[i]);
   }
   defineCoordinates();
 }
 
-StationPlot::StationPlot(const vector<std::string> & names,
-    const vector<float> & lons, const vector<float> & lats)
+StationPlot::StationPlot(const std::vector<std::string>& names, const std::vector<float>& lons, const std::vector<float>& lats)
 {
 #ifdef DEBUGPRINT
   METLIBS_LOG_SCOPE();
 #endif
   init();
-  unsigned int n = names.size();
-  if (n > lons.size())
-    n = lons.size();
-  if (n > lats.size())
-    n = lats.size();
-  for (unsigned int i = 0; i < n; i++) {
+  const size_t n = std::min(names.size(), std::min(lons.size(), lats.size()));
+  for (size_t i = 0; i < n; i++) {
     addStation(lons[i], lats[i], names[i]);
   }
   defineCoordinates();
 }
 
-StationPlot::StationPlot(const vector<std::string> & names,
-    const vector<float> & lons, const vector<float> & lats,
-    const vector<std::string>& images)
+StationPlot::StationPlot(const std::vector<stationInfo>& stations)
 {
 #ifdef DEBUGPRINT
   METLIBS_LOG_SCOPE();
 #endif
   init();
-  unsigned int n = names.size();
-  if (n > lons.size())
-    n = lons.size();
-  if (n > lats.size())
-    n = lats.size();
-  for (unsigned int i = 0; i < n; i++) {
+  for (const stationInfo& si : stations) {
+    addStation(si.lon, si.lat, si.name);
+  }
+  defineCoordinates();
+}
+
+StationPlot::StationPlot(const std::vector<std::string>& names, const std::vector<float>& lons, const std::vector<float>& lats,
+                         const std::vector<std::string>& images)
+{
+#ifdef DEBUGPRINT
+  METLIBS_LOG_SCOPE();
+#endif
+  init();
+  const size_t n = std::min(names.size(), std::min(lons.size(), lats.size()));
+  for (size_t i = 0; i < n; i++) {
     addStation(lons[i], lats[i], names[i], images[i]);
   }
   useImage = true;
   defineCoordinates();
 }
 
-StationPlot::StationPlot(const vector <Station*> &stations)
+StationPlot::StationPlot(const std::vector<Station*>& stations)
 {
   init();
-  for (unsigned int i = 0; i < stations.size(); ++i)
-    addStation(stations[i]);
+  for (Station* si : stations)
+    addStation(si);
 
   useImage = false;
   defineCoordinates();
 }
 
-StationPlot::StationPlot(const string& commondesc, const string& common,
-    const string& description, int from, const vector<string>& data)
+StationPlot::StationPlot(const std::string& commondesc, const std::string& common, const std::string& description, int from,
+                         const std::vector<std::string>& data)
 {
   init();
 
   id = from;
-  vector<string> vcommondesc;
-  vector<string> vcommon;
-  vector<string> vdesc;
+  std::vector<std::string> vcommondesc;
+  std::vector<std::string> vcommon;
+  std::vector<std::string> vdesc;
   boost::algorithm::split(vcommondesc, commondesc, boost::algorithm::is_any_of(":"));
   boost::algorithm::split(vcommon, common, boost::algorithm::is_any_of(":"));
   boost::algorithm::split(vdesc, description, boost::algorithm::is_any_of(":"));
@@ -125,7 +141,7 @@ StationPlot::StationPlot(const string& commondesc, const string& common,
   }
 
   int num = vcommondesc.size();
-  map<std::string, int> commonmap;
+  std::map<std::string, int> commonmap;
   for (int i = 0; i < num; i++)
     commonmap[vcommondesc[i]] = i;
   if (commonmap.count("dataset")) {
@@ -153,12 +169,10 @@ StationPlot::StationPlot(const string& commondesc, const string& common,
     iconName = vcommon[commonmap["icon"]];
   if (commonmap.count("annotation"))
     annotation = vcommon[commonmap["annotation"]];
-  if (commonmap.count("priority"))
-    priority = atoi(vcommon[commonmap["priority"]].c_str());
 
   //decode data
   int ndata = data.size();
-  map<std::string, int> datamap;
+  std::map<std::string, int> datamap;
   unsigned int ndesc = vdesc.size();
   for (unsigned int i = 0; i < ndesc; i++)
     datamap[vdesc[i]] = i;
@@ -171,7 +185,7 @@ StationPlot::StationPlot(const string& commondesc, const string& common,
   float lat, lon;
   int alpha = 255;
   for (int i = 0; i < ndata; i++) {
-    vector<string> token;
+    std::vector<std::string> token;
     boost::algorithm::split(token, data[i], boost::algorithm::is_any_of(":"));
     if (token.size() != ndesc)
       continue;
@@ -191,7 +205,7 @@ StationPlot::StationPlot(const string& commondesc, const string& common,
 
   defineCoordinates();
 
-  hide();
+  setVisible(false);
 }
 
 void StationPlot::init()
@@ -201,7 +215,7 @@ void StationPlot::init()
   stationAreas.push_back(area);
 
   //coordinates to be plotted
-  show();
+  setVisible(true);
   useImage = true;
   useStationNameNormal = false;
   useStationNameSelected = false;
@@ -211,7 +225,6 @@ void StationPlot::init()
   textStyle = "bold";
   name = "vprof";
   id = -1;
-  priority = 1;
   index = -1;
 }
 
@@ -220,30 +233,22 @@ StationPlot::~StationPlot()
 #ifdef DEBUGPRINT
   METLIBS_LOG_SCOPE();
 #endif
-  int n = stations.size();
-  for (int i = 0; i < n; i++) {
-    delete stations[i];
-  }
-  stations.clear();
-  stationAreas.clear();
+  diutil::delete_all_and_clear(stations);
 }
 
-void StationPlot::addStation(float lon, float lat, const std::string& newname,
-    const std::string& newimage, int alpha, float scale)
+void StationPlot::addStation(float lon, float lat, const std::string& newname, const std::string& newimage, int alpha)
 {
   //at the moment, this should only be called from constructor, since
   //define coordinates must be called to actually plot stations
-  Station * newStation = new Station;
+  std::unique_ptr<Station> newStation(new Station);
   if (not newname.empty()) {
     newStation->name = newname;
   } else {
     miCoordinates coordinates(lon, lat);
     newStation->name = coordinates.str();
   }
-  newStation->lon = lon;
-  newStation->lat = lat;
+  newStation->pos = miCoordinates(lon, lat);
   newStation->alpha = alpha;
-  newStation->scale = scale;
   newStation->isSelected = false;
   if (newimage == "HIDE") {
     newStation->isVisible = false;
@@ -253,7 +258,7 @@ void StationPlot::addStation(float lon, float lat, const std::string& newname,
   }
   newStation->status = Station::noStatus;
 
-  addStation(newStation);
+  addStation(newStation.release());
 }
 
 void StationPlot::addStation(Station* station)
@@ -276,11 +281,11 @@ void StationPlot::plot(DiGLPainter* gl, PlotOrder zorder)
 
   METLIBS_LOG_SCOPE(LOGVAL(name));
 
-  if (!isEnabled() || !visible || zorder != LINES)
+  if (!isEnabled() || !visible || zorder != PO_LINES)
     return;
 
-  map<Station::Status, vector<int> > selected; //index of selected stations for each status
-  map<Station::Status, vector<int> > unselected; //index of unselected stations for each status
+  std::map<Station::Status, std::vector<int>> selected;   // index of selected stations for each status
+  std::map<Station::Status, std::vector<int>> unselected; // index of unselected stations for each status
 
   //first loop, only unselected stations
   int n = stations.size();
@@ -297,10 +302,10 @@ void StationPlot::plot(DiGLPainter* gl, PlotOrder zorder)
   static Station::Status plotOrder[5] = {Station::noStatus, Station::unknown, Station::working, Station::underRepair, Station::failed};
 
   for (unsigned int i = 0; i < 5; ++i) {
-    for (vector<int>::iterator it = unselected[plotOrder[i]].begin(); it != unselected[plotOrder[i]].end(); it++) {
+    for (std::vector<int>::iterator it = unselected[plotOrder[i]].begin(); it != unselected[plotOrder[i]].end(); it++) {
       plotStation(gl, *it);
     }
-    for (vector<int>::iterator it = selected[plotOrder[i]].begin(); it != selected[plotOrder[i]].end(); it++) {
+    for (std::vector<int>::iterator it = selected[plotOrder[i]].begin(); it != selected[plotOrder[i]].end(); it++) {
       plotStation(gl, *it);
     }
   }
@@ -312,106 +317,95 @@ void StationPlot::plotStation(DiGLPainter* gl, int i)
   METLIBS_LOG_SCOPE(LOGVAL(i));
 #endif
 
-  float h = 0, w = 0; //height for displaying text
+  float h = 0; //height for displaying text
+  Station* si = stations[i];
   float x = xplot[i];
   float y = yplot[i];
   bool plotted = true;
 
   if (useImage) {
-    //use either stations[i]->image or imageNormal/imageSelected
-    if (!stations[i]->image.empty() && stations[i]->image2.empty()) {
-      if (stations[i]->image == "wind") {
-        h = (stations[i]->isSelected ? 40 : 30)
-            * getStaticPlot()->getPhysToMapScaleY();
-        w = 30 * getStaticPlot()->getPhysToMapScaleX();
+    // use either si->image or imageNormal/imageSelected
+    if (!si->image.empty() && si->image2.empty()) {
+      if (si->image == "wind") {
+        h = (si->isSelected ? 40 : 30) * getStaticPlot()->getPhysToMapScaleY();
         plotWind(gl, i, x, y);
       } else {
-        h = ig.height_(stations[i]->image) * getStaticPlot()->getPhysToMapScaleY();
-        w = ig.width_(stations[i]->image) * getStaticPlot()->getPhysToMapScaleX();
-        if (!ig.plotImage(gl, getStaticPlot(), stations[i]->image, x, y, true, stations[i]->scale,
-            stations[i]->alpha))
+        h = ig.height_(si->image) * getStaticPlot()->getPhysToMapScaleY();
+        if (!ig.plotImage(gl, getStaticPlot()->plotArea(), si->image, x, y, true, 1, si->alpha))
           plotted = false;
       }
-      if (stations[i]->isSelected && stations[i]->image != "wind")
-        gl->Color3ub(255, 0, 0); //red
-      glPlot(gl, Station::noStatus, x, y, w, h);
-    } else if (!stations[i]->image.empty() && !stations[i]->image2.empty()) {
-      float h1 = ig.height_(stations[i]->image);
-      float h2 = ig.height_(stations[i]->image2);
+      if (si->isSelected && si->image != "wind")
+        gl->setColour(Colour::RED);
+      glPlot(gl, Station::noStatus, x, y);
+    } else if (!si->image.empty() && !si->image2.empty()) {
+      float h1 = ig.height_(si->image);
+      float h2 = ig.height_(si->image2);
       h = std::max(h1, h2) * getStaticPlot()->getPhysToMapScaleY();
-      float w1 = ig.width_(stations[i]->image);
-      float w2 = ig.width_(stations[i]->image2);
-      w = 2 * std::max(w1, w2) * getStaticPlot()->getPhysToMapScaleX();
-      gl->Color3ub(128, 128, 128); //grey
-      glPlot(gl, Station::noStatus, x, y, w, h);
-      if (!ig.plotImage(gl, getStaticPlot(), stations[i]->image, x - w1 / 2, y, true, stations[i]->scale,
-          stations[i]->alpha))
+      float w1 = ig.width_(si->image);
+      float w2 = ig.width_(si->image2);
+      gl->setColour(Colour(128, 128, 128)); // grey
+      glPlot(gl, Station::noStatus, x, y);
+      if (!ig.plotImage(gl, getStaticPlot()->plotArea(), si->image, x - w1 / 2, y, true, 1, si->alpha))
         plotted = false;
-      if (!ig.plotImage(gl, getStaticPlot(), stations[i]->image2, x + w2 / 2, y, true, stations[i]->scale,
-          stations[i]->alpha))
+      if (!ig.plotImage(gl, getStaticPlot()->plotArea(), si->image2, x + w2 / 2, y, true, 1, si->alpha))
         plotted = false;
-      if (stations[i]->isSelected)
-        gl->Color3ub(255, 0, 0); //red
-        glPlot(gl, Station::noStatus, x, y, w, h);
-    } else if (!stations[i]->isSelected && !imageNormal.empty()) {
+      if (si->isSelected)
+        gl->setColour(Colour::RED);
+      glPlot(gl, Station::noStatus, x, y);
+    } else if (!si->isSelected && !imageNormal.empty()) {
       //otherwise plot images for selected/normal stations
-      if (!ig.plotImage(gl, getStaticPlot(), imageNormal, x, y, true, stations[i]->scale, stations[i]->alpha))
+      if (!ig.plotImage(gl, getStaticPlot()->plotArea(), imageNormal, x, y, true, 1, si->alpha))
         plotted = false;
       h = ig.height_(imageNormal) * getStaticPlot()->getPhysToMapScaleY();
-    } else if (stations[i]->isSelected && !imageSelected.empty()) {
-      if (!ig.plotImage(gl, getStaticPlot(), imageSelected, x, y, true, stations[i]->scale, stations[i]->alpha))
+    } else if (si->isSelected && !imageSelected.empty()) {
+      if (!ig.plotImage(gl, getStaticPlot()->plotArea(), imageSelected, x, y, true, 1, si->alpha))
         plotted = false;
       h = ig.height_(imageSelected) * getStaticPlot()->getPhysToMapScaleY();
     } else {
       //if no image plot crosses and circles for selected/normal stations
       //METLIBS_LOG_DEBUG("useImage=false");
-      glPlot(gl, Station::failed, x, y, w, h, stations[i]->isSelected);
+      glPlot(gl, Station::failed, x, y, si->isSelected);
     }
 
     //if something went wrong,
     //plot crosses and circles for selected/normal stations
     if (!plotted) {
-      glPlot(gl, Station::failed, x, y, w, h, stations[i]->isSelected);
-      plotted = true;
+      glPlot(gl, Station::failed, x, y, si->isSelected);
     }
-  } else if (stations[i]->status != Station::noStatus) {
-    glPlot(gl, stations[i]->status, x, y, w, h, stations[i]->isSelected);
+  } else if (si->status != Station::noStatus) {
+    glPlot(gl, si->status, x, y, si->isSelected);
   }
 
-  if (useStationNameNormal && !stations[i]->isSelected) {
+  if ((useStationNameNormal && !si->isSelected) || (useStationNameSelected && si->isSelected)) {
     float cw, ch;
-    gl->Color3ub(0, 0, 0); //black
-    gl->setFont("BITMAPFONT", "normal", 10);
-    gl->getTextSize(stations[i]->name, cw, ch);
-    gl->drawText(stations[i]->name, x - cw / 2, y + h / 2, 0.0);
-  } else if (useStationNameSelected && stations[i]->isSelected) {
-    float cw, ch;
-    gl->setFont("BITMAPFONT", "normal", 10);
-    gl->getTextSize(stations[i]->name, cw, ch);
-    gl->Color3ub(255, 255, 255); //white
-    glPlot(gl, Station::noStatus, x, y + h / 2 + ch * 0.1, cw * 0.6, ch * 1.1);
-    gl->Color3ub(0, 0, 0); //black
-    gl->drawText(stations[i]->name, x - cw / 2, y + h / 2 + ch * 0.35,
-        0.0);
+    gl->setFont(diutil::BITMAPFONT, diutil::F_NORMAL, 10);
+    gl->getTextSize(si->name, cw, ch);
+    if (useStationNameNormal && !si->isSelected) {
+      gl->setColour(Colour::BLACK);
+      gl->drawText(si->name, x - cw / 2, y + h / 2, 0.0);
+    } else if (useStationNameSelected && si->isSelected) {
+      gl->setColour(Colour::WHITE);
+      glPlot(gl, Station::noStatus, x, y + h / 2 + ch * 0.1);
+      gl->setColour(Colour::BLACK);
+      gl->drawText(si->name, x - cw / 2, y + h / 2 + ch * 0.35, 0.0);
+    }
   }
 
-  if (showText || stations[i]->isSelected) {
-    int nt = stations[i]->vsText.size();
-    for (int it = 0; it < nt; it++) {
+  if (showText || si->isSelected) {
+    for (const auto& t : si->vsText) {
       float cw, ch;
       gl->setColour(textColour);
-      std::string text = stations[i]->vsText[it].text;
-      gl->setFont("BITMAPFONT", textStyle, textSize);
+      const std::string& text = t.text;
+      gl->setFont(diutil::BITMAPFONT, textStyle, textSize);
       gl->getTextSize(text, cw, ch);
-      if (stations[i]->vsText[it].hAlign == align_center)
+      if (t.hAlign == align_center)
         gl->drawText(text, x - cw / 2, y - ch / 4, 0.0);
-      else if (stations[i]->vsText[it].hAlign == align_top)
+      else if (t.hAlign == align_top)
         gl->drawText(text, x - cw / 2, y + h / 2, 0.0);
-      else if (stations[i]->vsText[it].hAlign == align_bottom) {
-        if (stations[i]->isSelected)
-          gl->Color3ub(255, 255, 255); //white
-          glPlot(gl, Station::noStatus, x, y - h / 1.9 - ch * 1.0, cw * 0.5 + 0.2 * w,
-              ch);
+      else if (t.hAlign == align_bottom) {
+        if (si->isSelected)
+          gl->setColour(Colour::WHITE);
+        glPlot(gl, Station::noStatus, x, y - h / 1.9 - ch * 1.0);
         gl->setColour(textColour);
         gl->drawText(text, x - cw / 2, y - h / 1.9 - ch * 0.7, 0.0);
       }
@@ -419,38 +413,44 @@ void StationPlot::plotStation(DiGLPainter* gl, int i)
   }
 }
 
-void StationPlot::hide()
+std::string StationPlot::getEnabledStateKey() const
 {
-#ifdef DEBUGPRINT
-  METLIBS_LOG_SCOPE();
-#endif
-
-  visible = false;
-  unselect();
+  return "stationplot-" + getName();
 }
 
-void StationPlot::show()
+void StationPlot::setVisible(bool vis)
 {
 #ifdef DEBUGPRINT
   METLIBS_LOG_SCOPE();
 #endif
 
-  visible = true;
+  visible = vis;
   unselect();
-  changeProjection();
+  if (visible)
+    switchProjection();
 }
 
 void StationPlot::unselect()
 {
-  int n = stations.size();
-  for (int i = 0; i < n; i++)
-    stations[i]->isSelected = false;
+  for (Station* si : stations)
+    si->isSelected = false;
   index = -1;
 }
 
-bool StationPlot::isVisible()
+bool StationPlot::isVisible() const
 {
   return visible;
+}
+
+const std::string& StationPlot::getPlotName() const
+{
+  static const std::string EMPTY;
+  return isVisible() ? Plot::getPlotName() : EMPTY;
+}
+
+const std::string& StationPlot::getIconName() const
+{
+  return iconName;
 }
 
 void StationPlot::defineCoordinates()
@@ -462,137 +462,103 @@ void StationPlot::defineCoordinates()
 #endif
   // correct spec. when making Projection for long/lat coordinates
   //positions from lat/lon will be converted in changeprojection
-  int npos = stations.size();
-  xplot.clear();
-  yplot.clear();
-  for (int i = 0; i < npos; i++) {
-    xplot.push_back(stations[i]->lon);
-    yplot.push_back(stations[i]->lat);
-  }
-  changeProjection();
+  const size_t npos = stations.size();
+  xplot.reset(new float[npos]);
+  yplot.reset(new float[npos]);
+  switchProjection();
 }
 
-bool StationPlot::changeProjection()
+void StationPlot::changeProjection(const Area& /*mapArea*/, const Rectangle& /*plotSize*/, const diutil::PointI& /*physSize*/)
+{
+  switchProjection();
+}
+
+bool StationPlot::switchProjection()
 {
 #ifdef DEBUGPRINT
   METLIBS_LOG_SCOPE("Change projection to: "<< area << " wind might not be rotated");
 #endif
 
-  int npos = xplot.size();
+  const size_t npos = stations.size();
   if (npos == 0) {
     return false;
   }
 
-  float *xpos = new float[npos];
-  float *ypos = new float[npos];
-  for (int i = 0; i < npos; i++) {
-    xpos[i] = stations[i]->lon;
-    ypos[i] = stations[i]->lat;
+  size_t i = 0;
+  for (Station* si : stations) {
+    xplot[i] = si->lon();
+    yplot[i] = si->lat();
+    i += 1;
   }
 
-  if (!getStaticPlot()->GeoToMap(npos, xpos, ypos)) {
-    METLIBS_LOG_ERROR("changeProjection: getPoints error");
-    delete[] xpos;
-    delete[] ypos;
+  if (!getStaticPlot()->GeoToMap(npos, xplot.get(), yplot.get())) {
+    METLIBS_LOG_ERROR("getPoints error");
     return false;
   }
-  for (int i = 0; i < npos; i++) {
-    xplot[i] = xpos[i];
-    yplot[i] = ypos[i];
-  }
 
-  float *u = new float[npos];
-  float *v = new float[npos];
-
-  for (int i = 0; i < npos; i++) {
-    u[i] = 0;
-    v[i] = 10;
-  }
-
-  for (int i = 0; i < npos; i++) {
-    if (stations[i]->image == "wind") {
-      int angle = (int) (atan2f(u[i], v[i]) * RAD_TO_DEG);
-      int dd = stations[i]->north + angle;
-      if (dd < 1)
-        dd += 360;
-      if (dd > 360)
-        dd -= 360;
-      stations[i]->north = dd;;
-      dd = stations[i]->dd + angle;
-      if (dd < 1)
-        dd += 360;
-      if (dd > 360)
-        dd -= 360;
-      stations[i]->dd = dd;
-    }
-  }
-
-  delete[] xpos;
-  delete[] ypos;
-  delete[] u;
-  delete[] v;
+  // TODO rotate wind
 
   return true;
 }
 
-vector<Station*> StationPlot::getStations() const
+std::vector<Station*> StationPlot::getStations() const
 {
   return stations;
 }
 
-static inline float square(float x)
-{ return x*x; }
-
-Station* StationPlot::stationAt(int x, int y)
+Station* StationPlot::stationAt(int phys_x, int phys_y)
 {
-  vector<Station*> found = stationsAt(x, y);
+  using miutil::square;
 
-  if (found.size() > 0) {
-    const XY pos = getStaticPlot()->PhysToMap(XY(x, y));
+  const float radius = 100;
+  std::vector<Station*> found = stationsAt(phys_x, phys_y, radius);
 
-    float min_r = square(10.0f * getStaticPlot()->getPhysToMapScaleX());
-    int min_i = 0;
+  if (found.empty())
+    return 0;
 
-    // Find the closest station to the point within a given radius.
-    for (unsigned int i = 0; i < found.size(); ++i) {
-      float sx = found[i]->lon, sy = found[i]->lat;
-      if (getStaticPlot()->GeoToMap(1, &sx, &sy)) {
-        float r = square(pos.x() - sx) + square(pos.y() - sy);
-        if (r < min_r) {
-          min_r = r;
-          min_i = i;
-        }
-      }
-    }
-
-    return found[min_i];
-  }
-
-  return 0;
-}
-
-vector<Station*> StationPlot::stationsAt(int x, int y, float radius, bool useAllStations)
-{
-  const XY pos = getStaticPlot()->PhysToMap(XY(x, y));
+  const XY pos = getStaticPlot()->PhysToMap(XY(phys_x, phys_y));
 
   float min_r = square(radius * getStaticPlot()->getPhysToMapScaleX());
+  int min_i = 0;
 
-  vector<Station*> within;
+  // Find the closest station to the point within a given radius.
+  for (unsigned int i = 0; i < found.size(); ++i) {
+    float sx = found[i]->lon(), sy = found[i]->lat();
+    if (getStaticPlot()->GeoToMap(1, &sx, &sy)) {
+      float r = square(pos.x() - sx) + square(pos.y() - sy);
+      if (r < min_r) {
+        min_r = r;
+        min_i = i;
+      }
+    }
+  }
 
-  float gx = pos.x(), gy = pos.y();
-  if (getStaticPlot()->MapToGeo(1, &gx, &gy)) {
-    vector<Station*> found;
-    if ( useAllStations ) {
+  return found[min_i];
+}
+
+std::vector<Station*> StationPlot::stationsAt(int phys_x, int phys_y, float radius, bool useAllStations)
+{
+  const XY pos = getStaticPlot()->PhysToMap(XY(phys_x, phys_y));
+
+  float min_r = miutil::square(radius * getStaticPlot()->getPhysToMapScaleX());
+
+  std::vector<Station*> within;
+
+  float geo_x = pos.x(), geo_y = pos.y();
+  if (getStaticPlot()->MapToGeo(1, &geo_x, &geo_y)) {
+    std::vector<Station*> found;
+    if (useAllStations) {
       found = stations;
     } else {
-      found = stationAreas[0].findStations(gy, gx);
+      found = stationAreas[0].findStations(geo_y, geo_x, radius);
     }
 
+    const auto tf = getStaticPlot()->getMapProjection().transformationFrom(Projection::geographic());
     for (unsigned int i = 0; i < found.size(); ++i) {
       if (found[i]->isVisible) {
-        float sx = found[i]->lon, sy = found[i]->lat;
-        if (getStaticPlot()->GeoToMap(1, &sx, &sy)) {
-          float r = square(pos.x() - sx) + square(pos.y() - sy);
+        float sx = found[i]->lon(), sy = found[i]->lat();
+        if (tf->forward(1, &sx, &sy)) {
+          float r = miutil::absval2(pos.x() - sx, pos.y() - sy);
           if (r < min_r) {
             within.push_back(found[i]);
           }
@@ -604,36 +570,36 @@ vector<Station*> StationPlot::stationsAt(int x, int y, float radius, bool useAll
   return within;
 }
 
-vector<std::string> StationPlot::findStation(int x, int y, bool add)
+std::vector<std::string> StationPlot::findStation(int x, int y, bool add)
 {
-  vector<std::string> stationstring;
+  std::vector<std::string> stationstring;
 
   if (!visible || !isEnabled())
     return stationstring;
 
   Station* found = stationAt(x, y);
+  if (found && (index < 0 || found != stations[index])) {
 
-  if (found && found != stations[index]) {
     add = found->isSelected || add;
     setSelectedStation(found->name, add);
 
-    for (unsigned int i = 0; i < xplot.size(); i++) {
-      if (stations[i]->isSelected)
-        stationstring.push_back(stations[i]->name);
+    for (const Station* si : stations) {
+      if (si->isSelected)
+        stationstring.push_back(si->name);
     }
   }
 
   return stationstring;
 }
 
-vector<std::string> StationPlot::findStations(int x, int y)
+std::vector<std::string> StationPlot::findStations(int x, int y)
 {
-  vector<std::string> stationstring;
+  std::vector<std::string> stationstring;
 
   if (!visible || !isEnabled())
     return stationstring;
 
-  vector<Station*> found = stationsAt(x, y, 10.0f, true);
+  std::vector<Station*> found = stationsAt(x, y, 10.0f, true);
 
   for (unsigned int i = 0; i < found.size(); i++) {
     stationstring.push_back(found[i]->name);
@@ -642,14 +608,9 @@ vector<std::string> StationPlot::findStations(int x, int y)
   return stationstring;
 }
 
-float StationPlot::getImageScale(int i)
+std::vector<Station*> StationPlot::getSelectedStations() const
 {
-  return stations[i]->scale;
-}
-
-vector<Station*> StationPlot::getSelectedStations() const
-{
-  vector<Station*> selected;
+  std::vector<Station*> selected;
   for (unsigned int i = 0; i < stations.size(); ++i) {
     if (stations[i]->isSelected)
       selected.push_back(stations[i]);
@@ -714,27 +675,28 @@ int StationPlot::setSelectedStation(int i, bool add)
     index = i;
 
     return i;
+  } else {
+    index = -1;
   }
   return -1;
 }
 
-void StationPlot::getStationPlotAnnotation(string &str, Colour &col)
+void StationPlot::getAnnotation(std::string& str, Colour& col) const
 {
   if (visible) {
     str = annotation;
-    Colour c("red");
-    col = c;
+    col = Colour("red");
   } else {
     str.erase();
   }
 }
 
-void StationPlot::setStationPlotAnnotation(const string &str)
+void StationPlot::setStationPlotAnnotation(const std::string& str)
 {
   annotation = str;
 }
 
-void StationPlot::setName(std::string nm)
+void StationPlot::setName(const std::string& nm)
 {
   name = nm;
   if (getPlotName().empty())
@@ -755,17 +717,6 @@ void StationPlot::setImage(std::string im1, std::string im2)
   useImage = true;
 }
 
-void StationPlot::setImageScale(float new_scale)
-{
-#ifdef DEBUGPRINT
-  METLIBS_LOG_SCOPE();
-#endif
-  int n = stations.size();
-  for (int i = 0; i < n; i++) {
-    stations[i]->scale = new_scale;
-  }
-}
-
 void StationPlot::clearText()
 {
 #ifdef DEBUGPRINT
@@ -783,16 +734,14 @@ void StationPlot::setUseStationName(bool normal, bool selected)
   useStationNameSelected = selected;
 }
 
-
-bool StationPlot::stationCommand(const string& command,
-    const vector<string>& data, const string& misc)
+bool StationPlot::stationCommand(const std::string& command, const std::vector<std::string>& data, const std::string& misc)
 {
   METLIBS_LOG_SCOPE();
   if (command == "changeImageandText") {
-    vector<string> description;
+    std::vector<std::string> description;
     boost::algorithm::split(description, misc, boost::algorithm::is_any_of(":"));
     int ndesc = description.size();
-    map<std::string, int> datamap;
+    std::map<std::string, int> datamap;
     for (int i = 0; i < ndesc; i++)
       datamap[description[i]] = i;
     if (!datamap.count("name")) {
@@ -826,7 +775,7 @@ bool StationPlot::stationCommand(const string& command,
     Colour colour;
     for (int i = 0; i < n; i++) {
       //       METLIBS_LOG_DEBUG("StationPlot::stationCommand:data:"<<data[i]);
-      vector<string> token;
+      std::vector<std::string> token;
       boost::algorithm::split(token, data[i], boost::algorithm::is_any_of(":"));
       if (token.size() < description.size()) {
         METLIBS_LOG_ERROR("Description:" << misc << " and data:" << data[i] << " do not match");
@@ -960,7 +909,7 @@ bool StationPlot::stationCommand(const string& command,
   }
 
   else if (command == "showPositionName" && data.size() > 0) {
-    vector<string> token;
+    std::vector<std::string> token;
     boost::algorithm::split(token, data[0], boost::algorithm::is_any_of(":"));
     if (token.size() < 2) // obsolete
       boost::algorithm::split(token, data[0], boost::algorithm::is_any_of(","));
@@ -984,17 +933,17 @@ bool StationPlot::stationCommand(const string& command,
 
   else if (command == "showPositionText" && data.size() > 0) {
 
-    vector<string> description;
+    std::vector<std::string> description;
     boost::algorithm::split(description, misc, boost::algorithm::is_any_of(":"));
     int ndesc = description.size();
-    map<std::string, int> datamap;
+    std::map<std::string, int> datamap;
     for (int i = 0; i < ndesc; i++)
       datamap[description[i]] = i;
     if (!datamap.count("showtext")) {
       METLIBS_LOG_ERROR(" StationPlot::stationCommand: description must contain showtext");
       return false;
     }
-    vector<string> token;
+    std::vector<std::string> token;
     boost::algorithm::split(token, data[0], boost::algorithm::is_any_of(":"));
     if (token.size() < description.size()) {
       METLIBS_LOG_ERROR("StationPlot::stationCommand: Description:" << misc
@@ -1016,12 +965,12 @@ bool StationPlot::stationCommand(const string& command,
   return false;
 }
 
-bool StationPlot::stationCommand(const string& command)
+bool StationPlot::stationCommand(const std::string& command)
 {
   if (command == "show") {
-    show();
+    setVisible(true);
   } else if (command == "hide") {
-    hide();
+    setVisible(false);
   } else if (command == "unselect") {
     unselect();
   } else if (command == "showPositionName" ) {
@@ -1032,22 +981,7 @@ bool StationPlot::stationCommand(const string& command)
   return true;
 }
 
-std::string StationPlot::stationRequest(const std::string& command)
-{
-  std::ostringstream ost;
-
-  if (command == "selected") {
-    int n = stations.size();
-    for (int i = 0; i < n; i++)
-      if (stations[i]->isSelected)
-        ost << ":" << stations[i]->name.c_str();
-    ost << ":" << name.c_str() << ":" << id;
-  }
-
-  return ost.str();
-}
-
-void StationPlot::glPlot(DiGLPainter* gl, Station::Status tp, float x, float y, float w, float h, bool selected)
+void StationPlot::glPlot(DiGLPainter* gl, Station::Status tp, float x, float y, bool selected)
 {
   //called from StationPlot::plotStation: Add GL things to plot here.
   const float scale = 1.5*getStaticPlot()->getPhysToMapScaleX();
@@ -1058,37 +992,34 @@ void StationPlot::glPlot(DiGLPainter* gl, Station::Status tp, float x, float y, 
     linewidth = 2;
     r = linewidth * scale;
     //plot grey transparent square
-    gl->Color4ub(100, 100, 100, 50);
+    gl->setColour(Colour(100, 100, 100, 50));
     gl->Enable(DiGLPainter::gl_BLEND);
     gl->BlendFunc(DiGLPainter::gl_SRC_ALPHA, DiGLPainter::gl_ONE_MINUS_SRC_ALPHA);
-    gl->fillRect(x - r, y - r, x + r, y + r);
+    gl->drawRect(true, x - r, y - r, x + r, y + r);
     gl->Disable(DiGLPainter::gl_BLEND);
     break;
   case Station::failed:
     linewidth = 4;
     gl->LineWidth(linewidth);
     r = linewidth * scale;
-    h = 1.5 * r;
     //plot crosses
-    gl->Color3ub(255, 0, 0); //red
+    gl->setColour(Colour::RED);
     gl->drawCross(x, y, r, true);
     break;
   case Station::underRepair:
     linewidth = 4;
     gl->LineWidth(linewidth);
     r = linewidth * scale;
-    h = 1.5 * r;
     //plot crosses
-    gl->Color3ub(255, 255, 0); //yellow
+    gl->setColour(Colour::YELLOW);
     gl->drawCross(x, y, r, true);
     break;
   case Station::working:
     linewidth = 4;
     gl->LineWidth(linewidth);
     r = linewidth * scale;
-    h = 1.5 * r;
     //plot crosses
-    gl->Color3ub(0, 255, 0); //green
+    gl->setColour(Colour::GREEN);
     gl->drawCross(x, y, r, true);
     break;
   case Station::noStatus:
@@ -1102,8 +1033,8 @@ void StationPlot::glPlot(DiGLPainter* gl, Station::Status tp, float x, float y, 
     gl->LineWidth(linewidth);
     r = linewidth * scale;
     radius = 1.5 * r;
-    gl->Color3ub(255, 255, 0);
-    gl->drawCircle(x, y, radius);
+    gl->setColour(Colour::YELLOW);
+    gl->drawCircle(false, x, y, radius);
   }
 }
 
@@ -1119,7 +1050,7 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
   int ff = stations[ii]->ff;
   float radius = scale * 14 * getStaticPlot()->getPhysToMapScaleX();
 
-  gl->PushMatrix();
+  diutil::GlMatrixPushPop pushpop(gl);
   gl->Translatef(x, y, 0.0);
   gl->Scalef(radius, radius, 0.0);
 
@@ -1127,10 +1058,10 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
     //compass
     int linewidth = 1;
     gl->LineWidth(linewidth);
-    gl->Color3ub(0, 0, 0);
-    gl->drawCircle(0, 0, 1);
+    gl->setColour(Colour::BLACK);
+    gl->drawCircle(false, 0, 0, 1);
 
-    gl->PushMatrix();
+    diutil::GlMatrixPushPop pushpop2(gl);
     gl->Rotatef(-1 * stations[ii]->north, 0.0, 0.0, 1.0);
     gl->Begin(DiGLPainter::gl_LINES);
     gl->Vertex2f(0.1, 1);
@@ -1156,8 +1087,6 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
       gl->Vertex2f(0, 1.3);
       gl->End();
     }
-    gl->PopMatrix();
-
   }
 
   if (ff < 1) {
@@ -1166,7 +1095,7 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
     gl->Rotatef(-1 * (dd + 180), 0.0, 0.0, 1.0);
   }
 
-  gl->Color3ub(0, 0, 0); //black
+  gl->setColour(Colour::BLACK);
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK,DiGLPainter::gl_FILL);
 
   // ff in m/s
@@ -1239,7 +1168,9 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
 
       gl->Begin(DiGLPainter::gl_POLYGON);
       gl->Vertex2f(0.5, -0.3);
-      gl->Color4f(colour.fR(), colour.fG(), colour.fB(), 0.3);
+      Colour colour03(colour);
+      colour03.setF(Colour::alpha, 0.3);
+      gl->setColour(colour03);
       gl->Vertex2f(0.5, -1.0);
       gl->Vertex2f(-0.5, -1.0);
       gl->setColour(colour);
@@ -1247,27 +1178,26 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
       gl->End();
 
       gl->ShadeModel(DiGLPainter::gl_FLAT);
-      gl->Color4f(1.0, 1.0, 1.0, 1.0);
+      gl->setColour(Colour::WHITE);
     }
   }
 
-  gl->PopMatrix();
+  pushpop.PopMatrix();
 
   if (ff > 0 && !classic) {
-    gl->setFont("BITMAPFONT", "normal", 10);
+    gl->setFont(diutil::BITMAPFONT, diutil::F_NORMAL, 10);
     float sW, sH;
-    ostringstream ost;
-    ost << ff;
-    gl->getTextSize(ost.str(), sW, sH);
+    const QString ost = QString::number(ff);
+    gl->getTextSize(ost, sW, sH);
     float sx = x - 0.45 * sW;
     float sy = y - 0.35 * sH;
-    gl->Color4f(1.0, 1.0, 1.0, 1.0); //white
-    gl->drawText(ost.str(), sx, sy);
+    gl->setColour(Colour::WHITE);
+    gl->drawText(ost, sx, sy);
   }
 
   if (stations[ii]->isSelected) {
     //wind direction
-    gl->setFont("BITMAPFONT", "normal", 10);
+    gl->setFont(diutil::BITMAPFONT, diutil::F_NORMAL, 10);
     float sW, sH;
     dd = (dd - stations[ii]->north);
     float df = dd;
@@ -1281,9 +1211,9 @@ void StationPlot::plotWind(DiGLPainter* gl, int ii, float x, float y, bool class
     gl->getTextSize(ddString[dd], sW, sH);
     float sx = x - 0.45 * sW;
     float sy = y - 2.35 * sH;
-    gl->Color3ub(255, 255, 255); //white
-    glPlot(gl, Station::noStatus, x, y - 2.5 * sH, sW * 0.6, sH * 1.1);
-    gl->Color4f(0.0, 0.0, 0.0, 1.0); //black
+    gl->setColour(Colour::WHITE);
+    glPlot(gl, Station::noStatus, x, y - 2.5 * sH);
+    gl->setColour(Colour::BLACK);
     gl->drawText(ddString[dd], sx, sy);
   }
 
@@ -1295,61 +1225,107 @@ StationArea::StationArea(float minLat, float maxLat, float minLon, float maxLon)
 {
 }
 
-vector<Station*> StationArea::findStations(float lat, float lon) const
+double StationArea::distance(const miCoordinates& pos) const
 {
-  METLIBS_LOG_SCOPE();
+  if (contains(pos))
+    return 0;
 
-  for (unsigned int i = 0; i < areas.size(); ++i) {
-    if (lat >= areas[i].minLat && lat < areas[i].maxLat && lon >= areas[i].minLon && lon < areas[i].maxLon)
-      return areas[i].findStations(lat, lon);
+  const float lat = pos.dLat(), lon = pos.dLon();
+  double d = 0;
+  if (lat >= minLat && lat < maxLat) {
+    // on the left or right
+    const miCoordinates left(minLon, lat), right(maxLon, lat);
+    d = std::min(pos.distanceTo(left), pos.distanceTo(right));
+  } else if (lon >= minLon && lat < maxLon) {
+    // on the left or right
+    const miCoordinates below(lon, minLat), above(lon, maxLat);
+    d = std::min(pos.distanceTo(below), pos.distanceTo(above));
+  } else if (lon < minLon && lat < minLat) {
+    const miCoordinates corner(minLon, minLat);
+    d = pos.distanceTo(corner);
+  } else if (lon >= maxLon && lat < minLat) {
+    const miCoordinates corner(maxLon, minLat);
+    d = pos.distanceTo(corner);
+  } else if (lon < minLon && lat >= maxLat) {
+    const miCoordinates corner(minLon, maxLat);
+    d = pos.distanceTo(corner);
+  } else if (lon >= maxLon && lat >= maxLat) {
+    const miCoordinates corner(maxLon, maxLat);
+    d = pos.distanceTo(corner);
   }
-  return stations;
+  return d / 1000; // convert from m to km
 }
 
-Station* StationArea::findStation(float lat, float lon) const
+std::vector<Station*> StationArea::findStations(const miCoordinates& pos, float radius) const
 {
-  vector<Station*> found = findStations(lat, lon);
-  if (found.size() > 0)
-    return *(found.begin());
-  else
+  std::vector<Station*> all;
+
+  if (!areas.empty()) {
+    for (std::vector<StationArea>::const_iterator it = areas.begin(); it != areas.end(); ++it) {
+      const double d = it->distance(pos);
+      if (d < radius) {
+        diutil::insert_all(all, it->findStations(pos, radius));
+      }
+    }
+  } else {
+    for (std::vector<Station*>::const_iterator it = stations.begin(); it != stations.end(); ++it) {
+      Station* s = *it;
+      const double d = ::distance(pos, s);
+      if (d < radius)
+        all.push_back(s);
+    }
+  }
+  return all;
+}
+
+Station* StationArea::findStation(const miCoordinates& pos, float radius) const
+{
+  std::vector<Station*> found = findStations(pos, radius);
+  if (found.empty())
     return 0;
+
+  Station* min_station = found.front();
+  if (found.size() > 1) {
+    std::vector<Station*>::const_iterator it = found.begin();
+    float min_dist = ::distance(pos, *it);
+    for (++it; it != found.end(); ++it) {
+      const float dist = ::distance(pos, *it);
+      if (dist < min_dist) {
+        min_dist = dist;
+        min_station = *it;
+      }
+    }
+  }
+  return min_station;
 }
 
 void StationArea::addStation(Station* station)
 {
-  if (areas.size() == 0) {
+  if (areas.empty()) {
     stations.push_back(station);
-
-    // ### TODO: Handle the case where there are more than 10 stations at the same location.
 
     if (stations.size() > 10) {
       // If there are more than 10 stations in the area, split up the area and
       // move each of the stations into the appropriate subarea.
-      StationArea topLeft((minLat + maxLat)/2, maxLat, minLon, (minLon + maxLon)/2);
+      const float midLat = (minLat + maxLat)/2, midLon = (minLon + maxLon)/2;
+
+      StationArea topLeft(midLat, maxLat, minLon, midLon);
       areas.push_back(topLeft);
 
-      StationArea topRight((minLat + maxLat)/2, maxLat, (minLon + maxLon)/2, maxLon);
+      StationArea topRight(midLat, maxLat, midLon, maxLon);
       areas.push_back(topRight);
 
-      StationArea bottomLeft(minLat, (minLat + maxLat)/2, minLon, (minLon + maxLon)/2);
+      StationArea bottomLeft(minLat, midLat, minLon, midLon);
       areas.push_back(bottomLeft);
 
-      StationArea bottomRight(minLat, (minLat + maxLat)/2, (minLon + maxLon)/2, maxLon);
+      StationArea bottomRight(minLat, midLat, midLon, maxLon);
       areas.push_back(bottomRight);
 
-      // Move all the stations into the subareas.
-      for (unsigned int i = 0; i < stations.size(); ++i) {
-        for (unsigned int j = 0; j < areas.size(); ++j) {
-          // If the station fits into the subarea, add it to it and ignore the other subareas.
-          if (stations[i]->lat >= areas[j].minLat
-              && stations[i]->lat < areas[j].maxLat
-              && stations[i]->lon >= areas[j].minLon
-              && stations[i]->lon < areas[j].maxLon)
-          {
-            areas[j].stations.push_back(stations[i]);
-            break;
-          }
-        }
+      // Move all the stations into the subareas. May not call "addStation" to avoid infinite recursion if
+      // there are more than 10 stations with identical lon and lat.
+      for (std::vector<Station*>::const_iterator it = stations.begin(); it != stations.end(); ++it) {
+        const size_t a = ((*it)->lat() >= midLat ? 0 : 2) + ((*it)->lon() >= midLon ? 1 : 0);
+        areas[a].stations.push_back(*it);
       }
 
       // Clear the vector of stations in this area.
@@ -1357,13 +1333,10 @@ void StationArea::addStation(Station* station)
     }
   } else {
     // Find the appropriate subarea to store the station in.
-    for (unsigned int i = 0 ; i < areas.size(); ++i) {
-      if (station->lat >= areas[i].minLat
-          && station->lat < areas[i].maxLat
-          && station->lon >= areas[i].minLon
-          && station->lon < areas[i].maxLon)
-      {
-        areas[i].addStation(station);
+    for (std::vector<StationArea>::iterator it = areas.begin(); it != areas.end(); ++it) {
+      if (it->contains(station->lat(), station->lon())) {
+        it->addStation(station);
+        break;
       }
     }
   }

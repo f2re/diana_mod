@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,16 +27,19 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
+#include "qtObsWidget.h"
+
+#include "diKVListPlotCommand.h"
 #include "diUtilities.h"
 #include "qtButtonLayout.h"
-#include "qtObsWidget.h"
 #include "qtUtility.h"
+#include "util/string_util.h"
 
 #include <puTools/miStringFunctions.h>
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <QSlider>
 #include <QComboBox>
@@ -61,7 +64,6 @@
 #define MILOGGER_CATEGORY "diana.ObsWidget"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 /*
   GENERAL DESCRIPTION: This widget takes several datatypes ( that might
@@ -70,200 +72,105 @@ using namespace std;
   It also includes some sliders, checkboxes, comboboxes etc.
  */
 
-ObsWidget::ObsWidget( QWidget* parent ):QWidget(parent)
+ObsWidget::ObsWidget(QWidget* parent)
+    : QWidget(parent)
+    , initOK(false)
+    , moreButton(0)
 {
-
-#ifdef dObsDlg
-  METLIBS_LOG_DEBUG("ObsWidget::ObsWidget called");
-#endif
-  initOK=false;
-//  Qt::WA_DeleteOnClose;
+  METLIBS_LOG_SCOPE();
 }
 
-void ObsWidget::setDialogInfo( Controller* ctrl,
-    ObsDialogInfo dialog,
-    int plottype_nr)
+void ObsWidget::setDialogInfo(const ObsDialogInfo::PlotType& dialogInfo)
 {
-#ifdef dObsDlg
-  METLIBS_LOG_DEBUG("ObsWidget::setDialogInfo");
-#endif
+  METLIBS_LOG_SCOPE();
 
-  initOK=true;
-  ObsDialogInfo::PlotType &dialogInfo = dialog.plottype[plottype_nr];
+  initOK = true;
 
   plotType = dialogInfo.name;
 
-  // Button names and default values
-  nr_dataTypes = dialogInfo.datatype.size();
-  for( int i=0; i<nr_dataTypes; i++ ){
+  // Button names
+  std::vector<ObsDialogInfo::Button> dataTypeButton;
+  dataTypeButton.reserve(dialogInfo.readernames.size());
+  for (const std::string& rn : dialogInfo.readernames) {
     ObsDialogInfo::Button b;
-    b.name = dialogInfo.datatype[i].name;
+    b.name = rn;
     dataTypeButton.push_back(b);
-    datatype.push_back(dialogInfo.datatype[i]);
   }
-  button = dialogInfo.button;
-
 
   // Info about sliders, check boxes etc.
-  pressureLevels = dialogInfo.pressureLevels.size();
-  scaledensity   = dialog.density.scale;
-  maxdensity     = dialog.density.maxValue;
-  scalesize      = dialog.size.scale;
-  scalediff      = dialog.timediff.scale;
-  priorityList   = dialog.priority; //priority list
+  const int density_minValue = 5;
+  const int density_value = 10;
+  scaledensity = 0.1;
+  maxdensity = 25;
 
-  //Info about colours
+  const int size_minValue = 1;
+  const int size_maxValue = 35;
+  const int size_value = 10;
+  scalesize = 0.1;
+
+  verticalLevels = dialogInfo.verticalLevels.size();
+
+  // Info about colours
   cInfo = Colour::getColourInfo();
+  int colIndex = getIndex(cInfo, "black");
+  int devcol1Index = getIndex(cInfo, "red");
+  int devcol2Index = getIndex(cInfo, "blue");
 
-  vector<std::string> defV = miutil::split(dialog.defValues, " ");
-  int n=defV.size();
-  int colIndex = 0, devcol1Index = 0, devcol2Index = 0;
-  for(int i=0;i<n;i++){
-    vector<std::string> stokens = miutil::split(defV[i], "=");
-    if(stokens.size()==2){
-      if(stokens[0]=="colour")
-        colIndex=getIndex(cInfo,stokens[1]);
-      else if(stokens[0]=="devcolour1")
-        devcol1Index=getIndex(cInfo,stokens[1]);
-      if(stokens[0]=="devcolour2")
-        devcol2Index=getIndex(cInfo,stokens[1]);
-    }
-  }
-
-  nobutton = !button.size();
-  bool devField=false;
-  bool tempPrecision=false;
-  bool unit_ms=false;
-  bool allAirepsLevels=false;
-  bool orient=false;
-  bool parameterName=false;
-  bool popupWindow=false;
-  bool moreTimes=false;
-  bool qualityFlag=false;
-  bool wmoFlag=false;
-  markerboxVisible=false;
-  leveldiffs=false;
-  bool criteria=true;
-  vector<std::string> tokens = miutil::split(dialogInfo.misc, " ");
-  n=tokens.size();
-  for(int i=0;i<n;i++){
-    vector<std::string> stokens = miutil::split(tokens[i], "=");
-    bool on = true;
-    if(stokens.size()==2 && miutil::to_lower(stokens[1])=="false") on=false;
-    if(stokens.size()){
-      if(stokens[0]=="dev_field_button")
-        devField = on;
-      else if(stokens[0]=="tempPrecision")
-        tempPrecision = on;
-      else if(stokens[0]=="unit_ms")
-        unit_ms = on;
-      else if(stokens[0]=="allAirepsLevels")
-        allAirepsLevels = on;
-      else if(stokens[0]=="markerboxVisible")
-        markerboxVisible = on;
-      else if(stokens[0]=="leveldiff")
-        leveldiffs = on;
-      else if(stokens[0]=="orientation")
-        orient = on;
-      else if(stokens[0]=="parameterName")
-        parameterName = on;
-      else if(stokens[0]=="popup")
-        popupWindow = on;
-      else if(stokens[0]=="more_times")
-        moreTimes = on;
-      else if(stokens[0]=="criteria")
-        criteria = on;
-      else if(stokens[0]=="qualityflag")
-        qualityFlag = on;
-      else if(stokens[0]=="wmoflag")
-        wmoFlag = on;
-    }
-  }
+  bool devField = (dialogInfo.misc & ObsDialogInfo::dev_field_button) != 0;
+  bool tempPrecision = (dialogInfo.misc & ObsDialogInfo::tempPrecision) != 0;
+  bool unit_ms = (dialogInfo.misc & ObsDialogInfo::unit_ms) != 0;
+  bool orient = (dialogInfo.misc & ObsDialogInfo::orientation) != 0;
+  bool parameterName = (dialogInfo.misc & ObsDialogInfo::parameterName) != 0;
+  bool popupWindow = (dialogInfo.misc & ObsDialogInfo::popup) != 0;
+  bool qualityFlag = (dialogInfo.misc & ObsDialogInfo::qualityflag) != 0;
+  bool wmoFlag = (dialogInfo.misc & ObsDialogInfo::wmoflag) != 0;
+  bool plotundefFlag = (dialogInfo.misc & ObsDialogInfo::plotundef) != 0;
+  markerboxVisible = (dialogInfo.misc & ObsDialogInfo::markerboxVisible) != 0;
+  bool criteria = (dialogInfo.misc & ObsDialogInfo::criteria) != 0;
 
   // DECLARATION OF BUTTONS
 
-  datatypeButtons =
-    new ButtonLayout(this, dataTypeButton, 3);
+  datatypeButtons = new ButtonLayout(this, dataTypeButton, 3);
 
-  // sv = new QScrollView(this);
-  //     sv->setHScrollBarMode(QScrollView::AlwaysOff);
-  parameterButtons=
-    new ButtonLayout(this, button, 3);
-  //     sv->addChild(parameterButtons);
+  button = dialogInfo.button;
+  parameterButtons = new ButtonLayout(this, button, 3);
 
   QScrollArea* scrollArea = new QScrollArea(this);
   scrollArea->setWidget(parameterButtons);
   scrollArea->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
-  connect( datatypeButtons,SIGNAL(outGroupClicked(int)),
-      SLOT(outTopClicked(int)));
-  connect( datatypeButtons, SIGNAL(inGroupClicked(int)),
-      SLOT( inTopClicked(int)));
-  connect( datatypeButtons, SIGNAL(rightClickedOn(std::string)),
-      SLOT(rightClickedSlot(std::string)));
-  connect( parameterButtons, SIGNAL(rightClickedOn(std::string)),
-      SLOT(rightClickedSlot(std::string)));
-  connect( this,SIGNAL(setRightClicked(std::string,bool)),
-      parameterButtons,SLOT(setRightClicked(std::string,bool)));
+  connect(datatypeButtons, &ButtonLayout::buttonClicked, this, &ObsWidget::datatypeButtonClicked);
+  connect(datatypeButtons, &ButtonLayout::rightClickedOn, this, &ObsWidget::rightClickedSlot);
+  connect(parameterButtons, &ButtonLayout::rightClickedOn, this, &ObsWidget::rightClickedSlot);
 
   //AND-Buttons
-  allButton  = NormalPushButton(tr("All"),this);
-  noneButton = NormalPushButton(tr("None"),this);
-  defButton  = NormalPushButton(tr("Default"),this);
+  QPushButton* allButton = new QPushButton(tr("All"), this);
+  QPushButton* noneButton = new QPushButton(tr("None"), this);
   QHBoxLayout* andLayout = new QHBoxLayout();
-  andLayout->addWidget( allButton  );
-  andLayout->addWidget( noneButton );
-  andLayout->addWidget( defButton  );
-  connect( allButton,SIGNAL(clicked()),
-      parameterButtons,SLOT(ALLClicked()));
-  connect( noneButton,SIGNAL(clicked()),
-      parameterButtons,SLOT(NONEClicked()));
-  connect( defButton,SIGNAL(clicked()),
-      parameterButtons,SLOT(DEFAULTClicked()));
+  andLayout->addWidget(allButton);
+  andLayout->addWidget(noneButton);
+  connect(allButton, &QPushButton::clicked, parameterButtons, &ButtonLayout::ALLClicked);
+  connect(noneButton, &QPushButton::clicked, parameterButtons, &ButtonLayout::NONEClicked);
 
   // PRESSURE LEVELS
   QHBoxLayout* pressureLayout = new QHBoxLayout();
 
-  if(pressureLevels ){
-    QLabel *pressureLabel;
-    if(leveldiffs)
-      pressureLabel = new QLabel(tr("Depth"),this);
-    else
-      pressureLabel = new QLabel(tr("Pressure"),this);
+  if (verticalLevels) {
+    QLabel* pressureLabel = new QLabel(tr("Vertical level"), this);
 
     pressureComboBox = new QComboBox(this);
     pressureComboBox->addItem(tr("As field"));
     levelMap["asfield"] = 0;
-    int psize=dialogInfo.pressureLevels.size();
+    int psize = dialogInfo.verticalLevels.size();
     for(int i=1; i<psize+1; i++){
-      std::string str = miutil::from_number(dialogInfo.pressureLevels[psize-i]);
-      pressureComboBox->addItem(str.c_str());
-      levelMap[str]=i;
+      QString str = QString::number(dialogInfo.verticalLevels[psize - i]);
+      pressureComboBox->addItem(str);
+      levelMap[str.toStdString()] = i;
     }
 
     pressureLayout->addWidget( pressureLabel );
     pressureLayout->addWidget( pressureComboBox );
-
-    if(leveldiffs){
-      QLabel* leveldiffLabel = new QLabel(tr("deviation"),this);
-      leveldiffComboBox = new QComboBox(this);
-      for(int i=0;i<4;i++){
-        int aa=(int)pow(10.0,i);
-        std::string tmp= miutil::from_number(aa);
-        leveldiffComboBox->addItem(tmp.c_str());
-        leveldiffMap[tmp]=i*3;
-        tmp = miutil::from_number(aa*2);
-        leveldiffComboBox->addItem(tmp.c_str());
-        leveldiffMap[tmp]=1*3+1;
-        tmp = miutil::from_number(aa*5);
-        leveldiffComboBox->addItem(tmp.c_str());
-        leveldiffMap[tmp]=i*3+2;
-      }
-      pressureLayout->addWidget( leveldiffLabel );
-      pressureLayout->addWidget( leveldiffComboBox );
-    }
     pressureLayout->addStretch();
-
   }
 
   //checkboxes
@@ -283,9 +190,6 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
   if(!parameterName) parameterNameCheckBox->hide();
   popupWindowCheckBox= new QCheckBox(tr("Selected observation in popup window"),this);
   if(!popupWindow) popupWindowCheckBox->hide();
-     moreTimesCheckBox=
-    new QCheckBox(tr("All observations (mixing different times)"),this);
-  if(!moreTimes) moreTimesCheckBox->hide();
   devFieldCheckBox= new QCheckBox(tr("PPPP - MSLP-field"),this);
   if(!devField) devFieldCheckBox->hide();
   devColourBox1 = ColourBox( this, cInfo, true, devcol1Index );
@@ -296,17 +200,20 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
   devLayout->addWidget(devFieldCheckBox);
   devLayout->addWidget(devColourBox1);
   devLayout->addWidget(devColourBox2);
-  allAirepsLevelsCheckBox= new QCheckBox(tr("Aireps in all levels"),this);
-  if( !allAirepsLevels ) allAirepsLevelsCheckBox->hide();
   qualityCheckBox= new QCheckBox(tr("Quality stations"),this);
   if ( !qualityFlag ) qualityCheckBox->hide();
   wmoCheckBox= new QCheckBox(tr("WMO stations"),this);
   if ( !wmoFlag ) wmoCheckBox->hide();
+  plotundefCheckBox = new QCheckBox(tr("Show missing values"), this);
+  if (!plotundefFlag)
+    plotundefCheckBox->hide();
 
   //Onlypos & marker
   onlyposCheckBox= new QCheckBox(tr("Positions only"),this);
 
   markerBox = PixmapBox( this, markerName);
+  markerName.push_back("off");
+  markerBox->addItem("off");
   if( markerName.size() == 0 )
     onlyposCheckBox->setEnabled(false);
 
@@ -338,15 +245,13 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
   criteriaLayout->addWidget( criteriaCheckBox );
   criteriaLayout->addWidget( moreButton );
 
-
-  connect( moreButton, SIGNAL( toggled(bool)),SLOT( extensionSlot( bool ) ));
-  connect(criteriaCheckBox,SIGNAL(toggled(bool)),SLOT(criteriaChecked(bool)));
-  connect(devFieldCheckBox, SIGNAL(toggled(bool)),SLOT(devFieldChecked(bool)));
-  connect(onlyposCheckBox, SIGNAL(toggled(bool)), SLOT(onlyposChecked(bool)));
+  connect(moreButton, &QPushButton::toggled, this, &ObsWidget::extensionSlot);
+  connect(criteriaCheckBox, &QPushButton::toggled, this, &ObsWidget::criteriaChecked);
+  connect(devFieldCheckBox, &QPushButton::toggled, this, &ObsWidget::devFieldChecked);
+  connect(onlyposCheckBox, &QPushButton::toggled, this, &ObsWidget::onlyposChecked);
 
   tempPrecisionCheckBox->setChecked( true );
   unit_msCheckBox->setChecked( false );
-  allAirepsLevelsCheckBox->setChecked( false );
 
 
   // LCD numbers and sliders
@@ -357,22 +262,21 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
 
   densityLcdnum = LCDNumber( 5, this); // 4 siffer
   sizeLcdnum = LCDNumber( 5, this);
-  diffLcdnum = LCDNumber( 5, this);
+  diffLcdnum = new QLabel(this);
 
   for(int i=0;i<13;i++)
     time_slider2lcd.push_back(i*15);
 
-  densitySlider = Slider( dialog.density.minValue, dialog.density.maxValue,
-      1, dialog.density.value,Qt::Horizontal, this);
-  sizeSlider = Slider( dialog.size.minValue, dialog.size.maxValue,
-      1, dialog.size.value, Qt::Horizontal, this);
-  diffSlider= Slider( 0,time_slider2lcd.size(), 1, 4,
-      Qt::Horizontal, this);
+  densitySlider = Slider(density_minValue, maxdensity, 1, density_value, Qt::Horizontal, this);
+  sizeSlider = Slider(size_minValue, size_maxValue, 1, size_value, Qt::Horizontal, this);
+  diffSlider = Slider(0, time_slider2lcd.size(), 1, 4, Qt::Horizontal, this);
 
   diffComboBox = new QComboBox(this);
-  diffComboBox->addItem("3t");
-  diffComboBox->addItem("24t");
-  diffComboBox->addItem("7d");
+  // userData = sliderStep (minutes) << 8 + maxSliderValue
+  diffComboBox->addItem("15 min", (1 << 8) + 16);
+  diffComboBox->addItem("3t", (15 << 8) + 13);
+  diffComboBox->addItem("24t", (60 << 8) + 25);
+  diffComboBox->addItem("7d", ((60 * 24) << 8) + 8);
 
   displayDiff(diffSlider->value());
 
@@ -390,9 +294,10 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
 
 
   //Priority list
-  vector<std::string> priName;
-  for(unsigned int i=0; i<priorityList.size(); i++)
-    priName.push_back(priorityList[i].name);
+  std::vector<std::string> priName;
+  priName.reserve(priorityList.size());
+  for (const auto& pl : priorityList)
+    priName.push_back(pl.name);
   pribox = ComboBox( this,priName,true);
   pribox->insertItem(0,tr("No priority list"));
   QLabel *priLabel = new QLabel( tr("Priority "), this);
@@ -400,8 +305,9 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
 
   //Parameter sort
   std::vector<std::string> buttonNames;
-  for(unsigned int i=0; i<button.size(); i++)
-    buttonNames.push_back(button[i].name);
+  buttonNames.reserve(dialogInfo.button.size());
+  for (const auto& b : dialogInfo.button)
+    buttonNames.push_back(b.name);
 
   QLabel *sortLabel = new QLabel( tr("Sort "), this);
   sortBox = ComboBox( this,buttonNames,true);
@@ -418,11 +324,11 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
   colourBox = ColourBox( this, cInfo, true, colIndex );
 
   // CONNECT
-  connect( densitySlider,SIGNAL( valueChanged(int)),SLOT(displayDensity(int)));
-  connect( sizeSlider,SIGNAL(valueChanged(int)),SLOT(displaySize(int)));
-  connect( diffSlider,SIGNAL(valueChanged(int)),SLOT(displayDiff(int)));
-  connect( diffComboBox,SIGNAL(activated(int)),SLOT(diffComboBoxSlot(int)));
-  connect( pribox, SIGNAL( activated(int) ), SLOT( priSelected(int) ) );
+  connect(densitySlider, &QSlider::valueChanged, this, &ObsWidget::displayDensity);
+  connect(sizeSlider, &QSlider::valueChanged, this, &ObsWidget::displaySize);
+  connect(diffSlider, &QSlider::valueChanged, this, &ObsWidget::displayDiff);
+  connect(diffComboBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this, &ObsWidget::diffComboBoxSlot);
+  connect(pribox, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this, &ObsWidget::priSelected);
 
   // Layout for priority list, sort, colours, criteria and extension
   QGridLayout* prilayout = new QGridLayout();
@@ -465,11 +371,10 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
   vcommonlayout->addWidget( tempPrecisionCheckBox );
   vcommonlayout->addWidget( unit_msCheckBox );
   vcommonlayout->addWidget( parameterNameCheckBox );
-  vcommonlayout->addWidget( moreTimesCheckBox );
   vcommonlayout->addWidget( qualityCheckBox );
   vcommonlayout->addWidget( wmoCheckBox );
+  vcommonlayout->addWidget(plotundefCheckBox);
   vcommonlayout->addLayout( devLayout );
-  vcommonlayout->addWidget( allAirepsLevelsCheckBox );
   vcommonlayout->addWidget( popupWindowCheckBox );
   vcommonlayout->addLayout( onlyposLayout);
   vcommonlayout->addLayout( criteriaLayout );
@@ -484,27 +389,21 @@ void ObsWidget::setDialogInfo( Controller* ctrl,
     vlayout->addWidget( scrollArea );
   vlayout->addLayout( vcommonlayout );
 
-  densityLcdnum->display(((double)dialog.density.value)*dialog.density.scale);
-  sizeLcdnum->display( ((double)dialog.size.value)*dialog.size.scale) ;
+  densityLcdnum->display(((double)density_value) * scaledensity);
+  sizeLcdnum->display(((double)size_value) * scalesize);
 
   allObs = false;
 
   pri_selected = 0;
 
-  parameterButtons->DEFAULTClicked();
   parameterButtons->setEnabled(false);
 
-  ToolTip();
-}
-
-void ObsWidget::ToolTip()
-{
   datatypeButtons->setToolTip(tr("Data type") );
   devColourBox1->setToolTip(tr("PPPP-MSLP<0"));
   devColourBox2->setToolTip(tr("PPPP-MSLP>0"));
-  moreTimesCheckBox->setToolTip(tr("Affecting synoptic data: All observations in the time interval given, mixing observations with different times"));
   qualityCheckBox->setToolTip(tr("Only show stations with quality flag good."));
   wmoCheckBox->setToolTip(tr("Only show stations with wmo number"));
+  plotundefCheckBox->setToolTip(tr("Plot X if the value is missing"));
   diffLcdnum->setToolTip(tr("Max time difference"));
   diffComboBox->setToolTip(tr("Max value for the slider"));
   pricheckbox->setToolTip(tr("Show only observations in the priority list") );
@@ -530,11 +429,8 @@ void ObsWidget::onlyposChecked(bool on)
 
 void ObsWidget::criteriaChecked(bool on)
 {
-  if(on) {
+  if (on)
     Q_EMIT criteriaOn();
-  } else {
-    Q_EMIT setRightClicked("ALL_PARAMS", false);
-  }
 }
 
 /***************************************************************************/
@@ -554,7 +450,6 @@ void ObsWidget::displayDensity(int number)
   // This function is called when densitySlider sends a signal
   // valueChanged(int)
   // and changes the numerical value in the lcd display densityLcdnum
-
   double scalednumber= number* scaledensity;
   if (number == maxdensity) {
     densityLcdnum->display("ALLE");
@@ -581,106 +476,62 @@ void ObsWidget::displayDiff(int number)
   /* This function is called when diffSslider sends a signal valueChanged(int)
      and changes the numerical value in the lcd display diffLcdnum */
 
-  if( number == int(time_slider2lcd.size()) ) {
-    diffLcdnum->display( tr("ALL") );
+  QString timediffText;
+  if (number == int(time_slider2lcd.size())) {
+    timediffText = tr("ALL");
     timediff_minutes = "alltimes";
-    return;
-  }
-
-  std::string str;
-  int totalminutes = time_slider2lcd[number];
-  timediff_minutes = miutil::from_number(totalminutes);
-  if(diffComboBox->currentIndex()<2){
-    int hours = totalminutes/60;
-    int minutes= totalminutes-hours*60;
-    ostringstream ostr;
-    ostr << hours << ":" << setw(2) << setfill('0') << minutes;
-    str= ostr.str();
   } else {
-    ostringstream ostr;
-    ostr << (totalminutes/60/24) << " d";
-    str= ostr.str();
-  }
+    const int totalminutes = time_slider2lcd[number];
 
-  diffLcdnum->display( str.c_str() );
+    const int max_minutes = time_slider2lcd.back();
+    timediff_minutes = miutil::from_number(totalminutes);
+    if (max_minutes <= 60) {
+      timediffText = QString::number(totalminutes) + " min";
+    } else if (max_minutes <= 24 * 60) {
+      int hours = totalminutes / 60;
+      int minutes = totalminutes - hours * 60;
+      timediffText = QString("%1:%2").arg(hours).arg(QString::number(minutes), 2, '0');
+    } else {
+      int days = totalminutes / 60 / 24;
+      timediffText = QString("%1 d").arg(days);
+    }
+  }
+  diffLcdnum->setText(timediffText);
 }
 
 /***************************************************************************/
-void ObsWidget::diffComboBoxSlot(int number)
+void ObsWidget::diffComboBoxSlot(int)
 {
-  int index = time_slider2lcd[diffSlider->value()];
+  const int timediff = time_slider2lcd[diffSlider->value()];
   bool maxValue = ( diffSlider->value() == int(time_slider2lcd.size()) );
 
-  int maxSliderValue, sliderStep;
-  if(number==0){
-    maxSliderValue = 13;
-    sliderStep = 15;
-  } else if(number==1){
-    maxSliderValue = 25;
-    sliderStep = 60;
-  } else {
-    maxSliderValue = 8;
-    sliderStep = 60*24;
-  }
+  const int userData = diffComboBox->currentData().toInt(); // userData = sliderStep (minutes) << 8 + maxSliderValue
+  const int sliderStep = userData >> 8;
+  const int maxSliderValue = userData & 0xFF;
 
-  diffSlider->setRange(0,maxSliderValue);
   time_slider2lcd.clear();
   for(int i=0;i<maxSliderValue;i++)
     time_slider2lcd.push_back(i*sliderStep);
 
-  //set slider
+  diffSlider->setRange(0, maxSliderValue);
+  int slidervalue;
   if(maxValue){
-    index = maxSliderValue;
+    slidervalue = maxSliderValue;
   } else {
-    index /= sliderStep;
-    if(index>maxSliderValue-1) index = maxSliderValue-1;
+    slidervalue = std::min(timediff / sliderStep, maxSliderValue - 1);
   }
-
-  diffSlider->setValue(index);
+  diffSlider->setValue(slidervalue);
   displayDiff(diffSlider->value());
 }
 /***************************************************************************/
 
-void ObsWidget::inTopClicked(int id)
+void ObsWidget::datatypeButtonClicked(int)
 {
-  //  This function is called when datatypeButtons sends a signal
-  // inGroupClicked(int),
-  //      and is sent when a new datatype is selected.
-
-  if(parameterButtons)
-    parameterButtons->enableButtons(datatype[id].active);
+  parameterButtons->setEnabled(!datatypeButtons->noneChecked());
 
   // Names of datatypes selected are sent to controller
   diutil::OverrideCursor waitCursor;
-  emit getTimes();
-}
-
-
-void ObsWidget::outTopClicked(int id)
-{
-  // This function is called when datatypeButtons sends a signal
-  //  outGroupClicked(int), and is sent when an already selected
-  //  datatype is unselected, that is the button is pressed out.
-
-  if(parameterButtons)
-    parameterButtons->setEnabled(false); //disable all parameter buttons
-
-  // "click the other buttons again"
-  for(int i=0; i<nr_dataTypes; i++){
-    if(datatypeButtons->isChecked(i))
-      if(parameterButtons)
-        parameterButtons->enableButtons(datatype[i].active);
-  }
-
-  // Names of datatypes selected are sent to controller
-  diutil::OverrideCursor waitCursor;
-  emit getTimes();
-}
-
-void ObsWidget::markButton(const std::string& str,bool on)
-{
-  if(criteriaCheckBox->isChecked())
-    Q_EMIT setRightClicked(str,on);
+  emit getTimes(true);
 }
 
 void ObsWidget::rightClickedSlot(std::string str)
@@ -689,64 +540,57 @@ void ObsWidget::rightClickedSlot(std::string str)
     Q_EMIT rightClicked(str);
 }
 
-/*********************************************/
-
-
-
 /*****************************************************************/
-vector<std::string> ObsWidget::getDataTypes()
+std::vector<std::string> ObsWidget::getDataTypes()
 {
   return datatypeButtons->getOKString();
 }
 
 /****************************************************************/
-std::string ObsWidget::makeString(bool forLog)
+miutil::KeyValue_v ObsWidget::makeString()
 {
-  std::string str, datastr;
-
-  if(forLog)
-    str = "plot=" + plotType + " ";
-  else
-    str = "OBS plot=" + plotType + " ";
-
+  miutil::KeyValue_v kvs;
+  kvs << miutil::KeyValue("plot", plotType);
+  METLIBS_LOG_DEBUG(LOGVAL(plotType));
+  std::string datastr;
   if (dVariables.data.size()) {
-    str+= "data=";
-    for (unsigned int i=0; i<dVariables.data.size(); i++)
-      datastr+= dVariables.data[i] + ",";
-    datastr= datastr.substr(0,datastr.length()-1);
-    str+= datastr + ' ';
+    for (const std::string& d : dVariables.data)
+      diutil::appendText(datastr, d, ",");
+    kvs << miutil::KeyValue("data", datastr);
   }
 
   if (dVariables.parameter.size()) {
-    str+= "parameter=";
-    for (unsigned int i=0; i<dVariables.parameter.size(); i++)
-      str+= dVariables.parameter[i] + ",";
-    str[str.length()-1]=' ';
+    std::string pstr;
+    for (const std::string& p : dVariables.parameter)
+      diutil::appendText(pstr, p, ",");
+    kvs << miutil::KeyValue("parameter", pstr);
   }
 
-  map<std::string,std::string>::iterator p= dVariables.misc.begin();
-  for (; p!=dVariables.misc.end(); p++)
-    str += p->first + "=" + p->second + " ";
+  for (auto&& m : dVariables.misc)
+    kvs << miutil::KeyValue(m.first, m.second);
 
   shortname = "OBS " + plotType + " " + datastr;
 
-  return str;
+  return kvs;
 }
 
-std::string ObsWidget::getOKString(bool forLog)
+KVListPlotCommand_cp ObsWidget::getOKString(bool forLog)
 {
-  shortname.clear();
+  METLIBS_LOG_SCOPE(LOGVAL(plotType));
+  if (!initialized())
+    return KVListPlotCommand_cp();
 
-  std::string str;
+  shortname.clear();
 
   dVariables.plotType = plotType;
 
   dVariables.data = datatypeButtons->getOKString();
 
   if(!dVariables.data.size() && !forLog)
-    return str;
+    return KVListPlotCommand_cp();
+
   if(parameterButtons)
-    dVariables.parameter = parameterButtons->getOKString(forLog);
+    dVariables.parameter = parameterButtons->getOKString();
 
   if( tempPrecisionCheckBox->isChecked() )
     dVariables.misc["tempprecision"]="true";
@@ -757,14 +601,14 @@ std::string ObsWidget::getOKString(bool forLog)
   if( parameterNameCheckBox->isChecked() )
     dVariables.misc["parametername"]="true";
 
-  if( moreTimesCheckBox->isChecked() )
-    dVariables.misc["moretimes"]="true";
-
   if( qualityCheckBox->isChecked() )
     dVariables.misc["qualityflag"]="true";
 
   if( wmoCheckBox->isChecked() )
     dVariables.misc["wmoflag"]="true";
+
+  if (plotundefCheckBox->isChecked())
+    dVariables.misc["plotundef"] = "true";
 
   if( orientCheckBox->isChecked() )
     dVariables.misc["orientation"]="horizontal";
@@ -793,19 +637,12 @@ std::string ObsWidget::getOKString(bool forLog)
     dVariables.misc["devcolour2"] = cInfo[devColourBox2->currentIndex()].name;
   }
 
-  if( allAirepsLevelsCheckBox->isChecked() )
-    dVariables.misc["allAirepsLevels"]="true";
-
-  if( pressureLevels ){
+  if (verticalLevels) {
     if(pressureComboBox->currentIndex()>0 ){
       dVariables.misc["level"] = pressureComboBox->currentText().toStdString();
     } else {
       dVariables.misc["level"] = "asfield";
     }
-  }
-
-  if( leveldiffs ){
-    dVariables.misc["leveldiff"] = leveldiffComboBox->currentText().toStdString();
   }
 
   if( allObs )
@@ -825,55 +662,57 @@ std::string ObsWidget::getOKString(bool forLog)
 
   dVariables.misc["colour"] = cInfo[colourBox->currentIndex()].name;
 
-  str = makeString(forLog);
+  KVListPlotCommand_p cmd = std::make_shared<KVListPlotCommand>("OBS");
+  cmd->add(makeString());
 
   //clear old settings
   dVariables.misc.clear();
 
   //Criteria
-  if (str.empty())
-    return str;
+  if (cmd->all().empty())
+    return KVListPlotCommand_cp();
 
+  bool addsort = true;
   if(forLog){
     int n = criteriaList.size();
     for(int i=1; i<n; i++){
       int m = criteriaList[i].criteria.size();
-      if( m==0 ) continue;
-      str+= " criteria=";
-      str+= criteriaList[i].name;
-      str += ";";
-      for( int j=0; j<m; j++){
-        vector<std::string> sub = miutil::split(criteriaList[i].criteria[j], " ");
-        int size=sub.size();
-        for(int k=0;k<size;k++){
-          str += sub[k];
-          if(k<size-1) str += ",";
-        }
-        if(j<m-1) str += ";";
+      if (m==0)
+        continue;
+      std::string criteria = criteriaList[i].name;
+      for (int j=0; j<m; j++) {
+        const std::vector<std::string> sub = miutil::split(criteriaList[i].criteria[j], " ");
+        std::string subcriteria;
+        for (const std::string& subs : sub)
+          diutil::appendText(subcriteria, subs, ",");
+        diutil::appendText(criteria, subcriteria, ";");
       }
+      cmd->add("criteria", criteria);
     }
   } else if(criteriaCheckBox->isChecked()) {
     int m = savedCriteria.criteria.size();
-    if( m==0 ) return str;
-    str+= " criteria=";
-    for( int j=0; j<m; j++){
-      vector<std::string> sub = miutil::split(savedCriteria.criteria[j], " ");
-      int size=sub.size();
-      for(int k=0;k<size;k++){
-        str += sub[k];
-        if(k<size-1) str += ",";
+    if( m==0 )
+      addsort = false;
+    else {
+      std::string criteria;
+      for (int j=0; j<m; j++) {
+        const std::vector<std::string> sub = miutil::split(savedCriteria.criteria[j], " ");
+        std::string subcriteria;
+        for (const std::string& subs : sub)
+          diutil::appendText(subcriteria, subs, ",");
+        diutil::appendText(criteria, subcriteria, ";");
       }
-      if(j<m-1) str += ";";
+      cmd->add("criteria", criteria);
     }
   }
 
-  if(sortBox->currentIndex() > 0 && !sortBox->currentText().isEmpty()) {
-    str+= " sort=";
-    str+= sortBox->currentText().toStdString();
-    str+=",";
-    str+= descsortButton->isChecked() ? "desc" : "asc";
+  if (addsort && sortBox->currentIndex() > 0 && !sortBox->currentText().isEmpty()) {
+    std::string sort = sortBox->currentText().toStdString();
+    sort += ",";
+    sort += descsortButton->isChecked() ? "desc" : "asc";
+    cmd->add("sort", sort);
   }
-  return str;
+  return cmd;
 }
 
 std::string ObsWidget::getShortname()
@@ -881,114 +720,101 @@ std::string ObsWidget::getShortname()
   return shortname;
 }
 
-void ObsWidget::putOKString(const std::string& str)
+void ObsWidget::putOKString(const PlotCommand_cp& str)
 {
   dVariables.misc.clear();
 
-  decodeString(str,dVariables,false);
+  if (KVListPlotCommand_cp cmd = std::dynamic_pointer_cast<const KVListPlotCommand>(str))
+    decodeString(cmd->all(), dVariables, false);
   updateDialog(true);
 
-  Q_EMIT getTimes();
+  Q_EMIT getTimes(true);
 }
 
-void ObsWidget::readLog(const std::string& str)
+void ObsWidget::readLog(const miutil::KeyValue_v& kvs)
 {
   setFalse();
   dVariables.misc.clear();
-  decodeString(str,dVariables,true);
+  decodeString(kvs, dVariables,true);
   updateDialog(false);
 }
 
 
 void ObsWidget::updateDialog(bool setChecked)
 {
-  int number,m,j;
-  double scalednumber;
-
   //plotType
   plotType = dVariables.plotType;
+  METLIBS_LOG_DEBUG(LOGVAL(plotType));
 
   //data types
-  if ( setChecked ){
-    m = dVariables.data.size();
-    for(j=0; j<m; j++){
-      //METLIBS_LOG_DEBUG("updateDialog: "<<dVariables.data[j]);
-      int index = datatypeButtons->setButtonOn(dVariables.data[j]);
-      if(index<0) continue;
-      if(parameterButtons)
-        parameterButtons->enableButtons(datatype[index].active);
-    }
+  if (setChecked) {
+    for (const auto& d : dVariables.data)
+      datatypeButtons->setButtonOn(d);
+    parameterButtons->setEnabled(!datatypeButtons->noneChecked());
   }
 
   //parameter
   if(parameterButtons) {
     parameterButtons->NONEClicked();
-    m = dVariables.parameter.size();
-    for(j=0; j<m; j++){
+    for (std::string& p : dVariables.parameter) {
       //old syntax
-      std::string para = miutil::to_lower(dVariables.parameter[j]);
+      std::string para = miutil::to_lower(p);
       if(para == "dd_ff" || para == "vind")
-        dVariables.parameter[j] = "wind";
-      if(para == "kjtegn")
-        dVariables.parameter[j] = "id";
-      if(para == "dato")
-        dVariables.parameter[j] = "date";
-      if(para == "tid")
-        dVariables.parameter[j] = "time";
-      if(para == "h�yde")
-        dVariables.parameter[j] = "height";
-      parameterButtons->setButtonOn(dVariables.parameter[j]);
+        p = "wind";
+      else if (para == "kjtegn")
+        p = "id";
+      else if (para == "dato")
+        p = "date";
+      else if (para == "tid")
+        p = "time";
+      else if (para == "h�yde")
+        p = "height";
+      parameterButtons->setButtonOn(p);
     }
   }
 
+  std::map<std::string, std::string>::iterator it;
+  const std::map<std::string, std::string>::iterator end = dVariables.misc.end();
   //temp precision
-  if (dVariables.misc.count("tempprecision") &&
-      dVariables.misc["tempprecision"] == "true"){
+  if ((it = dVariables.misc.find("tempprecision")) != end && it->second == "true") {
     tempPrecisionCheckBox->setChecked(true);
   }
 
   //wind unit m/s
-  if (dVariables.misc.count("unit_ms") &&
-      dVariables.misc["unit_ms"] == "true"){
+  if ((it = dVariables.misc.find("unit_ms")) != end && it->second == "true") {
     unit_msCheckBox->setChecked(true);
   }
 
   //parameterName
-  if (dVariables.misc.count("parametername") &&
-      dVariables.misc["parametername"] == "true"){
+  if ((it = dVariables.misc.find("parametername")) != end && it->second == "true") {
     parameterNameCheckBox->setChecked(true);
   }
 
   //popupWindow
-  if (dVariables.misc.count("popup") &&
-      dVariables.misc["popup"] == "true"){
+  if ((it = dVariables.misc.find("popup")) != end && it->second == "true") {
     popupWindowCheckBox->setChecked(true);
   }
 
-  //moreTimes (not from log)
-  if (setChecked && dVariables.misc.count("moretimes") &&
-      dVariables.misc["moretimes"] == "true"){
-    moreTimesCheckBox->setChecked(true);
-  }
-
   //Quality flag
-  if (setChecked && dVariables.misc.count("qualityflag") &&
-      dVariables.misc["qualityflag"] == "true"){
+  if (setChecked && (it = dVariables.misc.find("qualityflag")) != end && it->second == "true") {
     qualityCheckBox->setChecked(true);
   }
 
   //WMO number
-  if (setChecked && dVariables.misc.count("wmoflag") &&
-      dVariables.misc["wmoflag"] == "true"){
+  if (setChecked && (it = dVariables.misc.find("wmoflag")) != end && it->second == "true") {
     wmoCheckBox->setChecked(true);
   }
 
+  // Show missing values
+  if (setChecked && (it = dVariables.misc.find("plotundef")) != end && it->second == "true") {
+    plotundefCheckBox->setChecked(true);
+  }
+
   //dev from field
-  if (dVariables.misc.count("devfield") &&
-      dVariables.misc["devfield"] == "true"){
+  if ((it = dVariables.misc.find("devfield")) != end && it->second == "true") {
     devFieldCheckBox->setChecked(true);
     devFieldChecked(true);
-    number= getIndex( cInfo, dVariables.misc["devcolour1"]);
+    int number = getIndex(cInfo, dVariables.misc["devcolour1"]);
     if (number>=0) {
       devColourBox1->setCurrentIndex(number);
     }
@@ -998,56 +824,41 @@ void ObsWidget::updateDialog(bool setChecked)
     }
   }
 
-  //allAirepsLevels
-  if (dVariables.misc.count("allairepslevels") &&
-      dVariables.misc["allairepslevels"] == "true"){
-    allAirepsLevelsCheckBox ->setChecked(true);
-  }
-
   //orient
-  if (dVariables.misc.count("orientation") &&
-      dVariables.misc["orientation"] == "horizontal"){
+  if ((it = dVariables.misc.find("orientation")) != end && it->second == "horizontal") {
     orientCheckBox ->setChecked(true);
   }
 
   //alignment
-  if (dVariables.misc.count("alignment") &&
-      dVariables.misc["alignment"] == "right"){
+  if ((it = dVariables.misc.find("alignment")) != end && it->second == "right") {
     alignmentCheckBox ->setChecked(true);
   }
 
   //showpos
-  if (dVariables.misc.count("showpos") &&
-      dVariables.misc["showpos"] == "true"){
+  if ((it = dVariables.misc.find("showpos")) != end && it->second == "true") {
     showposCheckBox ->setChecked(true);
   }
 
   //criteria
-  if (dVariables.misc.count("criteria") &&
-      dVariables.misc["criteria"] == "true"){
+  if ((it = dVariables.misc.find("criteria")) != end && it->second == "true") {
     criteriaCheckBox ->setChecked(true);
   }
 
   //level
-  if (pressureLevels && dVariables.misc.count("level")
-      && levelMap.count(dVariables.misc["level"])){
-    number = levelMap[dVariables.misc["level"]];
+  if (verticalLevels && (it = dVariables.misc.find("level")) != end && levelMap.count(it->second)) {
+    int number = levelMap[it->second];
     pressureComboBox->setCurrentIndex(number);
   }
 
-  if (leveldiffs && dVariables.misc.count("leveldiff")
-      && leveldiffMap.count(dVariables.misc["leveldiff"])){
-    number = leveldiffMap[dVariables.misc["leveldiff"]];
-    leveldiffComboBox->setCurrentIndex(number);
-  }
-
   //density
-  if (dVariables.misc.count("density")){
-    if(dVariables.misc["density"]=="allobs") {
+  int number;
+  double scalednumber;
+  if ((it = dVariables.misc.find("density")) != end) {
+    if (it->second == "allobs") {
       allObs=true;
       number= maxdensity;
     } else {
-      scalednumber= atof(dVariables.misc["density"].c_str());
+      scalednumber = miutil::to_float(it->second);
       number= int(scalednumber/scaledensity + 0.5);
       allObs=false;
     }
@@ -1059,8 +870,8 @@ void ObsWidget::updateDialog(bool setChecked)
   displayDensity(number);
 
   //scale
-  if (dVariables.misc.count("scale") ){
-    scalednumber= atof(dVariables.misc["scale"].c_str());
+  if ((it = dVariables.misc.find("scale")) != end) {
+    scalednumber = miutil::to_float(it->second);
   }else{
     scalednumber = 1.0;
   }
@@ -1069,60 +880,59 @@ void ObsWidget::updateDialog(bool setChecked)
   displaySize(number);
 
   //timediff
-  int i=0;
-  int maxSliderValue = 13;
-  int sliderStep = 15;
-  number = 60/sliderStep;
-  if (dVariables.misc.count("timediff") ){
-    timediff_minutes= dVariables.misc["timediff"];
-    if( timediff_minutes == "alltimes"){
-      number=time_slider2lcd.size();
+  int diffcombo_index = 0;
+  int slider_value = 4;
+  if ((it = dVariables.misc.find("timediff")) != end) {
+    timediff_minutes = it->second;
+    if (timediff_minutes == "alltimes") {
+      slider_value = 99999;
     } else {
-      int iminutes = atoi(timediff_minutes.c_str());
-      if(iminutes<3*60){
-        i=0;
-        maxSliderValue = 13;
-        sliderStep = 15;
-      } else if(iminutes<24*60){
-        i=1;
-        maxSliderValue = 25;
-        sliderStep = 60;
+      const int timediff = miutil::to_int(timediff_minutes);
+      if (timediff >= 0) {
+        for (diffcombo_index = 0; diffcombo_index < diffComboBox->count(); ++diffcombo_index) {
+          const int userData = diffComboBox->itemData(diffcombo_index).toInt(); // userData = sliderStep (minutes) << 8 + maxSliderValue
+          const int c_step = userData >> 8;
+          const int c_max = userData & 0xFF;
+          slider_value = std::min(timediff / c_step, c_max - 1);
+          if (timediff < c_step * c_max)
+            break;
+        }
       } else {
-        i=2;
-        maxSliderValue = 8;
-        sliderStep = 60*24;
+        METLIBS_LOG_WARN("Timediff has an illegal value:" << timediff_minutes);
       }
-      number = iminutes/sliderStep;
-      if(number>maxSliderValue-1) number = maxSliderValue-1;
     }
   }
-  diffComboBox->setCurrentIndex(i);
+  const int userData = diffComboBox->itemData(diffcombo_index).toInt(); // userData = sliderStep (minutes) << 8 + maxSliderValue
+  int sliderStep = userData >> 8;
+  int maxSliderValue = userData & 0xFF;
+  miutil::minimize(slider_value, maxSliderValue);
+
+  diffComboBox->setCurrentIndex(diffcombo_index);
   diffSlider->setRange(0,maxSliderValue);
   time_slider2lcd.clear();
   for(int i=0;i<maxSliderValue;i++)
     time_slider2lcd.push_back(i*sliderStep);
-  diffSlider->setValue(number);
-  displayDiff(number);
-
+  diffSlider->setValue(slider_value);
+  displayDiff(slider_value);
   //onlypos
-  if (dVariables.misc.count("onlypos") &&
-      dVariables.misc["onlypos"] == "true"){
+  if ((it = dVariables.misc.find("onlypos")) != end && it->second == "true") {
     onlyposCheckBox ->setChecked(true);
     onlyposChecked(true);
   }
 
   //Image
-  if (dVariables.misc.count("image") ){
-    number = getIndex(markerName,dVariables.misc["image"]);
+  if ((it = dVariables.misc.find("image")) != end) {
+    number = getIndex(markerName, it->second);
     if(number>=0)
       markerBox->setCurrentIndex(number);
   }
 
   //priority
-  m= priorityList.size();
-  j= 0;
-  if(dVariables.misc.count("priority")){
-    while (j<m && dVariables.misc["priority"]!=priorityList[j].file) j++;
+  const int m = priorityList.size();
+  int j = 0;
+  if ((it = dVariables.misc.find("priority")) != end) {
+    while (j < m && it->second != priorityList[j].file)
+      j++;
     if (j<m) {
       pri_selected= ++j;
       pribox->setCurrentIndex(pri_selected);
@@ -1140,14 +950,13 @@ void ObsWidget::updateDialog(bool setChecked)
   }
 
   // show only prioritized
-  if (dVariables.misc.count("showonlyprioritized")
-      && dVariables.misc["showonlyprioritized"] == "true") {
+  if ((it = dVariables.misc.find("showonlyprioritized")) != end && it->second == "true") {
     pricheckbox->setChecked(true);
   }
 
   //Sort Criteria
-  if(dVariables.misc.count("sort")){
-    std::vector<std::string> sc = miutil::split(dVariables.misc["sort"], 0, ",");
+  if ((it = dVariables.misc.find("sort")) != end) {
+    std::vector<std::string> sc = miutil::split(it->second, 0, ",");
     int index = -1;
     for(unsigned int i=0; i<button.size(); i++) {
       if (sc[0]== button[i].name) {
@@ -1155,11 +964,7 @@ void ObsWidget::updateDialog(bool setChecked)
         break;
       }
     }
-    if ( index != -1 ) { // -1 for not found
-      sortBox->setCurrentIndex(index);
-    } else {
-      sortBox->setCurrentIndex(0);
-    }
+    sortBox->setCurrentIndex(std::max(index, 0)); // -1 for not found
     if(sc.size() > 1 && sc[1] == "desc") {
       descsortButton->setChecked(true);
     } else {
@@ -1171,48 +976,48 @@ void ObsWidget::updateDialog(bool setChecked)
   }
 
   //colour
-  if (dVariables.misc.count("colour") ){
-    number= getIndex( cInfo, dVariables.misc["colour"]);
+  if ((it = dVariables.misc.find("colour")) != end) {
+    number = getIndex(cInfo, it->second);
     if (number>=0)
       colourBox->setCurrentIndex(number);
   }
 }
 
-void ObsWidget::decodeString(const std::string& str, dialogVariables& var, bool fromLog)
+void ObsWidget::decodeString(const miutil::KeyValue_v& kvs, dialogVariables& var, bool fromLog)
 {
-  vector<std::string> parts= miutil::split(str, " ", true);
-  vector<std::string> tokens;
-  int nparts= parts.size();
-
-  for (int i=0; i<nparts; i++) {
-    tokens= miutil::split(parts[i], 1, "=", false);
-    if (tokens.size()==2) {
-      if (tokens[0]=="plot" ){
-        var.plotType = tokens[1];
-      } else if (tokens[0]=="data" ){
-        var.data = miutil::split(tokens[1], 0, ",");
-      } else if (tokens[0]=="parameter" ){
-        var.parameter = miutil::split(tokens[1], 0, ",");
-      } else if (tokens[0]=="criteria" ){
+  for (const miutil::KeyValue& kv : kvs) {
+    if (kv.hasValue()) {
+      if (kv.key() == "plot" ){
+        if (kv.value() == "Enkel" )
+          var.plotType = "List";
+        else if (kv.value() == "Trykk" )
+          var.plotType = "Pressure";
+        else
+          var.plotType = kv.value();
+      } else if (kv.key() == "data" ){
+        var.data = miutil::split(kv.value(), 0, ",");
+      } else if (kv.key() == "parameter" ){
+        var.parameter = miutil::split(kv.value(), 0, ",");
+      } else if (kv.key() == "criteria" ){
         if(!fromLog){
-          var.misc[tokens[0]]="true";
-          std::string ss = tokens[1];
+          var.misc[kv.key()]="true";
+          std::string ss = kv.value();
           miutil::replace(ss, ',', ' ');
           saveCriteria(miutil::split(ss, 0, ";"),"");
         } else {
-          std::string ss = tokens[1];
+          std::string ss = kv.value();
           miutil::replace(ss, ',', ' ');
-          vector<std::string> vstr = miutil::split(ss, 0, ";");
+          std::vector<std::string> vstr = miutil::split(ss, 0, ";");
           if(vstr.size()>1){
             std::string name=vstr[0];
             vstr.erase(vstr.begin());
             saveCriteria(vstr,name);
           } else {
-            saveCriteria(miutil::split(tokens[1], ","));
+            saveCriteria(miutil::split(kv.value(), ","));
           }
         }
       } else {
-        var.misc[miutil::to_lower(tokens[0])]=tokens[1];
+        var.misc[kv.key()] = kv.value();
       }
     }
   }
@@ -1234,13 +1039,11 @@ void ObsWidget::setFalse()
 
   parameterNameCheckBox->setChecked(false);
 
-  moreTimesCheckBox->setChecked(false);
-
   qualityCheckBox->setChecked(false);
 
   wmoCheckBox->setChecked(false);
 
-  allAirepsLevelsCheckBox->setChecked(false);
+  plotundefCheckBox->setChecked(false);
 
   orientCheckBox->setChecked(false);
 
@@ -1256,18 +1059,8 @@ void ObsWidget::setFalse()
 
   popupWindowCheckBox->setChecked(false);
 
-  if( pressureLevels ){
+  if (verticalLevels) {
     pressureComboBox->setCurrentIndex(0);
-  }
-}
-
-void ObsWidget::setDatatype( const std::string& type)
-{
-  int index = datatypeButtons->setButtonOn(type);
-  if(index<0) return;
-  if(parameterButtons){
-    parameterButtons->enableButtons(datatype[index].active);
-    parameterButtons->DEFAULTClicked();
   }
 }
 
@@ -1280,9 +1073,8 @@ void ObsWidget::extensionSlot(bool on)
 
 ObsDialogInfo::CriteriaList ObsWidget::getCriteriaList()
 {
-  if(criteriaList.size()==0 || currentCriteria < 0){
-    ObsDialogInfo::CriteriaList cl;
-    return cl;
+  if (criteriaList.empty() || currentCriteria < 0) {
+    return ObsDialogInfo::CriteriaList();
   }
 
   savedCriteria = criteriaList[currentCriteria];
@@ -1291,7 +1083,7 @@ ObsDialogInfo::CriteriaList ObsWidget::getCriteriaList()
 
 bool ObsWidget::setCurrentCriteria(int i)
 {
-  if (i < int(criteriaList.size())) {
+  if (i >= 0 && i < int(criteriaList.size())) {
     currentCriteria=i;
     return true;
   }
@@ -1299,13 +1091,12 @@ bool ObsWidget::setCurrentCriteria(int i)
   return false;
 }
 
-void ObsWidget::saveCriteria(const vector<std::string>& vstr)
+void ObsWidget::saveCriteria(const std::vector<std::string>& vstr)
 {
   savedCriteria.criteria = vstr;
 }
 
-bool ObsWidget::saveCriteria(const vector<std::string>& vstr,
-    const std::string& name)
+bool ObsWidget::saveCriteria(const std::vector<std::string>& vstr, const std::string& name)
 {
   //don't save list whithout name
   if (name.empty()) {
@@ -1313,13 +1104,15 @@ bool ObsWidget::saveCriteria(const vector<std::string>& vstr,
   }
 
   //find list
-  int n = criteriaList.size();
+  const int n = criteriaList.size();
   int i=0;
-  while(i<n && criteriaList[i].name != name) i++;
+  while (i < n && criteriaList[i].name != name)
+    i++;
 
   //list not found, make new list
   if(i==n){
-    if(vstr.size()==0) return false;  //no list
+    if (vstr.empty())
+      return false; // no list
     //    METLIBS_LOG_DEBUG("Ny liste:"<<name);
     ObsDialogInfo::CriteriaList clist;
     clist.name=name;
@@ -1329,7 +1122,7 @@ bool ObsWidget::saveCriteria(const vector<std::string>& vstr,
   }
 
   //list found
-  if(vstr.size()==0) {  //delete list
+  if (vstr.empty()) { // delete list
     criteriaList.erase(criteriaList.begin()+i);
     return false;
   }
@@ -1341,14 +1134,13 @@ bool ObsWidget::saveCriteria(const vector<std::string>& vstr,
 
 bool ObsWidget::getCriteriaLimits(const std::string& name, int& low, int&high)
 {
-  int n = button.size();
-  for(int i=0; i<n; i++)
-    if(button[i].name  == name){
-      low = button[i].low;
-      high = button[i].high;
-      if(high==low) return false;
-      return true;
+  for (const auto& b : button) {
+    if (b.name == name) {
+      low = b.low;
+      high = b.high;
+      return (high != low);
     }
+  }
 
   if (name == "dd") {
     low = 0;
@@ -1368,11 +1160,11 @@ bool ObsWidget::getCriteriaLimits(const std::string& name, int& low, int&high)
   return true;
 }
 
-vector<std::string> ObsWidget::getCriteriaNames()
+std::vector<std::string> ObsWidget::getCriteriaNames()
 {
-  vector<std::string> critName;
+  std::vector<std::string> critName;
   critName.reserve(criteriaList.size());
-  for(unsigned int i=0; i<criteriaList.size(); i++)
-    critName.push_back(criteriaList[i].name);
+  for (const auto& c : criteriaList)
+    critName.push_back(c.name);
   return critName;
 }

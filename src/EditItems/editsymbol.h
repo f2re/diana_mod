@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2013 met.no
 
   Contact information:
@@ -41,7 +39,6 @@ namespace EditItem_Symbol {
 class Symbol : public EditItemBase, public DrawingItem_Symbol::Symbol
 {
   Q_OBJECT
-  friend class SetGeometryCommand;
 
 public:
   Symbol(int = -1);
@@ -55,15 +52,13 @@ protected:
 private:
   virtual DrawingItemBase *cloneSpecial(bool) const;
 
-  virtual bool hit(const QPointF &, bool) const;
+  virtual HitType hit(const QPointF &, bool) const;
 
   virtual void mousePress(QMouseEvent *, bool &, bool *);
   virtual void mouseRelease(QMouseEvent *event, bool &repaintNeeded);
 
   virtual void incompleteMousePress(QMouseEvent *, bool &, bool &, bool &);
   virtual void incompleteKeyPress(QKeyEvent *, bool &, bool &, bool &);
-
-  virtual QString infoString() const { return QString("%1 type=%2").arg(DrawingItemBase::infoString()).arg(metaObject()->className()); }
 
   virtual void resize(const QPointF &);
   virtual void updateControlPoints();

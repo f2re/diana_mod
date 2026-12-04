@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -26,478 +26,381 @@
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
-//#define dSatDlg
-
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include "qtSatDialogAdvanced.h"
+
+#include "diSliderValues.h"
 #include "qtToggleButton.h"
 #include "qtUtility.h"
+#include "vcross_v2/VcrossQtUtil.h"
 
 #include <puTools/miStringFunctions.h>
 
-#include <QSlider>
+#include <QCheckBox>
+#include <QLCDNumber>
 #include <QLabel>
-#include <qcheckbox.h>
-#include <qmessagebox.h>
-#include <qlcdnumber.h>
-#include <QGridLayout>
-#include <QFrame>
+#include <QListWidget>
 #include <QPixmap>
+#include <QSlider>
 #include <QVBoxLayout>
 
-#include <cstdio>
-#include <sstream>
-
-using namespace std;
-
-#define HEIGHTLB 85
-
-SatDialogAdvanced::SatDialogAdvanced( QWidget* parent,
-    SatDialogInfo info)
-: QWidget(parent){
-
-  m_cut = info.cut;
-  m_alphacut = info.alphacut;
-  m_alpha = info.alpha;
-  m_cutscale=m_cut.scale;
-  m_alphacutscale=m_alphacut.scale;
-  m_alphascale=m_alpha.scale;
-
+SatDialogAdvanced::SatDialogAdvanced(QWidget* parent, const SliderValues& sv_cut, const SliderValues& sv_alphacut, const SliderValues& sv_alpha)
+    : QWidget(parent)
+    , m_cut(sv_cut)
+    , m_alphacut(sv_alphacut)
+    , m_alpha(sv_alpha)
+    , palette(false)
+{
   // Cut
   cutCheckBox = new QCheckBox(tr("Use stretch from first picture"),this);
 
   cut = new ToggleButton(this, tr("Cut"));
 
-  cutlcd = LCDNumber( 4, this);
+  cutlcd = LCDNumber(4, this);
 
-  scut  = Slider( m_cut.minValue, m_cut.maxValue, 1, m_cut.value,
-      Qt::Horizontal, this);
-  connect( cutCheckBox, SIGNAL( toggled( bool )), SLOT( cutCheckBoxSlot( bool )));
-  connect( cutCheckBox, SIGNAL( toggled( bool )), SIGNAL( SatChanged()));
+  scut = Slider(m_cut.minValue, m_cut.maxValue, 1, m_cut.value, Qt::Horizontal, this);
+  connect(cutCheckBox, &QCheckBox::toggled, this, &SatDialogAdvanced::cutCheckBoxSlot);
+  connect(cutCheckBox, &QCheckBox::toggled, this, &SatDialogAdvanced::SatChanged);
 
-  connect( scut, SIGNAL( valueChanged( int )),
-      SLOT( cutDisplay( int )));
-  connect(scut, SIGNAL(valueChanged(int)),SIGNAL(SatChanged()));
+  connect(scut, &QSlider::valueChanged, this, &SatDialogAdvanced::cutDisplay);
+  connect(scut, &QSlider::valueChanged, this, &SatDialogAdvanced::SatChanged);
 
-  connect( cut, SIGNAL( toggled(bool)), SLOT( greyCut( bool) ));
-  connect( cut, SIGNAL( clicked()),SIGNAL(SatChanged()));
+  connect(cut, &ToggleButton::toggled, this, &SatDialogAdvanced::greyCut);
+  connect(cut, &ToggleButton::clicked, this, &SatDialogAdvanced::SatChanged);
 
   // AlphaCut
   alphacut = new ToggleButton(this, tr("Alpha cut"));
-  connect( alphacut, SIGNAL( toggled(bool)), SLOT( greyAlphaCut( bool) ));
-  connect( alphacut, SIGNAL( clicked()),SIGNAL(SatChanged()));
+  connect(alphacut, &ToggleButton::toggled, this, &SatDialogAdvanced::greyAlphaCut);
+  connect(alphacut, &ToggleButton::clicked, this, &SatDialogAdvanced::SatChanged);
 
-  alphacutlcd = LCDNumber( 4, this);
+  alphacutlcd = LCDNumber(4, this);
 
-  salphacut  = Slider( m_alphacut.minValue, m_alphacut.maxValue, 1,
-      m_alphacut.value, Qt::Horizontal, this);
-
-  connect( salphacut, SIGNAL( valueChanged( int )),
-      SLOT( alphacutDisplay( int )));
-  connect(salphacut, SIGNAL(valueChanged(int)),SIGNAL(SatChanged()));
+  salphacut = Slider(m_alphacut.minValue, m_alphacut.maxValue, 1, m_alphacut.value, Qt::Horizontal, this);
+  connect(salphacut, &QSlider::valueChanged, this, &SatDialogAdvanced::alphacutDisplay);
+  connect(salphacut, &QSlider::valueChanged, this, &SatDialogAdvanced::SatChanged);
 
   // Alpha
   alpha = new ToggleButton(this, tr("Alpha"));
-  connect( alpha, SIGNAL( toggled(bool)), SLOT( greyAlpha( bool) ));
-  connect( alpha, SIGNAL( clicked()),SIGNAL(SatChanged()));
+  connect(alpha, &ToggleButton::toggled, this, &SatDialogAdvanced::greyAlpha);
+  connect(alpha, &ToggleButton::clicked, this, &SatDialogAdvanced::SatChanged);
 
-  m_alphanr= 1.0;
+  m_alphanr = 1.0;
 
-  alphalcd = LCDNumber( 4, this);
+  alphalcd = LCDNumber(4, this);
 
-  salpha  = Slider( m_alpha.minValue, m_alpha.maxValue, 1, m_alpha.value,
-      Qt::Horizontal, this);
+  salpha = Slider(m_alpha.minValue, m_alpha.maxValue, 1, m_alpha.value, Qt::Horizontal, this);
 
-  connect( salpha, SIGNAL( valueChanged( int )),
-      SLOT( alphaDisplay( int )));
-  connect(salpha, SIGNAL(valueChanged(int)),SIGNAL(SatChanged()));
-
+  connect(salpha, SIGNAL(valueChanged(int)), SLOT(alphaDisplay(int)));
+  connect(salpha, SIGNAL(valueChanged(int)), SIGNAL(SatChanged()));
 
   legendButton = new ToggleButton(this, tr("Table"));
-  connect( legendButton, SIGNAL(clicked()),SIGNAL(SatChanged()));
+  connect(legendButton, &ToggleButton::clicked, this, &SatDialogAdvanced::SatChanged);
 
   colourcut = new ToggleButton(this, tr("Colour cut"));
-  connect( colourcut, SIGNAL(clicked()),SIGNAL(SatChanged()));
-  connect( colourcut, SIGNAL(toggled(bool)),SLOT(colourcutClicked(bool)));
+  connect(colourcut, &ToggleButton::clicked, this, &SatDialogAdvanced::SatChanged);
+  connect(colourcut, &ToggleButton::toggled, this, &SatDialogAdvanced::colourcutClicked);
   colourcut->setChecked(false);
 
-  standard=NormalPushButton( tr("Standard"), this);
-  connect( standard, SIGNAL( clicked()), SLOT( setStandard()));
-  connect( standard, SIGNAL( clicked()), SIGNAL( SatChanged()));
+  standard = new QPushButton(tr("Standard"), this);
+  connect(standard, &QPushButton::clicked, this, &SatDialogAdvanced::setStandard);
+  connect(standard, &QPushButton::clicked, this, &SatDialogAdvanced::SatChanged);
 
   colourList = new QListWidget( this );
   colourList->setSelectionMode(QAbstractItemView::MultiSelection);
-  connect(colourList, SIGNAL(itemClicked(QListWidgetItem *))
-      ,SIGNAL(SatChanged()));
-  connect(colourList, SIGNAL(itemSelectionChanged ()),SLOT(colourcutOn()));
+  connect(colourList, SIGNAL(itemSelectionChanged()), SIGNAL(SatChanged()));
+  connect(colourList, SIGNAL(itemSelectionChanged()), SLOT(colourcutOn()));
 
   QGridLayout*sliderlayout = new QGridLayout( this );
-  sliderlayout->addWidget( cutCheckBox,0,0,1,3 );
-  sliderlayout->addWidget( cut,         1,  0 );
-  sliderlayout->addWidget( scut,        1, 1 );
-  sliderlayout->addWidget( cutlcd,      1, 2 );
-  sliderlayout->addWidget( alphacut,    2, 0 );
-  sliderlayout->addWidget( salphacut,   2, 1 );
-  sliderlayout->addWidget( alphacutlcd, 2, 2 );
-  sliderlayout->addWidget( alpha,       3, 0 );
-  sliderlayout->addWidget( salpha,      3, 1 );
-  sliderlayout->addWidget( alphalcd,    3, 2 );
-  sliderlayout->addWidget( legendButton,4, 0 );
-  sliderlayout->addWidget( colourcut,   4, 1 );
-  sliderlayout->addWidget( standard,    4, 2 );
-  sliderlayout->addWidget( colourList, 6,0,1,3 );
+  sliderlayout->addWidget(cutCheckBox, 0, 0, 1, 3);
+  sliderlayout->addWidget(cut, 1, 0);
+  sliderlayout->addWidget(scut, 1, 1);
+  sliderlayout->addWidget(cutlcd, 1, 2);
+  sliderlayout->addWidget(alphacut, 2, 0);
+  sliderlayout->addWidget(salphacut, 2, 1);
+  sliderlayout->addWidget(alphacutlcd, 2, 2);
+  sliderlayout->addWidget(alpha, 3, 0);
+  sliderlayout->addWidget(salpha, 3, 1);
+  sliderlayout->addWidget(alphalcd, 3, 2);
+  sliderlayout->addWidget(legendButton, 4, 0);
+  sliderlayout->addWidget(colourcut, 4, 1);
+  sliderlayout->addWidget(standard, 4, 2);
+  sliderlayout->addWidget(colourList, 6, 0, 1, 3);
 
   setOff();
   greyOptions();
-
-
 }
 
-/*********************************************/
-void SatDialogAdvanced::cutCheckBoxSlot( bool on )
+void SatDialogAdvanced::cutCheckBoxSlot(bool on)
 {
   greyCut(!on);
   cut->setEnabled(!on);
 }
-/*********************************************/
-void SatDialogAdvanced::greyCut( bool on ){
-  if( on ){
-    scut->setEnabled( true );
-    cutlcd->setEnabled( true );
-    cutlcd->display( m_cutnr );
+
+void SatDialogAdvanced::greyCut(bool on)
+{
+  scut->setEnabled(on);
+  cutlcd->setEnabled(on);
+  if (on) {
+    cutlcd->display(m_cutnr);
     cutCheckBox->setChecked(false);
-  }
-  else{
-    scut->setEnabled( false );
-    cutlcd->setEnabled( false );
-    cutlcd->display( "OFF" );
+  } else {
+    cutlcd->display("OFF");
   }
 }
 
-/*********************************************/
-void SatDialogAdvanced::greyAlphaCut( bool on ){
-  if( on ){
-    salphacut->setEnabled( true );
-    alphacutlcd->setEnabled( true );
-    alphacutlcd->display( m_alphacutnr );
-  }
-  else{
-    salphacut->setEnabled( false );
-    alphacutlcd->setEnabled( false );
-    alphacutlcd->display( "OFF" );
-  }
+void SatDialogAdvanced::greyAlphaCut(bool on)
+{
+  salphacut->setEnabled(on);
+  alphacutlcd->setEnabled(on);
+  if (on)
+    alphacutlcd->display(m_alphacutnr);
+  else
+    alphacutlcd->display("OFF");
 }
 
-/*********************************************/
-void SatDialogAdvanced::greyAlpha( bool on ){
-  if( on ){
-    salpha->setEnabled( true );
-    alphalcd->setEnabled( true );
-    alphalcd->display( m_alphanr );
-  }
-  else{
-    salpha->setEnabled( false );
-    alphalcd->setEnabled( false );
-    alphalcd->display( "OFF" );
-  }
+void SatDialogAdvanced::greyAlpha(bool on)
+{
+  salpha->setEnabled(on);
+  alphalcd->setEnabled(on);
+  if (on)
+    alphalcd->display(m_alphanr);
+  else
+    alphalcd->display("OFF");
 }
 
-
-/*********************************************/
-void SatDialogAdvanced::cutDisplay( int number ){
-  m_cutnr= ((double)number)*m_cutscale;
-  cutlcd->display( m_cutnr );
+void SatDialogAdvanced::cutDisplay(int number)
+{
+  m_cutnr = number * m_cut.scale;
+  cutlcd->display(m_cutnr);
 }
 
-
-/*********************************************/
-void SatDialogAdvanced::alphacutDisplay( int number ){
-  m_alphacutnr= ((double)number)*m_alphacutscale;
-  alphacutlcd->display( m_alphacutnr );
+void SatDialogAdvanced::alphacutDisplay(int number)
+{
+  m_alphacutnr = number * m_alphacut.scale;
+  alphacutlcd->display(m_alphacutnr);
 }
 
-
-/*********************************************/
-void SatDialogAdvanced::alphaDisplay( int number ){
-  m_alphanr= ((double)number)*m_alphascale;
-  alphalcd->display( m_alphanr );
+void SatDialogAdvanced::alphaDisplay(int number)
+{
+  m_alphanr = number * m_alpha.scale;
+  alphalcd->display(m_alphanr);
 }
 
-/*********************************************/
-void SatDialogAdvanced::setStandard(){
-  // cerr << "SatDialogAdvanced::setStandard" << endl;
-  blockSignals(true);
+void SatDialogAdvanced::setStandard()
+{
+  blockAllSignals(true);
   //set standard dialog options for palette or rgb files
   if (palette){
-    cut->setChecked(false); greyCut( false );
+    cut->setChecked(false);
+    greyCut(false);
     legendButton->setChecked(true);
-    scut->setValue(  m_cut.minValue );
-  }
-  else{
+    scut->setValue(m_cut.minValue);
+  } else {
     cutCheckBox->setChecked(false);
-    cut->setChecked(true); greyCut(true );
+    cut->setChecked(true);
+    greyCut(true);
     legendButton->setChecked(false);
-    scut->setValue(  m_cut.value );
+    scut->setValue(m_cut.value);
   }
-  salphacut->setValue(  m_alphacut.value );
-  alphacut->setChecked(false); greyAlphaCut( false );
-  salpha->setValue(  m_alpha.value );
-  alpha->setChecked(false); greyAlpha( false );
+  salphacut->setValue(m_alphacut.value);
+  alphacut->setChecked(false);
+  greyAlphaCut(false);
+  salpha->setValue(m_alpha.value);
+  alpha->setChecked(false);
+  greyAlpha(false);
 
   colourcut->setChecked(false);
   colourList->clearSelection();
-  blockSignals(false);
+  blockAllSignals(false);
 }
 
-
-/*********************************************/
-void SatDialogAdvanced::setOff(){
+void SatDialogAdvanced::setOff()
+{
   //turn off all options
-  blockSignals(true);
+  blockAllSignals(true);
   palette = false;
   cutCheckBox->setChecked(false);
-  scut->setValue(  m_cut.minValue );
-  cut->setChecked(false); greyCut( false );
-  salphacut->setValue(  m_alphacut.value );
-  alphacut->setChecked(false); greyAlphaCut( false );
-  salpha->setValue(  m_alpha.value );
-  alpha->setChecked(false); greyAlpha( false );
+  scut->setValue(m_cut.minValue);
+  cut->setChecked(false);
+  greyCut(false);
+  salphacut->setValue(m_alphacut.value);
+  alphacut->setChecked(false);
+  greyAlphaCut(false);
+  salpha->setValue(m_alpha.value);
+  alpha->setChecked(false);
+  greyAlpha(false);
   legendButton->setChecked(false);
   colourcut->setChecked(false);
   colourList->clear();
-  blockSignals(false);
+  blockAllSignals(false);
 }
-/*********************************************/
-void SatDialogAdvanced::colourcutOn(){
+
+void SatDialogAdvanced::colourcutOn()
+{
   colourcut->setChecked(true);
 }
-/*********************************************/
-void SatDialogAdvanced::colourcutClicked(bool on){
 
-  if (on){
-    if (!colourList->count())
-      emit getSatColours();
-  }
-}
-/*********************************************/
-std::string SatDialogAdvanced::getOKString()
+void SatDialogAdvanced::colourcutClicked(bool on)
 {
-  std::string str;
-  ostringstream ostr;
+  if (on && !colourList->count())
+    /*Q_EMIT*/ getSatColours();
+}
 
-  if(!palette){
-    if( cutCheckBox->isChecked() )
-      ostr<<" cut=-0.5";
-    else if( cut->isChecked() )
-      ostr<<" cut="<<m_cutnr;
+void SatDialogAdvanced::applyToCommand(SatPlotCommand_p cmd)
+{
+  if (!palette) {
+    if (cutCheckBox->isChecked())
+      cmd->cut = -0.5;
+    else if (cut->isChecked())
+      cmd->cut = m_cutnr;
     else
-      ostr<<" cut=-1";
+      cmd->cut = -1;
 
-    if( alphacut->isChecked() )
-      ostr<<" alphacut="<<m_alphacutnr;
-    else
-      ostr<<" alphacut=0";
+    cmd->alphacut = (alphacut->isChecked() ? m_alphacutnr : 0);
   }
 
-  if( alpha->isChecked() )
-    ostr<<" alpha="<<m_alphanr;
-  else
-    ostr<<" alpha=1";
+  cmd->alpha = (alpha->isChecked() ? m_alphanr : 1);
 
   if (palette){
-    if( legendButton->isChecked())
-      ostr<<" Table=1";
-    else
-      ostr<<" Table=0";
+    cmd->classtable = legendButton->isChecked();
 
-    //colours to hide
-    if(colourcut->isChecked()){
-      ostr << " hide=";
-      int n =colourList->count();
-      for (int i=0;i<n;i++){
-        if (colourList->item(i)!=0 &&
-            colourList->item(i)->isSelected()){
-          ostr << i;
-          if ( !colourList->item(i)->text().isEmpty() ) {
-            ostr <<":"<<colourList->item(i)->text().toStdString();
-          }
-          ostr <<",";
+    cmd->coloursToHideInLegend.clear();
+    if (colourcut->isChecked()) {
+      const int n = colourList->count();
+      for (int i = 0; i < n; i++) {
+        const QListWidgetItem* item = colourList->item(i);
+        if (item && item->isSelected()) {
+          const int c = i;
+          bool v_ok = false;
+          int v = item->text().toInt(&v_ok);
+          if (!v_ok)
+            v = 0;
+          cmd->coloursToHideInLegend[c] = v;
         }
       }
     }
+  } else {
+    cmd->classtable = false;
+    cmd->coloursToHideInLegend.clear();
   }
-
-
-  str = ostr.str();
-
-  return str;
-
 }
 
-
-
-/*********************************************/
-void SatDialogAdvanced::setPictures(std::string str){
-  picturestring=str;
+void SatDialogAdvanced::setPictures(const std::string& str)
+{
+  picturestring = str;
 }
 
-/*********************************************/
-void SatDialogAdvanced::greyOptions(){
-
-  if (picturestring.empty()){
+void SatDialogAdvanced::greyOptions()
+{
+  if (picturestring.empty()) {
     cutCheckBox->setEnabled(false);
     cut->setEnabled(false);
     greyCut(false);
     alphacut->setEnabled(false);
     alpha->setEnabled(false);
     legendButton->setEnabled(false);
-    //    colourcut->setEnabled(false);
     standard->setEnabled(false);
     colourList->clear();
-  }
-  else if (palette){
+  } else if (palette) {
     cutCheckBox->setEnabled(false);
     cut->setEnabled(false);
     alphacut->setEnabled(false);
     alpha->setEnabled(true);
     legendButton->setEnabled(true);
-    //    colourcut->setEnabled(true);
     standard->setEnabled(true);
-  }
-  else {
+  } else {
     cutCheckBox->setEnabled(true);
     cut->setEnabled(!cutCheckBox->isChecked());
     alphacut->setEnabled(true);
     alpha->setEnabled(true);
     legendButton->setEnabled(false);
-    //    colourcut->setEnabled(false);
     standard->setEnabled(true);
   }
 }
 
-/*********************************************/
-
-void SatDialogAdvanced::setColours(vector <Colour> &colours){
+void SatDialogAdvanced::setColours(const std::vector<Colour>& colours)
+{
+  blockAllSignals(true);
 
   colourList->clear();
-  palette = colours.size();
-  if (colours.size()){
-    int nr_colours=colours.size();
-    QPixmap* pmap = new QPixmap( 20, 20 );
-    for(int i=0;i<nr_colours;i++){
-      pmap->fill( QColor(colours[i].R(),colours[i].G(),colours[i].B()) );
-      QIcon qicon( *pmap );
-      QString qs;
-      QListWidgetItem* item= new QListWidgetItem(qicon,qs);
-      colourList->addItem(item);
+  palette = !colours.empty();
+  if (palette) {
+    QPixmap pmap(20, 20);
+    for (const Colour& c : colours) {
+      pmap.fill(diutil::QC(c));
+      colourList->addItem(new QListWidgetItem(QIcon(pmap), QString()));
     }
-    delete pmap;
-    pmap=0;
-
   } else {
     colourcut->setChecked(false);
   }
 
+  blockAllSignals(false);
 }
 
-/*********************************************/
-std::string SatDialogAdvanced::putOKString(std::string str)
+void SatDialogAdvanced::setFromCommand(SatPlotCommand_cp cmd)
 {
-  //  cerr << "SatDialogAdvanced::putOKString: " << str<<endl;
   setStandard();
-  blockSignals(true);
+  blockAllSignals(true);
 
-  std::string external;
-  vector<std::string> tokens= miutil::split_protected(str, '"','"');
-  int n= tokens.size();
+  m_cutnr = cmd->cut;
+  if (m_cutnr < 0) {
+    if (m_cutnr == -0.5) {
+      cutCheckBox->setChecked(true);
+      cutCheckBoxSlot(true);
+    } else {
+      cut->setChecked(false);
+      greyCut(false);
+    }
+  } else {
+    int cutvalue = int(m_cutnr / m_cut.scale + m_cut.scale / 2);
+    scut->setValue(cutvalue);
+    cut->setChecked(true);
+    greyCut(true);
+  }
 
-  std::string key, value;
-  for (int i=0; i<n; i++){    // search through plotinfo
-    vector<std::string> stokens= miutil::split(tokens[i], 0, "=");
-    if ( stokens.size()==2) {
-      key = miutil::to_lower(stokens[0]);
-      value = stokens[1];
-      if ( key=="cut" && ! palette){
-        m_cutnr = atof(value.c_str());
-        if (m_cutnr<0){
-          if (m_cutnr==-0.5){
-            cutCheckBox->setChecked(true);
-            cutCheckBoxSlot(true);
-          } else {
-            cut->setChecked(false);
-            greyCut(false);
-          }
-        }else{
-          int cutvalue = int(m_cutnr/m_cutscale+m_cutscale/2);
-          scut->setValue(  cutvalue);
-          cut->setChecked(true);
-          greyCut( true );
-        }
-      }
-      else if ( (key=="alphacut" || key=="alfacut") && !palette){
-        if (value!="0"){
-          m_alphacutnr = atof(value.c_str());
-          int m_alphacutvalue = int(m_alphacutnr/m_alphacutscale+m_alphacutscale/2);
-          salphacut->setValue(  m_alphacutvalue );
-          alphacut->setChecked(true); greyAlphaCut( true );
-        }else{
-          alphacut->setChecked(false); greyAlphaCut(false);
-        }
-      }
-      else if ( key=="alpha" || key=="alfa"){
-        if (value!="1"){
-          m_alphanr = atof(value.c_str());
-          int m_alphavalue = int(m_alphanr/m_alphascale+m_alphascale/2);
-          salpha->setValue(  m_alphavalue );
-          alpha->setChecked(true); greyAlpha( true );
-        }else{
-          alpha->setChecked(false); greyAlpha(false);
-        }
-      }else if ( key=="table" && palette){
-        if (atoi(value.c_str())!=0) legendButton->setChecked(true);
-        else legendButton->setChecked(false);
-      }
-      else if (key=="hide" && palette){
-        colourcut->setChecked(true);
-        //set selected colours
-        vector <std::string> stokens=miutil::split(value, 0, ",");
-        int m= stokens.size();
-        for (int j=0; j<m; j++){
-          vector <std::string> sstokens=miutil::split(stokens[j], 0, ":");
-          int icol=miutil::to_int(sstokens[0]);
-          if(icol < colourList->count()){
-            colourList->item(icol)->setSelected(true);
-          }
-          if ( sstokens.size() == 2 ) {
-            colourList->item(icol)->setText(sstokens[1].c_str());
-          }
-        }
-      }else{
-        //anythig unknown, add to external string
-        external+=" " + tokens[i];
-      }
-    } else if (stokens.size() ==1 && miutil::to_lower(stokens[0])=="hide"){
-      //colourList should be visible
-      colourcut->setChecked(true);
-    }else{
-      //anythig unknown, add to external string
-      external+=" " + tokens[i];
+  if (!palette) {
+    m_alphacutnr = cmd->alphacut;
+    if (m_alphacutnr != 0) {
+      int m_alphacutvalue = int(m_alphacutnr / m_alphacut.scale + m_alphacut.scale / 2);
+      salphacut->setValue(m_alphacutvalue);
+      alphacut->setChecked(true);
+      greyAlphaCut(true);
+    } else {
+      alphacut->setChecked(false);
+      greyAlphaCut(false);
     }
   }
-  blockSignals(false);
-  return external;
+
+  m_alphanr = cmd->alpha;
+  if (m_alphanr != 1) {
+    int m_alphavalue = int(m_alphanr / m_alpha.scale + m_alpha.scale / 2);
+    salpha->setValue(m_alphavalue);
+    alpha->setChecked(true);
+    greyAlpha(true);
+  } else {
+    alpha->setChecked(false);
+    greyAlpha(false);
+  }
+
+  legendButton->setChecked(cmd->classtable);
+
+  if (palette) {
+    colourcut->setChecked(true);
+    // set selected colours
+    for (const auto& cv : cmd->coloursToHideInLegend) {
+      int icol = cv.first;
+      if (icol < colourList->count())
+        colourList->item(icol)->setSelected(true);
+      if (cv.second != 0)
+        colourList->item(icol)->setText(QString::number(cv.second));
+    }
+  }
+
+  blockAllSignals(false);
 }
 
-
-void SatDialogAdvanced::closeEvent( QCloseEvent* e) {
-  emit SatHide();
-}
-
-
-void SatDialogAdvanced::blockSignals(bool b){
+void SatDialogAdvanced::blockAllSignals(bool b)
+{
   cutCheckBox->blockSignals(b);
   cut->blockSignals(b);
   alphacut->blockSignals(b);

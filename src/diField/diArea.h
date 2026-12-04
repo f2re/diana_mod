@@ -2,7 +2,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -60,7 +60,7 @@ public:
   Area& operator=(const Area &rhs);
 
   bool operator==(const Area &rhs) const;
-  bool operator!=(const Area &rhs) const;
+  bool operator!=(const Area& rhs) const { return !(*this == rhs); }
 
   friend std::ostream& operator<<(std::ostream& output, const Area& a);
 
@@ -70,8 +70,6 @@ public:
   void setR(const Rectangle& r) {rect= r; }
   const std::string& Name() const { return name; }
   void setName(const std::string& n) { name= n; }
-  ///set default values of projection and rectangle
-  void setDefault();
   ///set area from string (name=name proj4string="+proj..." rectangle=x1:y1:x2:y2)
   bool setAreaFromString(const std::string& areaString);
   /// get string (name=name proj4string="+proj..." rectangle=x1:y1:x2:y2)
@@ -96,11 +94,28 @@ public:
 
   GridArea scaled(int factor) const;
 
+  float toGridX(float xproj) const
+    { return (xproj - R().x1) / resolutionX; }
+
+  float toGridY(float yproj) const
+    { return (yproj - R().y1) / resolutionY; }
+
+  float fromGridX(float xgrid) const
+    { return xgrid*resolutionX + R().x1; }
+
+  float fromGridY(float ygrid) const
+    { return ygrid*resolutionY + R().y1; }
+
+  bool operator==(const GridArea& rhs) const;
+  bool operator!=(const GridArea& rhs) const { return !(*this == rhs); }
+
 public:
   int nx;
   int ny;
   float resolutionX;
   float resolutionY;
 };
+
+std::ostream& operator<<(std::ostream& output, const GridArea& ga);
 
 #endif

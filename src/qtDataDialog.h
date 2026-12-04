@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,14 +29,40 @@
 #ifndef _datadialog_h
 #define _datadialog_h
 
-#include <puTools/miTime.h>
+#include "diPlotCommand.h"
+#include "diTimeTypes.h"
+
 #include <QDialog>
+
 #include <vector>
 
 class Controller;
 class QAction;
+class QPushButton;
+class QAbstractButton;
 
-class DataDialog : public QDialog
+class ShowMoreDialog : public QDialog
+{
+  Q_OBJECT
+
+public:
+  ShowMoreDialog(QWidget* parent=0);
+
+  virtual bool showsMore();
+
+public Q_SLOTS:
+  virtual void showMore(bool more);
+
+protected:
+  virtual void doShowMore(bool more);
+
+private:
+  Qt::Orientation orientation;
+  QSize sizeLess, sizeMore;
+};
+
+
+class DataDialog : public ShowMoreDialog
 {
   Q_OBJECT
 
@@ -45,47 +71,63 @@ public:
   virtual ~DataDialog();
 
   virtual QAction *action() const;
+
   /// Returns the name of the data source that the dialog displays. This should
   /// be the same as the name used by the corresponding manager.
   virtual std::string name() const = 0;
 
   /// Returns the vector of command strings in use.
-  virtual std::vector<std::string> getOKString() = 0;
-  /// Set new command strings, representing them in the dialog.
-  virtual void putOKString(const std::vector<std::string>& vstr) = 0;
+  virtual PlotCommand_cpv getOKString() = 0;
 
-public slots:
+  /// Set new command strings, representing them in the dialog.
+  virtual void putOKString(const PlotCommand_cpv& vstr) = 0;
+
+  void setVisible(bool show) override;
+
+public Q_SLOTS:
   /// Unsets the dialog action in order to make the dialog ready for opening.
   void unsetAction();
+
   /// Update the times that the dialog knows about.
   virtual void updateTimes() = 0;
+
   /// Update the dialog after re-reading the setup file.
   virtual void updateDialog() = 0;
 
-signals:
-  void emitTimes(const std::string &, const std::vector<miutil::miTime> &);
-  void emitTimes(const std::string &, const std::vector<miutil::miTime> &, bool);
+Q_SIGNALS:
+  void sendTimes(const std::string& datatype, const plottimes_t& times, bool use);
   void applyData();
   void hideData();
   void showsource(const std::string, const std::string="");
   void updated();
 
-private:
-  QPushButton *applyhideButton;
-  QPushButton *applyButton;
-
 protected:
-  virtual void closeEvent(QCloseEvent *event);
-  QLayout *createStandardButtons();
+  void emitTimes(const plottimes_t& times, bool use) { sendTimes(name(), times, use); }
+  void emitTimes(const plottimes_t& times) { sendTimes(name(), times, true); }
+
+  void closeEvent(QCloseEvent* event) override;
+  QLayout* createStandardButtons(bool refresh);
   void indicateUnappliedChanges(bool);
 
-  Controller *m_ctrl;
-  QAction *m_action;
-  std::string helpFileName;
+  void setRefreshEnabled(bool enabled);
+
+private:
+  QAbstractButton* createButton(const QString& tooltip, const QIcon& icon);
 
 private slots:
   void applyhideClicked();
   void helpClicked();
+
+protected:
+  Controller* m_ctrl;
+  QAction* m_action;
+  std::string helpFileName;
+
+private:
+  QAbstractButton* applyhideButton;
+  QPushButton* applyButton;
+  QAbstractButton* refreshButton;
+  QAbstractButton* helpButton;
 };
 
 #endif

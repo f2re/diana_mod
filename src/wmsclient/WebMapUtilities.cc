@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2015 MET Norway
+  Copyright (C) 2015-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,20 +29,28 @@
 
 #include "WebMapUtilities.h"
 
+#include "WebMapService.h"
+#include "WebMapTile.h"
+
 #include "diGlUtilities.h"
 #include "diPoint.h"
-#include "diRasterPlot.h"
 #include "diUtilities.h"
 
-#include <diField/diArea.h>
-#include <diField/diProjection.h>
-#include <diField/diRectangle.h>
+#include "util/string_util.h"
+
+#include "diField/diArea.h"
+#include "diField/diGridReprojection.h"
+#include "diField/diProjection.h"
+#include "diField/diRectangle.h"
+
+#include "mi_fieldcalc/math_util.h"
 
 #include <puTools/miStringFunctions.h>
 
+#include <QNetworkReply>
 #include <QStringList>
-
-#include <boost/shared_array.hpp>
+#include <QVariant>
+#include <QUrl>
 
 #include <iomanip>
 #include <sstream>
@@ -67,11 +75,12 @@ static const double US_SURVEY_FOOT =  1200.0 / 3937.0;
 
 std::string textAfter(const std::string& haystack, const std::string& key)
 {
-  const size_t pos = haystack.find(key);
+  size_t pos = haystack.find(key);
   if (pos == std::string::npos)
     return std::string();
-  const size_t end = haystack.find(" ", pos+key.size());
-  if (end == std::string::npos)
+  pos += key.size();
+  const size_t end = haystack.find(" ", pos);
+  if (end != std::string::npos)
     return haystack.substr(pos, end-pos);
   else
     return haystack.substr(pos);
@@ -81,39 +90,34 @@ std::string textAfter(const std::string& haystack, const std::string& key)
 
 double metersPerUnit(const Projection& proj)
 {
-  METLIBS_LOG_SCOPE();
-  if (proj.isGeographic()) {
+  static const double DEGREE_METERS = WMTS_EARTH_RADIUS_M * 2 * M_PI / 360; // proj4 units are degrees
+
+  if (proj.isDegree()) {
     // fixed value for all geographic systems, OGC WMS 1.3.0 section 7.2.4.6.9
-#if 1 // proj4 units are radians
-    return WMTS_EARTH_RADIUS_M;
-#else // proj4 units are degrees
-    return WMTS_EARTH_RADIUS_M * 2 * M_PI / 360;
-#endif
+    return DEGREE_METERS;
   }
 
-  const std::string proj4 = proj.getProjDefinitionExpanded();
-  METLIBS_LOG_DEBUG(LOGVAL(proj4));
-  const std::string to_meter = textAfter(proj4, "+to_meter=");
-  METLIBS_LOG_DEBUG(LOGVAL(to_meter));
-  if (!to_meter.empty())
-    return miutil::to_double(to_meter);
+  if (!diutil::startswith(proj.getProj4Definition(), "EPSG:") && !diutil::startswith(proj.getProj4Definition(), "+init=epsg:")) {
+    const std::string proj4 = proj.getProj4DefinitionExpanded();
+    const std::string to_meter = textAfter(proj4, "+to_meter=");
+    if (!to_meter.empty())
+      return miutil::to_double(to_meter);
 
-  const std::string units = textAfter(proj4, "+units=");
-  METLIBS_LOG_DEBUG(LOGVAL(units));
-  if (!units.empty()) {
-    if (units == "m")
-      return 1.0;
-    if (units == "ft")
-      return INTERNATIONAL_FOOT;
-    if (units == "us-ft")
-      return US_SURVEY_FOOT;
-  }
+    const std::string units = textAfter(proj4, "+units=");
+    if (!units.empty()) {
+      if (units == "m")
+        return 1.0;
+      if (units == "ft")
+        return INTERNATIONAL_FOOT;
+      if (units == "us-ft")
+        return US_SURVEY_FOOT;
+    }
 
-  if (miutil::contains(proj4, "+proj=lonlat") || miutil::contains(proj4, "+proj=longlat") || miutil::contains(proj4, "+proj=latlon")
-      || (miutil::contains(proj4, "+proj=ob_tran") &&
-          (miutil::contains(proj4, "+o_proj=lonlat") || miutil::contains(proj4, "+o_proj=longlat") || miutil::contains(proj4, "+o_proj=latlon"))))
-  {
-    return WMTS_EARTH_RADIUS_M;
+    if (miutil::contains(proj4, "+proj=lonlat") || miutil::contains(proj4, "+proj=longlat") || miutil::contains(proj4, "+proj=latlon") ||
+        (miutil::contains(proj4, "+proj=ob_tran") &&
+         (miutil::contains(proj4, "+o_proj=lonlat") || miutil::contains(proj4, "+o_proj=longlat") || miutil::contains(proj4, "+o_proj=latlon")))) {
+      return DEGREE_METERS;
+    }
   }
 
   return 1.0; // assume units are meters
@@ -123,124 +127,104 @@ double metersPerUnit(const Projection& proj)
 
 Projection projectionForCRS(const std::string& crs)
 {
+  if (crs == "CRS:84")
+    return Projection("+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs");
+
   static const char PREFIX_EPSG[] = "EPSG:";
   static const char PREFIX_URN_EPSG[] = "urn:ogc:def:crs:EPSG::";
 
-  if (crs == "EPSG:900913")
-    return Projection("+init=epsg:3857");
-  else if (diutil::startswith(crs, PREFIX_EPSG))
-    return Projection("+init=epsg:" + crs.substr(sizeof(PREFIX_EPSG)-1));
-  else if (diutil::startswith(crs, PREFIX_URN_EPSG))
-    return Projection("+init=epsg:" + crs.substr(sizeof(PREFIX_URN_EPSG)-1));
-  else if (crs == "CRS:84")
-    return Projection("+proj=longlat +ellps=WGS84 +datum=WGS84 +no_defs");
-  else
-    return Projection();
+  Projection p;
+  if (diutil::startswith(crs, PREFIX_EPSG)) {
+    p.setFromEPSG(crs.substr(sizeof(PREFIX_EPSG) - 1));
+  } else if (diutil::startswith(crs, PREFIX_URN_EPSG)) {
+    p.setFromEPSG(crs.substr(sizeof(PREFIX_URN_EPSG) - 1));
+  }
+  return p;
 }
 
 // ========================================================================
 
-void select_tiles(tilexy_s& tiles,
-    int ix0, int nx, float x0, float dx, int iy0, int ny, float y0, float dy,
-    const Projection& p_tiles, const Rectangle& r_view, const Projection& p_view)
+float dist(const float* x, const float* y, int i0, int i1)
 {
-  const bool select_front = true;
-  if (nx <= 0 || ny <= 0)
-    return;
+  return std::sqrt(miutil::square(x[i0] - x[i1]) + miutil::square(y[i0] - y[i1]));
+}
 
-  METLIBS_LOG_SCOPE(LOGVAL(ix0) << LOGVAL(x0) << LOGVAL(nx)
-      << LOGVAL(iy0) << LOGVAL(y0) << LOGVAL(ny));
+float distortion(const float* x, const float* y, int ia0, int ia1, int ib0, int ib1)
+{
+  return std::abs(dist(x, y, ia0, ia1) / dist(x, y, ib0, ib1) - 1);
+}
 
-  const int TILE_LIMIT = 64;
-  int stepx = std::max(1, nx / TILE_LIMIT),
-      stepy = std::max(1, ny / TILE_LIMIT);
+float distortion(const Projection& cp, const Projection& vp, const Rectangle& vr)
+{
+  const size_t P = 6;
+  float xpos[P]{vr.x1, vr.x2, vr.x2, vr.x1, vr.x1 / 3 + vr.x2 * 2 / 3.0f, vr.x1 * 2 / 3.0f + vr.x2 / 3};
+  float ypos[P]{vr.y1, vr.y1, vr.y2, vr.y2, (vr.y1 + vr.y2) / 2, (vr.y1 + vr.y2) / 2};
+  cp.convertPoints(vp, P, xpos, ypos);
+  const float d[] = {
+    distortion(xpos, ypos, 0, 4, 3, 4),
+    distortion(xpos, ypos, 1, 5, 2, 5),
+#if 0
+    distortion(xpos, ypos, 0, 5, 1, 4),
+    distortion(xpos, ypos, 3, 5, 2, 4),
+    distortion(xpos, ypos, 0, 2, 1, 3),
+#endif
+  };
+  return std::accumulate(std::begin(d), std::end(d), 0.0f);
+}
 
-  // border in tile projection
-  const int nbx = (nx + stepx - 1)/stepx,
-      nby = (ny + stepy - 1)/stepy,
-      nb = 2*(nbx + nby);
-  const float top = y0, bottom = y0+ny*dy, left = x0, right = x0 + nx*dx;
-  boost::shared_array<float> border_x_t(new float[nb]), border_y_t(new float[nb]);
-  { int ixy = 0;
-    // bottom and top border
-    for (int i=0; i<nx; i += stepx, ixy += 2) {
-      border_x_t[ixy] = border_x_t[ixy+1] = x0+i*dx;
-      border_y_t[ixy] = top;
-      border_y_t[ixy+1] = bottom;
-    }
-    // right and left border
-    ixy -= 1;
-    for (int i=0; i<ny; i += stepy, ixy += 2) {
-      if (i>0) {
-        border_y_t[ixy] = y0+i*dy;
-        border_x_t[ixy] = left;
+// ========================================================================
+
+namespace {
+
+struct SelectTilesCB : public GridReprojectionCB {
+  SelectTilesCB(tilexy_s& t, const Rectangle& tbbx,
+                int nx_, int ny_, const diutil::PointD& xyt0_, const diutil::PointD& dxyt_)
+    : tiles(t)
+    , r_tiles(tbbx)
+    , nx(nx_)
+    , ny(ny_)
+    , xyt0(xyt0_)
+    , dxyt(dxyt_)
+  { }
+
+  tilexy_s& tiles;
+  const Rectangle& r_tiles;
+  int nx, ny;
+  diutil::PointD xyt0, dxyt;
+
+  void pixelLine(const diutil::PointI& s, const diutil::PointD& xyf0, const diutil::PointD& dxyf, int n) override;
+};
+
+void SelectTilesCB::pixelLine(const PointI & /*s*/, const diutil::PointD& xyf0, const diutil::PointD& dxyf, int n)
+{
+  diutil::PointD fxy = xyf0;
+  tilexy txy(-1, -1);
+  for (int i=0; i<n; ++i, fxy += dxyf) {
+    if (!r_tiles.isinside(fxy.x(), fxy.y()))
+      continue;
+    const diutil::PointD ixy = (fxy - xyt0)/ dxyt;
+    const int ix = int(ixy.x()), iy = int(ixy.y());
+    if (ix>=0 && ix<nx && iy>=0 && iy<ny) {
+      if (txy.x != ix || txy.y != iy) {
+        txy.x = ix;
+        txy.y = iy;
+        tiles.insert(txy);
       }
-      border_y_t[ixy+1] = y0+i*dy;
-      border_x_t[ixy+1] = right;
     }
-    border_x_t[ixy] = right;
-    border_y_t[ixy] = bottom;
-    ixy += 1;
-    assert(ixy == nb);
   }
+}
 
-  // border in view projection
-  p_view.convertPoints(p_tiles, nb, border_x_t.get(), border_y_t.get());
-  METLIBS_LOG_DEBUG("tile corners=" << Rectangle(x0, y0, x0+nx*dx, y0+ny*dy));
+} // namespace
 
-  // bounding box in view proj
-  const float min_x_v = *std::min_element(border_x_t.get(), border_x_t.get() + nb);
-  const float max_x_v = *std::max_element(border_x_t.get(), border_x_t.get() + nb);
-  const float min_y_v = *std::min_element(border_y_t.get(), border_y_t.get() + nb);
-  const float max_y_v = *std::max_element(border_y_t.get(), border_y_t.get() + nb);
-  const Rectangle tbbx(min_x_v, min_y_v, max_x_v, max_y_v);
-  METLIBS_LOG_DEBUG(LOGVAL(tbbx) << LOGVAL(r_view)
-      << " intersects=" << tbbx.intersects(r_view));
-
-  if (!tbbx.intersects(r_view))
-    return;
-
-  if (nx == 1 && ny == 1) {
-    assert(nb == 4);
-    const XY left (border_x_t[1], border_y_t[1]);
-    const XY mid  (border_x_t[0], border_y_t[0]);
-    const XY right(border_x_t[2], border_y_t[2]);
-    const bool tile_front = diutil::tile_front(left, mid, right);
-    if (select_front == tile_front) {
-      METLIBS_LOG_DEBUG("adding tile " << LOGVAL(ix0) << LOGVAL(iy0));
-      tiles.insert(tilexy(ix0, iy0));
-    } else {
-      METLIBS_LOG_DEBUG("not adding unwanted face tile " << LOGVAL(ix0) << LOGVAL(iy0));
-    }
-    return;
-  }
-
-  int nxa, ix0b, nxb, nya, iy0b, nyb;
-  float x0b, y0b;
-  if (ny > nx) {
-    nxa  = nx;
-    ix0b = ix0;
-    nxb  = nx;
-    x0b  = x0;
-
-    nya  = ny / 2;
-    iy0b = iy0 + nya;
-    nyb  = ny  - nya;
-    y0b  = y0  + nya*dy;
-  } else {
-    nxa  = nx / 2;
-    ix0b = ix0 + nxa;
-    nxb  = nx  - nxa;
-    x0b  = x0  + nxa*dx;
-
-    nya  = ny;
-    iy0b = iy0;
-    nyb  = ny;
-    y0b  = y0;
-  }
-
-  select_tiles(tiles, ix0,  nxa, x0,  dx, iy0,  nya, y0,  dy, p_tiles, r_view, p_view);
-  select_tiles(tiles, ix0b, nxb, x0b, dx, iy0b, nyb, y0b, dy, p_tiles, r_view, p_view);
+void select_pixel_tiles(tilexy_s& tiles,
+                        int w, int h, // screen size
+                        int nx, float x0, float dx,
+                        int ny, float y0, float dy,
+                        const Rectangle& r_tiles, const Projection& p_tiles,
+                        const Rectangle& r_view, const Projection& p_view)
+{
+  SelectTilesCB cb(tiles, r_tiles, nx, ny, diutil::PointD(x0, y0), diutil::PointD(dx, dy));
+  GridReprojection::instance()->reproject(diutil::Values2<int>(w, h), r_view, p_view, p_tiles, cb);
 }
 
 namespace detail {
@@ -474,6 +458,16 @@ std::string to_wmsIso8601(const miutil::miTime& t, WmsTime::Resolution resolutio
 WmsInterval::WmsInterval()
   : resolution(WmsTime::INVALID), year(0), month(0), day(0), hour(0), minute(0), second(0) { }
 
+bool WmsInterval::valid() const
+{
+  return resolution != WmsTime::INVALID && year >= 0 && month >= 0 && day >= 0 && hour >= 0 && minute >= 0 && second >= 0;
+}
+
+bool WmsInterval::positive() const
+{
+  return valid() && (year > 0 || month > 0 || day > 0 || hour > 0 || minute > 0 || second > 0);
+}
+
 WmsInterval parseWmsIso8601Interval(const std::string& text)
 {
   const size_t len = text.size();
@@ -575,8 +569,9 @@ QStringList expandWmsTimes(const QString& timesSpec)
       break;
     }
   }
+
   miutil::miTime start = to_miTime(wstart), end = to_miTime(wend);
-  if (end == start)
+  if (end == start || !wint.positive())
     return QStringList(mmr.at(0)); // FIXME how to represent "repeated but not stored"?
   if (end < start)
     std::swap(start, end);
@@ -589,7 +584,7 @@ QStringList expandWmsTimes(const QString& timesSpec)
     t.addSec(wint.second);
     t.addMin(wint.minute + 60 * wint.hour);
     t.addDay(wint.day + 365.25 * (wint.month/12.0 + wint.year)); // FIXME what is the meaning of adding 3.1415 months?
-  };
+  }
   times << sq(to_wmsIso8601(end, wint.resolution));
   return times;
 }
@@ -597,10 +592,17 @@ QStringList expandWmsTimes(const QString& timesSpec)
 QStringList expandWmsValues(const QString& valueSpec)
 {
   const QStringList mmr = valueSpec.split("/");
+  if (mmr.size() != 3) {
+    return QStringList(valueSpec); // may be text containing '/'
+  }
 
-  double start = mmr.at(0).toDouble();
-  double end   = mmr.at(1).toDouble();
-  double resolution = std::abs(mmr.at(2).toDouble());
+  bool startOK, endOK, resOK;
+  double start = mmr.at(0).toDouble(&startOK);
+  double end   = mmr.at(1).toDouble(&endOK);
+  double resolution = std::abs(mmr.at(2).toDouble(&resOK));
+  if (!(startOK && endOK && resOK))
+    return QStringList(valueSpec); // may be text containing '/'
+
   if (start > end)
     std::swap(start, end);
 
@@ -617,5 +619,22 @@ QStringList expandWmsValues(const QString& valueSpec)
   }
   return values;
 }
+
+bool checkRedirect(WebMapService* service, WebMapImage* image)
+{
+  if (!image->reply())
+    return false;
+
+  const QVariant vRedirect = image->reply()->attribute(QNetworkRequest::RedirectionTargetAttribute);
+  if (vRedirect.isNull())
+    return false;
+
+  QUrl redirect = vRedirect.toUrl();
+  if (redirect.isRelative())
+    redirect = image->reply()->url().resolved(redirect);
+  image->submit(service->submitUrl(redirect));
+  return true;
+}
+
 
 } // namespace diutil

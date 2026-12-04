@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -34,6 +32,7 @@
 #include "diCommonTypes.h"
 #include "diColourShading.h"
 #include "diPattern.h"
+#include "util/diKeyValue.h"
 
 #include <QCursor>
 #include <QLabel>
@@ -54,13 +53,14 @@ class QCheckBox;
 class QSlider;
 class QColor;
 
+class Linetype;
 
 int getIndex(const std::vector<std::string>& vstr, const std::string& def_str);
 int getIndex(const std::vector<std::string>& vstr, const std::string& def_str);
 int getIndex(const std::vector<Colour::ColourInfo>& cInfo, const std::string& def_str);
 
 // create a QPixmap showing palettecolours and colour from options
-QPixmap createPixmapForStyle(const std::string& options);
+QPixmap createPixmapForStyle(const miutil::KeyValue_v &options);
 
 // Labels
 
@@ -68,17 +68,17 @@ QLabel* TitleLabel(const QString& name, QWidget* parent);
 
 // PushButtons
 
-QPushButton* SmallPushButton( const QString& name, QWidget* parent);
-
-QPushButton* NormalPushButton( const QString& name, QWidget* parent);
-
 QPushButton* PixmapButton( const QPixmap& pixmap, QWidget* parent,
 			 int deltaWidth=0, int deltaHeight=0);
 
 // ComboBox
 
+void installCombo(QComboBox* box, const std::vector<std::string>& vstr, bool Enabled=true, int defItem=0);
+
 QComboBox* ComboBox(QWidget* parent, const std::vector<std::string>& vstr,
     bool Enabled=true, int defItem=0);
+
+void installCombo(QComboBox* box, QColor* pixcolor, int nr_colors, bool Enabled=true, int defItem=0);
 
 QComboBox* ComboBox(QWidget* parent, QColor* pixcolor, int nr_colors,
     bool Enabled=true, int defItem=0);
@@ -137,9 +137,9 @@ QSlider* Slider( int minValue, int maxValue, int pageStep, int value,
 QSlider* Slider( int minValue, int maxValue, int pageStep, int value,
 		 Qt::Orientation orient, QWidget* parent );
 
-void listWidget(QListWidget* box, const std::vector<std::string>& vstr, int defItem=-1);
-
-QPixmap* linePixmap(const std::string& pattern, int linewidth);
+QPixmap linePixmap(int linewidth);
+QPixmap linePixmap(const Linetype& pattern, int linewidth);
+QPixmap linePixmap(const Linetype& pattern, int linewidth, const Colour& col);
 
 namespace diutil {
 
@@ -165,6 +165,24 @@ QString appendedText(const QString& text, const QString& append, const QString& 
  *  resetting the tooltip text inbetween.
  */
 void addShortcutToTooltip(QAction* action);
+
+class BlockSignals
+{
+public:
+  BlockSignals(QObject* object)
+      : object_(object) { if (object_) object->blockSignals(true); }
+  ~BlockSignals() { unblock(); }
+
+  void unblock() { if (object_) { object_->blockSignals(false); object_ = nullptr; }}
+
+private:
+  QObject* object_;
+};
+
+inline QColor QC(const Colour& c) { return QColor(c.R(), c.G(), c.B(), c.A()); }
+inline Colour fromQColor(const QColor& c, bool alpha=true) { return Colour::fromF(c.redF(), c.greenF(), c.blueF(), alpha ? c.alphaF() : 1); }
+
+void setTabOrder(const std::vector<QWidget*>& widgets_in_order);
 
 } // namespace diutil
 

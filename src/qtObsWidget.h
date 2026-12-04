@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -31,12 +29,15 @@
 #ifndef _obsWidget_h
 #define _obsWidget_h
 
-#include <qcolor.h>
-#include <qdialog.h>
-#include <QLabel>
-#include "diCommonTypes.h"
-#include "diController.h"
+#include "diColour.h"
+#include "diKVListPlotCommand.h"
+#include "diObsDialogInfo.h"
 #include "qtToggleButton.h"
+
+#include <QColor>
+#include <QLabel>
+#include <QWidget>
+
 #include <map>
 
 class QSlider;
@@ -67,20 +68,19 @@ public:
 
   ObsWidget(QWidget* parent );
   ///init dialog
-  void setDialogInfo(Controller* ctrl, ObsDialogInfo,int index);
+  void setDialogInfo(const ObsDialogInfo::PlotType&);
   ///initialized?
   bool initialized() {return initOK;}
   ///return command strings
-  std::string getOKString(bool forLog= false);
+  KVListPlotCommand_cp getOKString(bool forLog= false);
   ///insert command strings
-  void putOKString(const std::string& str);
+  void putOKString(const PlotCommand_cp& str);
   ///return short name of current commonad
   std::string getShortname();
-  void readLog(const std::string& str);
+  void readLog(const miutil::KeyValue_v& kvs);
   void setFalse();
-  void setDatatype(const std::string&);
   std::vector<std::string> getDataTypes();
-  bool moreToggled(){return moreButton->isChecked();}
+  bool moreToggled(){return moreButton && moreButton->isChecked();}
   //Criteria
   ObsDialogInfo::CriteriaList getSavedCriteria(){return savedCriteria;}
   ObsDialogInfo::CriteriaList getCriteriaList();
@@ -88,16 +88,12 @@ public:
   int getCurrentCriteria(){return currentCriteria;}
   std::vector<std::string> getCriteriaNames();
   void saveCriteria(const std::vector<std::string>& criteria);
-  bool saveCriteria(const std::vector<std::string>& criteria,
-		    const std::string& name);
+  bool saveCriteria(const std::vector<std::string>& criteria, const std::string& name);
   bool getCriteriaLimits(const std::string& name, int& low, int& high);
-  void markButton(const std::string& name, bool on);
-  bool noButton(){return nobutton;}
 
-private slots:
+private Q_SLOTS:
   void priSelected( int index);
-  void outTopClicked( int id );
-  void inTopClicked( int id );
+  void datatypeButtonClicked(int id);
   void displayDensity( int number );
   void displaySize( int number );
   void displayDiff( int number );
@@ -108,17 +104,13 @@ private slots:
   void extensionSlot(bool on);
   void rightClickedSlot(std::string str);
 
-signals:
-  void getTimes();
-  void rightClicked(std::string);
-  void setRightClicked(std::string,bool);
+Q_SIGNALS:
+  void getTimes(bool);
+  void rightClicked(const std::string&);
   void extensionToggled(bool);
   void criteriaOn();
-  void newCriteriaList(ObsDialogInfo::CriteriaList);
 
 private:
-  void ToolTip();
-
   bool initOK;
 
   std::vector<Colour::ColourInfo> cInfo;
@@ -127,19 +119,15 @@ private:
   ButtonLayout* datatypeButtons;
   ButtonLayout* parameterButtons;
 
-  QPushButton* allButton;
-  QPushButton* noneButton;
-  QPushButton* defButton;
   QCheckBox* tempPrecisionCheckBox;
   QCheckBox* unit_msCheckBox;
   QCheckBox* parameterNameCheckBox;
-  QCheckBox* moreTimesCheckBox;
   QCheckBox* qualityCheckBox;
   QCheckBox* wmoCheckBox;
+  QCheckBox* plotundefCheckBox;
   QCheckBox* devFieldCheckBox;
   QComboBox* devColourBox1;
   QComboBox* devColourBox2;
-  QCheckBox* allAirepsLevelsCheckBox;
   QCheckBox* orientCheckBox;
   QCheckBox* alignmentCheckBox;
   QCheckBox* showposCheckBox;
@@ -148,11 +136,10 @@ private:
   QComboBox* markerBox;
 
   QComboBox* pressureComboBox;
-  QComboBox* leveldiffComboBox;
 
   QLCDNumber* densityLcdnum;
   QLCDNumber* sizeLcdnum;
-  QLCDNumber* diffLcdnum;
+  QLabel* diffLcdnum;
   QSlider* densitySlider;
   QSlider* sizeSlider;
   QSlider* diffSlider;
@@ -175,10 +162,7 @@ private:
   ObsDialogInfo::CriteriaList savedCriteria;
   int currentCriteria;
 
-  int nr_dataTypes;
   std::vector<ObsDialogInfo::Button> button;
-  std::vector<ObsDialogInfo::Button> dataTypeButton;
-  std::vector<ObsDialogInfo::DataType> datatype;
   std::vector<int> time_slider2lcd;
 
   struct dialogVariables {
@@ -189,15 +173,12 @@ private:
   };
 
   dialogVariables dVariables;
-
-  void decodeString(const std::string&, dialogVariables&,bool fromLog=false);
+  void decodeString(const miutil::KeyValue_v&, dialogVariables&,bool fromLog=false);
   void updateDialog(bool setOn);
-  std::string makeString(bool forLog=false);
+  miutil::KeyValue_v makeString();
 
-  bool pressureLevels;
+  bool verticalLevels;
   std::map<std::string,int> levelMap;
-  bool leveldiffs;
-  std::map<std::string,int> leveldiffMap;
 
   // LCD <-> slider
   float scaledensity;
@@ -213,7 +194,6 @@ private:
   int pri_selected;     // Wich priority file
   std::string plotType;
   std::string shortname;
-  bool nobutton;
 
   QVBoxLayout *vlayout;
   QVBoxLayout *vcommonlayout;

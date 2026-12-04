@@ -1,3 +1,31 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2015-2021 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "ImageCache.h"
 #include <iostream>
@@ -10,13 +38,15 @@
 #include <string.h>
 #include <sys/stat.h>
 
-#include <boost/bind.hpp>
-
 #include <puTools/miStringFunctions.h>
 
-using namespace std;
+#include <memory>
+#include <mutex>
+#include <thread>
 
-typedef boost::mutex::scoped_lock scoped_lock;
+namespace {
+typedef std::unique_lock<std::mutex> scoped_lock;
+} // namespace
 
 bool ImageCache::init = false;
 ImageCache* ImageCache::instance = NULL;
@@ -32,8 +62,7 @@ ImageCache::ImageCache(std::string path) :
   if (getenv("DIANA_TMP_MEM") != NULL) {
     useMem = true;
   }
-  m_thread = boost::shared_ptr<boost::thread>(new boost::thread(boost::bind(&ImageCache::cleanCache, this)));
-
+  m_thread = std::make_shared<std::thread>(&ImageCache::cleanCache, this);
 }
 
 ImageCache::~ImageCache()
@@ -72,8 +101,9 @@ bool ImageCache::getFromCache(const std::string& fileName, uint8_t* image)
 
 bool ImageCache::getFromMemCache(const std::string& fileName, uint8_t* image)
 {
-  if (mCache.count(fileName) > 0) {
-    memcpy(image, mCache[fileName].data, mCache[fileName].length);
+  const auto it = mCache.find(fileName);
+  if (it != mCache.end()) {
+    memcpy(image, it->second.data, it->second.length);
     return true;
   }
   return false;
@@ -95,41 +125,41 @@ void ImageCache::cleanCache()
 				DIR *dp;
 				struct dirent *dirp;
 				if((dp  = opendir(cacheFilePath.c_str())) == NULL) {
-					cerr << "Cannot open: " << cacheFilePath << endl;
+					std::cerr << "Cannot open: " << cacheFilePath << std::endl;
 					//return false;
 					return;
 				} else {
 					std::string fullPath;
 					while ((dirp = readdir(dp)) != NULL) {
-						//cerr << dirp->d_name << endl;
+						//std::cerr << dirp->d_name << std::endl;
 						fullPath = cacheFilePath + std::string("/") + std::string(dirp->d_name);
 						if (!miutil::contains(fullPath, ".cache"))
 							continue;
 						if (stat(fullPath.c_str(), &st) == 0 && S_ISREG(st.st_mode)) {
 #ifdef DEBUGPRINT
-							cerr << fullPath << " atim: " << st.st_atime
+							std::cerr << fullPath << " atim: " << st.st_atime
 								<< " mtime: " << st.st_mtime <<" ctime: " << st.st_ctime
-								<< " mode: " << st.st_mode << endl;
+								<< " mode: " << st.st_mode << std::endl;
 #endif
 							if (time(NULL) - st.st_atime > keepTime) {
-								cerr << "file: " << fullPath << " is older than "
-									<< keepTime << " seconds, removing" << endl;
+								std::cerr << "file: " << fullPath << " is older than "
+									<< keepTime << " seconds, removing" << std::endl;
 								if (remove(fullPath.c_str()) != 0)
-									cerr << "Error deleting file" << endl;
+									std::cerr << "Error deleting file" << std::endl;
 							}
 						} else
 							if(errno == EACCES)
-								cerr <<"EACCES"<< endl;
+								std::cerr <<"EACCES"<< std::endl;
 							else if (errno == EBADF)
-								cerr <<"EBADF"<< endl;
+								std::cerr <<"EBADF"<< std::endl;
 							else if (errno == EFAULT)
-								cerr <<"EFAULT"<< endl;
+								std::cerr <<"EFAULT"<< std::endl;
 							else if (errno == ENOENT)
-								cerr <<"ENOENT"<< endl;
+								std::cerr <<"ENOENT"<< std::endl;
 							else if (errno == ENOTDIR)
-								cerr <<"ENOTDIR"<< endl;
+								std::cerr <<"ENOTDIR"<< std::endl;
 							else
-								cerr <<"Unknown"<< endl;
+								std::cerr <<"Unknown"<< std::endl;
 					}
 				}
 				closedir(dp);
@@ -169,29 +199,29 @@ bool ImageCache::getFromFileCache(const std::string& fileName, uint8_t* image)
 
 	std::string file = cacheFilePath + std::string("/") + fileName + ".cache";
 
-    ifstream in(file.c_str(), ios::in | ios::binary);
+    std::ifstream in(file.c_str(), std::ios::in | std::ios::binary);
 
     if (!in) {
 #ifdef DEBUGPRINT
-      cerr << "Cannot open input file: " << file << endl;
+      std::cerr << "Cannot open input file: " << file << std::endl;
 #endif
       return false;
     } else {
 #ifdef DEBUGPRINT
-      cerr << "File: " << file << endl;
+      std::cerr << "File: " << file << std::endl;
 #endif
       try {
         int length;
 
-        in.seekg(0,ios::end);
+        in.seekg(0, std::ios::end);
         length = in.tellg();
-        in.seekg(0, ios::beg);
+        in.seekg(0, std::ios::beg);
 #ifdef DEBUGPRINT
-        cerr << "length of data in file: " << length << endl;
+        std::cerr << "length of data in file: " << length << std::endl;
 #endif
         in.read((char*)image, length);
-      } catch (exception& e) {
-        cerr << "exception caught: " << e.what() << endl;
+      } catch (std::exception& e) {
+        std::cerr << "exception caught: " << e.what() << std::endl;
       }
       in.close();
     }
@@ -229,7 +259,7 @@ bool ImageCache::putInFileCache(const std::string& fileName, uint8_t* data, int 
 {
 
 #ifdef DEBUGPRINT
-  cerr << fileName << " length: " << length << endl;
+  std::cerr << fileName << " length: " << length << std::endl;
 #endif
   // If cacheFilePath is set, save a copy of the image
   if (cacheFilePath != "") {
@@ -238,30 +268,30 @@ bool ImageCache::putInFileCache(const std::string& fileName, uint8_t* data, int 
     struct stat st;
     if (stat(cacheFilePath.c_str(), &st) != 0) {
       // Create the temporary directory if it's not there
-      vector<std::string> filePathParts = miutil::split(cacheFilePath,"/", true);
+      std::vector<std::string> filePathParts = miutil::split(cacheFilePath,"/", true);
       std::string realFilePath;
       for(size_t j=0; j < filePathParts.size();j++) {
         realFilePath += "/" + filePathParts[j];
         if (stat(realFilePath.c_str(), &st) != 0) {
-          cerr << "Creating directory: " << realFilePath;
+          std::cerr << "Creating directory: " << realFilePath;
 #ifdef __MINGW32__
           if (mkdir(realFilePath.c_str()) != 0)
 #else
             if (mkdir(realFilePath.c_str(), 0777) != 0)
 #endif
-              cerr << " ERROR" << endl;
+              std::cerr << " ERROR" << std::endl;
             else
-              cerr << " SUCCESS" << endl;
+              std::cerr << " SUCCESS" << std::endl;
         }
       }
     }
   }
   std::string file = cacheFilePath + std::string("/") + fileName + ".cache";
-  ofstream out(file.c_str(), ios::out | ios::binary);
+  std::ofstream out(file.c_str(), std::ios::out | std::ios::binary);
 
   if (!out) {
 #ifdef DEBUGPRINT
-    cerr << "Cannot open file.\n";
+    std::cerr << "Cannot open file.\n";
 #endif
     return false;
   } else {
@@ -269,7 +299,7 @@ bool ImageCache::putInFileCache(const std::string& fileName, uint8_t* data, int 
     if (out.fail()) {
       out.close();
       if (remove(file.c_str()) != 0)
-        cerr << "Error deleting file" << endl;
+        std::cerr << "Error deleting file" << std::endl;
       return false;
     }
     else

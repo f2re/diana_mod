@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,10 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtUtility.h"
 
-#include "diCommandParser.h"
 #include "diUtilities.h"
 
 #include "diImageGallery.h"
@@ -61,7 +58,6 @@
 #define MILOGGER_CATEGORY "diana.Utility"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 int getIndex(const std::vector<std::string>& vstr, const std::string& def_str)
 {
@@ -84,32 +80,26 @@ int getIndex(const std::vector<Colour::ColourInfo>& cInfo, const std::string& de
   return -1;
 }
 
-static std::string findOption(CommandParser& cp,
-    std::vector<ParsedCommand>& vpcopt, const std::string& what)
+static std::string findOption(const miutil::KeyValue_v& options, const std::string& key)
 {
-  int nc = cp.findKey(vpcopt, what);
-  if (nc < 0)
+  size_t nc = miutil::find(options, key);
+  if (nc == size_t(-1))
     return std::string();
-  const std::string c = miutil::to_lower(vpcopt[nc].allValue);
+  const std::string c = miutil::to_lower(options[nc].value());
   if (c == "off" || c == "av")
     return std::string();
   return c;
 }
 
-QPixmap createPixmapForStyle(const std::string& options)
+QPixmap createPixmapForStyle(const miutil::KeyValue_v& options)
 {
   QPixmap pixmap;
 
-  CommandParser cp;
-  cp.addKey(PlotOptions::key_colour,         "",0,CommandParser::cmdString);
-  cp.addKey(PlotOptions::key_palettecolours, "",0,CommandParser::cmdString);
-  std::vector<ParsedCommand> vpcopt = cp.parse(options);
-
-  { const std::string c = findOption(cp, vpcopt, PlotOptions::key_palettecolours);
+  { const std::string c = findOption(options, PlotOptions::key_palettecolours);
     if (!c.empty())
       pixmap = pixmapForColourShading(ColourShading::getColourShading(c));
   }
-  { const std::string c = findOption(cp, vpcopt, PlotOptions::key_colour);
+  { const std::string c = findOption(options, PlotOptions::key_colour);
     if (!c.empty()) {
       const int S=20, N=4;
 
@@ -120,8 +110,7 @@ QPixmap createPixmapForStyle(const std::string& options)
         pixmap.fill(Qt::white);
       }
 
-      const Colour col(c);
-      QPen pen(QColor(col.R(), col.G(), col.B()));
+      QPen pen(diutil::QC(Colour(c)));
 
       QPainter qp;
       qp.begin(&pixmap);
@@ -147,7 +136,6 @@ QPixmap createPixmapForStyle(const std::string& options)
   return pixmap;
 }
 
-/*********************************************/
 QLabel* TitleLabel(const QString& name, QWidget* parent)
 {
   QLabel* label= new QLabel(name, parent);
@@ -159,29 +147,6 @@ QLabel* TitleLabel(const QString& name, QWidget* parent)
   return label;
 }
 
-
-/*********************************************/
-QPushButton* SmallPushButton(const QString& name, QWidget* parent)
-{
-  QPushButton* b = new QPushButton( name, parent);
-
-  QString qstr=name;
-  int height = int(b->fontMetrics().height()*1.4);
-  int width  = int(b->fontMetrics().width(qstr)+ height*0.5);
-  b->setMaximumSize( width, height );
-
-  return b;
-}
-
-
-/*********************************************/
-QPushButton* NormalPushButton(const QString& name, QWidget* parent)
-{
-  return new QPushButton(name, parent);
-}
-
-
-/*********************************************/
 QPushButton* PixmapButton(const QPixmap& pixmap, QWidget* parent, int deltaWidth, int deltaHeight)
 {
   QPushButton* b = new QPushButton( parent );
@@ -197,28 +162,25 @@ QPushButton* PixmapButton(const QPixmap& pixmap, QWidget* parent, int deltaWidth
   return b;
 }
 
-
-
-/*********************************************/
-QComboBox* ComboBox( QWidget* parent, const std::vector<std::string>& vstr, bool Enabled, int defItem)
+void installCombo(QComboBox* box, const std::vector<std::string>& vstr, bool Enabled, int defItem)
 {
-  QComboBox* box = new QComboBox( parent );
-
   const int nr_box = vstr.size();
   for(int i=0; i<nr_box; i++)
     box->addItem(QString::fromStdString(vstr[i]));
 
   box->setEnabled( Enabled );
   box->setCurrentIndex(defItem);
+}
 
+QComboBox* ComboBox( QWidget* parent, const std::vector<std::string>& vstr, bool Enabled, int defItem)
+{
+  QComboBox* box = new QComboBox( parent );
+  installCombo(box, vstr, Enabled, defItem);
   return box;
 }
 
-
-/*********************************************/
-QComboBox* ComboBox(QWidget* parent, QColor* pixcolor, int nr_colors, bool Enabled, int defItem)
+void installCombo(QComboBox* box, QColor* pixcolor, int nr_colors, bool Enabled, int defItem)
 {
-  QComboBox* box = new QComboBox(parent);
   for(int t=0; t<nr_colors; t++) {
     QPixmap pmap(20, 20);
     pmap.fill(pixcolor[t]);
@@ -227,14 +189,18 @@ QComboBox* ComboBox(QWidget* parent, QColor* pixcolor, int nr_colors, bool Enabl
 
   box->setEnabled( Enabled );
   box->setCurrentIndex(defItem);
+}
 
+QComboBox* ComboBox(QWidget* parent, QColor* pixcolor, int nr_colors, bool Enabled, int defItem)
+{
+  QComboBox* box = new QComboBox(parent);
+  installCombo(box, pixcolor, nr_colors, Enabled, defItem);
   return box;
 }
 
-/*********************************************/
 QComboBox* ColourBox( QWidget* parent, bool Enabled, int defItem, const std::string& firstItem, bool name)
 {
-  vector<Colour::ColourInfo> cInfo = Colour::getColourInfo();
+  std::vector<Colour::ColourInfo> cInfo = Colour::getColourInfo();
   return ColourBox(parent, cInfo, Enabled, defItem, firstItem, name);
 }
 
@@ -246,7 +212,7 @@ static void ExpandColourBox(QComboBox* box, const QColor& pixcolor, const QStrin
   box->addItem(qicon, name, pixcolor);
 }
 
-void installColours(QComboBox* box, const vector<Colour::ColourInfo>& cInfo, bool name)
+void installColours(QComboBox* box, const std::vector<Colour::ColourInfo>& cInfo, bool name)
 {
   const int nr_colors= cInfo.size();
   for (int t=0; t<nr_colors; t++) {
@@ -255,8 +221,7 @@ void installColours(QComboBox* box, const vector<Colour::ColourInfo>& cInfo, boo
   }
 }
 
-QComboBox* ColourBox(QWidget* parent, const vector<Colour::ColourInfo>& cInfo,
-    bool Enabled, int defItem, const std::string& firstItem, bool name)
+QComboBox* ColourBox(QWidget* parent, const std::vector<Colour::ColourInfo>& cInfo, bool Enabled, int defItem, const std::string& firstItem, bool name)
 {
   QComboBox* box = new QComboBox(parent);
   if (not firstItem.empty())
@@ -269,8 +234,7 @@ QComboBox* ColourBox(QWidget* parent, const vector<Colour::ColourInfo>& cInfo,
 
 void ExpandColourBox(QComboBox* box, const Colour& col)
 {
-  const QColor pixcolor(col.R(),col.G(),col.B() );
-  ExpandColourBox(box, pixcolor, QString::fromStdString(col.Name()));
+  ExpandColourBox(box, diutil::QC(col), QString::fromStdString(col.Name()));
 }
 
 void SetCurrentItemColourBox(QComboBox* box, const std::string& value)
@@ -287,7 +251,6 @@ void SetCurrentItemColourBox(QComboBox* box, const std::string& value)
   box->setCurrentIndex(i);
 
 }
-/*********************************************/
 
 QPixmap pixmapForColourShading(const std::vector<Colour>& colour)
 {
@@ -304,8 +267,7 @@ QPixmap pixmapForColourShading(const std::vector<Colour>& colour)
   QPainter qp;
   qp.begin(&pmap);
   for( int j=0; j<nr_colours; j+=step ){
-    QColor pixcolor=QColor(colour[j].R(), colour[j].G(), colour[j].B() );
-    qp.fillRect(j*factor, 0, factor, 20, pixcolor);
+    qp.fillRect(j * factor, 0, factor, 20, diutil::QC(colour[j]));
   }
   qp.end();
   return pmap;
@@ -326,8 +288,8 @@ void installPalette(QComboBox* box, const std::vector<ColourShading::ColourShadi
   }
 }
 
-QComboBox* PaletteBox( QWidget* parent, const vector<ColourShading::ColourShadingInfo>& csInfo,
-    bool Enabled, int defItem, const std::string& firstItem, bool name)
+QComboBox* PaletteBox(QWidget* parent, const std::vector<ColourShading::ColourShadingInfo>& csInfo, bool Enabled, int defItem, const std::string& firstItem,
+                      bool name)
 {
   QComboBox* box = new QComboBox( parent );
   if (not firstItem.empty())
@@ -340,38 +302,29 @@ QComboBox* PaletteBox( QWidget* parent, const vector<ColourShading::ColourShadin
 
 void ExpandPaletteBox( QComboBox* box, const ColourShading& palette )
 {
-  vector<Colour> colours = palette.getColourShading();
-
-  int nr_colours = colours.size();
-  if ( nr_colours == 0 )
+  const std::vector<Colour>& colours = palette.getColourShading();
+  if (colours.empty())
     return;
+
+  const int nr_colours = colours.size();
   int maxwidth=20;
   int step = nr_colours/maxwidth+1;
   int factor = maxwidth/(nr_colours/step);
   int width = (nr_colours/step) * factor;
-  QPixmap* pmap = new QPixmap( width, 20 );
+  std::unique_ptr<QPixmap> pmap(new QPixmap(width, 20));
   QPainter qp;
-  qp.begin( pmap );
+  qp.begin(pmap.get());
   for( int j=0; j<nr_colours; j+=step ){
-    QColor pixcolor=QColor(colours[j].R(),
-        colours[j].G(),
-        colours[j].B() );
-
-    qp.fillRect( j*factor,0,factor,20,pixcolor);
+    qp.fillRect(j * factor, 0, factor, 20, diutil::QC(colours[j]));
   }
-
   qp.end();
 
   QIcon qicon( *pmap );
   QString qs = QString::fromStdString(palette.Name());
   box->addItem(qicon,qs);
-  delete pmap;
-  pmap=0;
 }
 
-/*********************************************/
-QComboBox* PatternBox(QWidget* parent, const vector<Pattern::PatternInfo>& patternInfo,
-    bool Enabled, int defItem, const std::string& firstItem, bool name)
+QComboBox* PatternBox(QWidget* parent, const std::vector<Pattern::PatternInfo>& patternInfo, bool Enabled, int defItem, const std::string& firstItem, bool name)
 {
   QComboBox* box = new QComboBox( parent );
 
@@ -410,19 +363,13 @@ static ushort lineStipplePattern(const QString &pattern)
   return p;
 }
 
-/*********************************************/
 void installLinetypes(QComboBox* box)
 {
-  vector<std::string> slinetypes = Linetype::getLinetypeInfo();
-  const int nr_linetypes= slinetypes.size();
-  for (int i=0; i<nr_linetypes; i++) {
-    size_t k1= slinetypes[i].find_first_of('[',0);
-    size_t k2= slinetypes[i].find_first_of(']',0);
-    std::string pattern = "- - - - - - - - ";
-    if (k2-k1-1 >= 16)
-      pattern = slinetypes[i].substr(k1+1,16);
-    std::auto_ptr<QPixmap> pmapLinetype(linePixmap(pattern, 3));
-    box->addItem(*pmapLinetype, "", lineStipplePattern(QString::fromStdString(pattern)));
+  const std::vector<std::string>& slinetypenames = Linetype::getLinetypeNames();
+  for (const std::string& ltname : slinetypenames) {
+    const Linetype lt(ltname); // this makes a copy after looking up in the list of line types
+    const QPixmap pmapLinetype(linePixmap(lt, 3));
+    box->addItem(pmapLinetype, "", lt.bmap);
   }
 }
 
@@ -434,12 +381,11 @@ QComboBox* LinetypeBox( QWidget* parent, bool Enabled, int defItem)
   return box;
 }
 
-/*********************************************/
 void installLinewidths(QComboBox* box, int nr_linewidths)
 {
   for (int i=0; i < nr_linewidths; i++) {
-    std::auto_ptr<QPixmap> pmapLinewidth(linePixmap("x", i+1));
-    box->addItem(*pmapLinewidth, QString("  %1").arg(i+1), i + 1);
+    QPixmap pmapLinewidth(linePixmap(i+1));
+    box->addItem(pmapLinewidth, QString("  %1").arg(i+1), i + 1);
   }
 }
 
@@ -451,18 +397,16 @@ QComboBox* LinewidthBox(QWidget* parent, bool Enabled, int nr_linewidths, int de
   return box;
 }
 
-/*********************************************/
 void ExpandLinewidthBox(QComboBox* box, int new_nr_linewidths)
 {
   const int current_nr_linewidths = box->count();
   for (int i=current_nr_linewidths; i < new_nr_linewidths; i++) {
-    std::auto_ptr<QPixmap> pmapLinewidth(linePixmap("x", i+1));
+    QPixmap pmapLinewidth(linePixmap(i+1));
     QString label = QString("  %1").arg(i+1);
-    box->addItem(*pmapLinewidth, label, i + 1);
+    box->addItem(pmapLinewidth, label, i + 1);
   }
 }
 
-/*********************************************/
 QComboBox* PixmapBox(QWidget* parent, std::vector<std::string>& markerName)
 {
   /* Image support in Qt
@@ -482,7 +426,7 @@ XPM X11 Pixmap Read/write
 
   ImageGallery ig;
 
-  vector<std::string> name;
+  std::vector<std::string> name;
   ig.ImageNames(name,ImageGallery::marker);
 
   int n=name.size();
@@ -534,7 +478,6 @@ XPM X11 Pixmap Read/write
   return box;
 }
 
-/*********************************************/
 QLCDNumber* LCDNumber( uint numDigits, QWidget * parent)
 {
   QLCDNumber* lcdnum = new QLCDNumber( numDigits, parent );
@@ -544,8 +487,6 @@ QLCDNumber* LCDNumber( uint numDigits, QWidget * parent)
   return lcdnum;
 }
 
-
-/*********************************************/
 QSlider* Slider( int minValue, int maxValue, int pageStep, int value,
     Qt::Orientation orient, QWidget* parent, int width )
 {
@@ -559,7 +500,6 @@ QSlider* Slider( int minValue, int maxValue, int pageStep, int value,
   return slider;
 }
 
-/*********************************************/
 QSlider* Slider(int minValue, int maxValue, int pageStep, int value,
     Qt::Orientation orient, QWidget* parent)
 {
@@ -573,50 +513,44 @@ QSlider* Slider(int minValue, int maxValue, int pageStep, int value,
   return slider;
 }
 
-
-/*********************************************/
-void listWidget(QListWidget* listwidget, const std::vector<std::string>& vstr, int defItem)
+QPixmap linePixmap(int linewidth)
 {
-  if( listwidget->count() )
-    listwidget->clear();
-
-  for( unsigned int i=0; i<vstr.size(); i++ ){
-    listwidget->addItem( QString::fromStdString(vstr[i]) );
-  }
-
-  if( defItem> -1 ) listwidget->setCurrentRow( defItem );
+  return linePixmap(Linetype("solid"), linewidth, Colour("black"));
 }
 
-/*********************************************/
-QPixmap* linePixmap(const std::string& pattern, int linewidth)
+QPixmap linePixmap(const Linetype& pattern, int linewidth)
+{
+  return linePixmap(pattern, linewidth, Colour("black"));
+}
+
+QPixmap linePixmap(const Linetype& lt, int linewidth, const Colour& col)
 {
   // make a 32x20 pixmap of a linepattern of length 16 (where ' ' is empty)
 
+  char xpmcolor[] = ". c 0000000";
+  snprintf(xpmcolor, sizeof(xpmcolor), ". c #%02x%02x%02x", col.R(), col.G(), col.B());
+
   std::string xpmEmpty= "################################";
   std::string xpmLine=  "................................";
-  int i;
-  int lw= linewidth;
-  if (lw<1)  lw=1;
-  if (lw>20) lw=20;
+  const int lw = std::min(std::max(linewidth, 1), 20);
 
-  if (pattern.length()>=16) {
-    for (i=0; i<16; i++)
-      if (pattern[i]==' ') xpmLine[16+i]= xpmLine[i]= '#';
-  }
-
-  int l1= 10 - lw/2;
-  int l2= l1 + lw;
+  for (size_t i=0; i<16; i++)
+    xpmLine[16+i] = xpmLine[i]= lt.bit(15-i) ? ':' : '#';
 
   const char** xpmData= new const char*[3+20];
   xpmData[0]= "32 20 2 1";
-  xpmData[1]= ". c #000000";
+  xpmData[1]= xpmcolor;
   xpmData[2]= "# c None";
 
-  for (i=0;  i<l1; i++) xpmData[3+i]= xpmEmpty.c_str();
-  for (i=l1; i<l2; i++) xpmData[3+i]= xpmLine.c_str();
-  for (i=l2; i<20; i++) xpmData[3+i]= xpmEmpty.c_str();
+  const int l1= 10 - lw/2, l2= l1 + lw;
+  for (int i=0;  i<l1; i++)
+    xpmData[3+i]= xpmEmpty.c_str();
+  for (int i=l1; i<l2; i++)
+    xpmData[3+i]= xpmLine.c_str();
+  for (int i=l2; i<20; i++)
+    xpmData[3+i]= xpmEmpty.c_str();
 
-  QPixmap* pmap= new QPixmap(xpmData);
+  QPixmap pmap(xpmData);
 
   delete[] xpmData;
 
@@ -684,6 +618,13 @@ void addShortcutToTooltip(QAction* action)
     QString tt = action->toolTip();
     diutil::appendText(tt, qApp->translate("QtUtility", "Shortcut: %1").arg(sc), "\n");
     action->setToolTip(tt);
+  }
+}
+
+void setTabOrder(const std::vector<QWidget*>& widgets_in_order)
+{
+  for (size_t i = 1; i < widgets_in_order.size(); ++i) {
+    QWidget::setTabOrder(widgets_in_order[i - 1], widgets_in_order[i]);
   }
 }
 

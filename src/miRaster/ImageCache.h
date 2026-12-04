@@ -1,9 +1,7 @@
 /*
   ImageCache
 
-  $Id: satimg.h 3 2007-09-13 08:15:31Z juergens $
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,22 +25,23 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-
 /*
  * PURPOSE:
  * Header file for ImageCache.
  *
  * AUTHOR:
- * Stefan Fagerstr�m, stefan.fagerstrom@smhi.se, 10/09/2009
+ * Stefan Fagerstrøm, stefan.fagerstrom@smhi.se, 10/09/2009
  */
 
 #ifndef _IMAGECACHE_H
 #define	_IMAGECACHE_H
 
+#include <condition_variable>
 #include <map>
-#include <boost/thread.hpp>
-#include <boost/shared_ptr.hpp>
-#include <boost/thread/condition.hpp>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
 
 class ImageCache
 {
@@ -50,19 +49,18 @@ private:
   struct Item {
     uint8_t* data;
     int length;
-	time_t time_stamp;
+    time_t time_stamp;
   };
 
   volatile bool stop;
   std::string cacheFilePath;
   std::map<std::string, Item> mCache;
   bool useMem;
-  boost::shared_ptr<boost::thread> m_thread;
-  boost::mutex m_mutex;
-  boost::condition cond;
+  std::shared_ptr<std::thread> m_thread;
+  std::mutex m_mutex;
+  std::condition_variable cond;
   static bool init;
   static ImageCache* instance;
-
 
   ImageCache(std::string path);
   void cleanCache();
@@ -75,24 +73,18 @@ private:
 
 
 public:
-    ~ImageCache();
+  ~ImageCache();
 
-    /**
-     * Set cacheFilPath
-     */
-    void setCacheFilePath(const std::string& path);
-/**
- * Read file from cache
- */
-    bool getFromCache(const std::string& fileName, uint8_t* image);
-/**
- * Put file in cache.
- */
+  /** Set cacheFilPath    */
+  void setCacheFilePath(const std::string& path);
+
+  /** Read file from cache */
+  bool getFromCache(const std::string& fileName, uint8_t* image);
+
+  /** Put file in cache. */
   bool putInCache(const std::string& fileName, uint8_t* data, int length);
 
   static ImageCache* getInstance();
 };
 
-
-#endif	/* _IMAGECACHE_H */
-
+#endif /* _IMAGECACHE_H */

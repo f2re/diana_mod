@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,44 +27,42 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diField.h"
+
 #include "diGridConverter.h"
+#include "util/diUnitsConverter.h"
 
 #define MILOGGER_CATEGORY "diField.Field"
 #include "miLogger/miLogging.h"
 
-using namespace std;
 using namespace miutil;
 
 Field::Field()
-  : data(0),
-allDefined(true),level(0), idnum(0),
-forecastHour(0), aHybrid(-1.),bHybrid(-1.), discontinuous(false),
-numSmoothed(0), gridChanged(false), difference(false),
-turnWaveDirection(false), isPartOfCache(false)
+    : data(0)
+    , level(0)
+    , idnum(0)
+    , forecastHour(0)
+    , aHybrid(-1.)
+    , bHybrid(-1.)
+    , numSmoothed(0)
+    , turnWaveDirection(false)
+    , vectorProjectionLonLat(false)
+    , defined_(miutil::NONE_DEFINED)
 {
   METLIBS_LOG_SCOPE();
-  lastAccessed = miTime::nowTime();
-}
-
-Field::Field(const Field &rhs)
-  : data(0)
-{
-  METLIBS_LOG_SCOPE();
-  memberCopy(rhs);
 }
 
 Field::~Field()
 {
   METLIBS_LOG_SCOPE();
-  if (isPartOfCache)
-    METLIBS_LOG_ERROR("Somebody tries to delete a Field owned by Cache!");
-
   cleanup();
+}
+
+Field::Field(const Field& rhs)
+    : data(0)
+{
+  METLIBS_LOG_SCOPE();
+  memberCopy(rhs);
 }
 
 Field& Field::operator=(const Field &rhs)
@@ -75,29 +73,12 @@ Field& Field::operator=(const Field &rhs)
   return *this;
 }
 
-bool Field::operator==(const Field &rhs) const
-{
-  return area == rhs.area;
-}
-
-bool Field::operator!=(const Field &rhs) const
-{
-  return !(*this == rhs);
-}
-
 void Field::shallowMemberCopy(const Field& rhs)
 {
   METLIBS_LOG_SCOPE();
 
-  // the isPartOfCache variable is always false in copy actions.
-  // the Cache is (as a friend) the only instance to set this
-  // marker to true... copying a field outside the cache is possible
-  // sets this marker to false
-  isPartOfCache=false;
-  lastAccessed=miTime::nowTime();
-
   area= rhs.area;
-  allDefined= rhs.allDefined;
+  defined_ = rhs.defined_;
   level= rhs.level;
   idnum= rhs.idnum;
   forecastHour= rhs.forecastHour;
@@ -106,14 +87,13 @@ void Field::shallowMemberCopy(const Field& rhs)
 
   aHybrid= rhs.aHybrid;
   bHybrid= rhs.bHybrid;
-  discontinuous= rhs.discontinuous;
   palette= rhs.palette;
   unit = rhs.unit;
 
   numSmoothed= rhs.numSmoothed;
-  gridChanged= rhs.gridChanged;
   validFieldTime= rhs.validFieldTime;
   turnWaveDirection= rhs.turnWaveDirection;
+  vectorProjectionLonLat = rhs.vectorProjectionLonLat;
 
   name= rhs.name;
   text= rhs.text;
@@ -130,88 +110,29 @@ void Field::shallowMemberCopy(const Field& rhs)
 void Field::memberCopy(const Field& rhs)
 {
   METLIBS_LOG_SCOPE();
-
-  // the isPartOfCache variable is always false in copy actions.
-  // the Cache is (as a friend) the only instance to set this
-  // marker to true... copying a field outside the cache is possible
-  // sets this marker to false
-  isPartOfCache=false;
-  lastAccessed=miTime::nowTime();
-
-  if (area.nx != rhs.area.nx || area.ny != rhs.area.ny) {
+  const int rhs_size = rhs.area.gridSize();
+  if (area.gridSize() != rhs_size) {
     delete[] data;
-    data= 0;
+    data = 0;
+  }
+  if (!data && rhs_size) {
+    data = new float[rhs_size];
+    METLIBS_LOG_DEBUG(LOGVAL(data) << LOGVAL(rhs_size));
   }
 
-  const int fsize = rhs.area.gridSize();
-  if (!data && fsize)
-    data= new float[fsize];
-
-  for (int i=0; i<fsize; i++)
+  for (int i = 0; i < rhs_size; i++)
     data[i] = rhs.data[i];
 
-  area=           rhs.area;
-  allDefined=     rhs.allDefined;
-  level=          rhs.level;
-  idnum=          rhs.idnum;
-  forecastHour=   rhs.forecastHour;
-  validFieldTime= rhs.validFieldTime;
-  analysisTime=   rhs.analysisTime;
-
-  aHybrid=        rhs.aHybrid;
-  bHybrid=        rhs.bHybrid;
-  unit =          rhs.unit;
-  discontinuous =rhs.discontinuous;
-  palette       =rhs.palette;
-
-  numSmoothed=    rhs.numSmoothed;
-  gridChanged=    rhs.gridChanged;
-  validFieldTime= rhs.validFieldTime;
-  turnWaveDirection= rhs.turnWaveDirection;
-
-  name=           rhs.name;
-  text=           rhs.text;
-  fulltext=       rhs.fulltext;
-  modelName=      rhs.modelName;
-  paramName=      rhs.paramName;
-  fieldText=      rhs.fieldText;
-  leveltext=      rhs.leveltext;
-  idnumtext=      rhs.idnumtext;
-  progtext=       rhs.progtext;
-  timetext=       rhs.timetext;
+  shallowMemberCopy(rhs);
 }
 
 // estimate the size of this particular field in bytes
 
-long Field::bytesize()
+void Field::checkDefined()
 {
-  long bytes=0;
-
-  // data
-  bytes+= area.gridSize()*sizeof(float);
-
-  // numSmoothed;forecastHour
-  bytes+= 2*sizeof(int);
-
-  // aHybrid;bHybrid
-  bytes+= 2*sizeof(float);
-
-  // allDefined;gridChanged;difference;
-  bytes+= 3*sizeof(bool);
-
-  // validFieldTime;analysisTime;
-  bytes+= 2*sizeof(miTime);
-
-  // all strings
-  bytes+= (name.length()+text.length()+fulltext.length()+modelName.length()+paramName.length()
-      +fieldText.length()+leveltext.length()+idnumtext.length()
-      +progtext.length()+timetext.length()) * sizeof(char);
-
-  // the area
-  bytes+= sizeof(Area);
-
-  return bytes;
+  defined_ = miutil::checkDefined(data, area.gridSize());
 }
+
 
 void Field::reserve(int xdim, int ydim)
 {
@@ -220,8 +141,21 @@ void Field::reserve(int xdim, int ydim)
   area.nx = xdim;
   area.ny = ydim;
 
-  if (area.nx>0 && area.ny>0)
-    data= new float[area.gridSize()];
+  fill(miutil::UNDEF);
+}
+
+void Field::fill(float v)
+{
+  defined_ = (v == miutil::UNDEF) ? miutil::NONE_DEFINED : miutil::ALL_DEFINED;
+  if (area.nx>0 && area.ny>0) {
+    if (!data)
+      data = new float[area.gridSize()];
+    std::fill(data, data+area.gridSize(), v);
+  } else {
+    defined_ = miutil::NONE_DEFINED;
+    delete[] data;
+    data = 0;
+  }
 }
 
 void Field::cleanup()
@@ -232,7 +166,7 @@ void Field::cleanup()
   delete[] data;
   data= 0;
 
-  allDefined= true;
+  defined_ = miutil::NONE_DEFINED;
   numSmoothed= 0;
 }
 
@@ -241,16 +175,31 @@ bool Field::subtract(const Field &rhs)
   if (area != rhs.area)
     return false;
 
-  const int fsize = area.gridSize();
-  const bool ad = (allDefined && rhs.allDefined);
-  for (int i=0; i<fsize; i++) {
-    if (ad || (data[i] != fieldUndef && rhs.data[i] != fieldUndef)) {
+  if (defined_ == miutil::NONE_DEFINED)
+    return true; // no change
+
+  const size_t fsize = area.gridSize();
+  if (rhs.defined_ == miutil::NONE_DEFINED) {
+    fill(miutil::UNDEF);
+    return true;
+  }
+
+  if ((unit.empty() != rhs.unit.empty()) || !diutil::unitsIdentical(unit, rhs.unit)) {
+    METLIBS_LOG_WARN("subtracting field with unit '" << rhs.unit << "' from field with unit '" << unit << "'");
+    unit.clear();
+  }
+
+  const bool ad = (allDefined() && rhs.allDefined());
+  size_t n_undefined = 0;
+  for (size_t i=0; i<fsize; i++) {
+    if (ad || (data[i] != miutil::UNDEF && rhs.data[i] != miutil::UNDEF)) {
       data[i] -= rhs.data[i];
     } else {
-      data[i] = fieldUndef;
-      allDefined = false;
+      data[i] = miutil::UNDEF;
+      n_undefined += 1;
     }
   }
+  defined_ = miutil::checkDefined(n_undefined, fsize);
   return true;
 }
 
@@ -407,27 +356,18 @@ bool Field::smooth(int nsmooth)
   if (nsmooth<1)
     return true;
 
-  float *work = new float[area.gridSize()];
-  float *worku1 = 0;
-  float *worku2 = 0;
+  std::unique_ptr<float[]> work(new float[area.gridSize()]);
+  std::unique_ptr<float[]> worku1, worku2;
 
-  if (!allDefined) {
-    worku1= new float[area.gridSize()];
-    worku2= new float[area.gridSize()];
+  if (!allDefined()) {
+    worku1 = std::unique_ptr<float[]>(new float[area.gridSize()]);
+    worku2 = std::unique_ptr<float[]>(new float[area.gridSize()]);
   }
 
-  bool res= smooth(nsmooth, work, worku1, worku2);
-
-  delete[] work;
-  delete[] worku1;
-  delete[] worku2;
-
-  return res;
+  return smooth(nsmooth, work.get(), worku1.get(), worku2.get());
 }
 
-
-bool Field::smooth(int nsmooth, float *work,
-    float *worku1, float *worku2)
+bool Field::smooth(int nsmooth, float* work, float* worku1, float* worku2)
 {
   //  Low-bandpass filter, removing short wavelengths
   //  (not a 2nd or 4th order Shapiro filter)
@@ -454,7 +394,7 @@ bool Field::smooth(int nsmooth, float *work,
   if (nsmooth==0)
     return true;
 
-  if (allDefined && nsmooth>0) {
+  if (allDefined() && nsmooth>0) {
 
     for (n=0; n<nsmooth; n++) {
 
@@ -483,7 +423,7 @@ bool Field::smooth(int nsmooth, float *work,
 
   } else {
 
-    if (!allDefined) {
+    if (!allDefined()) {
       // loops extended, no problem
       for (i=1; i<size-1; ++i)
         worku1[i] = (data[i-1]!=fieldUndef && data[i]  !=fieldUndef
@@ -596,7 +536,7 @@ bool Field::interpolate(int npos, const float *xpos, const float *ypos,
       if (j>area.ny-1) j=area.ny-1;
       zpos[n]= data[j*area.nx+i];
     }
-  } else if (allDefined) {
+  } else if (allDefined()) {
     if (interpoltype == I_BILINEAR) {
       for (n=0; n<npos; ++n) {
         x=xpos[n];
@@ -817,15 +757,14 @@ bool Field::interpolate(int npos, const float *xpos, const float *ypos,
   return true;
 }
 
-
-bool Field::changeGrid(const GridArea& anew, const std::string& demands)
+bool Field::changeGrid(GridConverter& gc, const GridArea& anew, bool fine_interpolation)
 {
   /*
    * PURPOSE:    change the grid by interplation in original field
    * ALGORITHM:
    * ARGUMENTS:
-   *    demands= "fine.interpolation"   : bessel interp. (default)
-   *    demands= "simple.interpolation" : bilinear interp.
+   *    fine_interpolation == true:   bessel interp.
+   *    fine_interpolation == false : bilinear interp.
    */
   METLIBS_LOG_SCOPE();
   if (!data)
@@ -834,48 +773,29 @@ bool Field::changeGrid(const GridArea& anew, const std::string& demands)
   if (area == anew)
     return true;
 
-  size_t l= demands.length();
-  InterpolationType interpoltype = I_BESSEL;
-  if (demands.find("simple.interpolation",0)<l)
-    interpoltype = I_BILINEAR;
-
-  int nxnew= int(anew.R().width() /anew.resolutionX+0.5)+1;
-  int nynew= int(anew.R().height()/anew.resolutionY+0.5)+1;
-
-  if (nxnew<2 || nynew<2)
+  if (anew.nx < 2 || anew.ny < 2)
     return false;
 
-  float *newdata= new float[nxnew*nynew];
+  const size_t npos = anew.gridSize();
 
-  float *x, *y;
-  GridConverter gc;
-  gc.getGridPoints(anew, area, false, &x, &y);
+  Points_cp p = gc.getGridPoints(anew, area, false);
+  std::unique_ptr<float[]> x(new float[npos]), y(new float[npos]);
+  std::copy(p->x, p->x + npos, x.get());
+  std::copy(p->y, p->y + npos, y.get());
+  convertToGrid(npos, x.get(), y.get());
 
-  int ii = 0;
-  for (int iy = 0; iy < anew.ny; iy++) {
-    for (int ix = 0; ix < anew.nx; ix++) {
-      x[ii] /= area.resolutionX;
-      y[ii] /= area.resolutionY;
-      ii++;
-    }
-  }
-
-  if (!interpolate(anew.gridSize(), x, y, newdata, interpoltype)) {
-    delete[] newdata;
+  const InterpolationType interpoltype = fine_interpolation ? I_BESSEL : I_BILINEAR;
+  std::unique_ptr<float[]> newdata(new float[npos]);
+  if (!interpolate(npos, x.get(), y.get(), newdata.get(), interpoltype)) {
     METLIBS_LOG_ERROR("Interpolation failure");
     return false;
   }
 
   delete[] data;
-  data = newdata;
+  data = newdata.release();
   area = anew;
 
-  int i=0;
-  while (i<area.gridSize() && data[i]!=fieldUndef)
-    i++;
-  allDefined= (i==area.gridSize());
-
-  gridChanged= true;
+  checkDefined();
 
   return true;
 }
@@ -883,34 +803,15 @@ bool Field::changeGrid(const GridArea& anew, const std::string& demands)
 void Field::convertToGrid(int npos, float* xpos, float* ypos) const
 {
   for (int i = 0; i < npos; i++) {
-    xpos[i] /= area.resolutionX;
-    ypos[i] /= area.resolutionY;
+    xpos[i] = area.toGridX(xpos[i]);
+    ypos[i] = area.toGridY(ypos[i]);
   }
 }
 
 void Field::convertFromGrid(int npos, float* xpos, float* ypos) const
 {
   for (int i = 0; i < npos; i++) {
-    xpos[i] *= area.resolutionX;
-    ypos[i] *= area.resolutionY;
+    xpos[i] = area.fromGridX(xpos[i]);
+    ypos[i] = area.fromGridY(ypos[i]);
   }
-}
-
-ostream& operator<<(ostream& output, const Field& f)
-{
-  return output
-      << "Name="      << f.name << " "
-      << "modelName=" << f.modelName << " "
-      << "paramName=" << f.paramName << endl
-
-      << "level="     << f.level << " "
-      << "idnum="     << f.idnum << endl
-
-      << "forcasthour="    << f.forecastHour << " "
-      << "validfieldtime=" << f.validFieldTime << " "
-      << "analysisTime="   << f.analysisTime << endl
-
-      << "datapointer=" << (long)f.data << " "
-      << "area.nx,area.ny=" << f.area.nx << "," << f.area.ny << " "
-      << "gridResolutionX,gridResolutionY=" << f.area.resolutionX << "," << f.area.resolutionY;
 }

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,49 +29,47 @@
 #ifndef diSatPlot_h
 #define diSatPlot_h
 
-#include "diPlot.h"
+#include "diSatPlotBase.h"
 
-#include "diRasterPlot.h"
-#include "diSat.h"
+#include "diArea.h"
+#include "diSatTypes.h"
+
+class Sat;
+class SatManager;
 
 /**
   \brief Plot satellite and radar images
 */
-class SatPlot : public Plot, protected RasterPlot {
+class SatPlot : public SatPlotBase
+{
 public:
-  SatPlot();
+  SatPlot(SatPlotCommand_cp cmd, SatManager* satm);
   ~SatPlot();
 
-  Sat *satdata;
+  void changeTime(const miutil::miTime& mapTime) override;
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
+  void plot(DiGLPainter* gl, PlotOrder zorder) override;
+  void getAnnotation(std::string&, Colour&) const override;
+  void getDataAnnotations(std::vector<std::string>& anno) const override;
 
-  void plot(DiGLPainter* gl, PlotOrder zorder);
-  void setData(Sat *);
-  void clearData();
-  Area& getSatArea()
-    { return satdata->area; }
-  double getGridResolutionX() const
-    { return satdata->area.resolutionX; }
-  double getGridResolutionY() const
-    { return satdata->area.resolutionY; }
-  void getSatAnnotation(std::string &, Colour &);
-  void getSatName(std::string &);
-  void getCalibChannels(std::vector<std::string>& channels );
-  ///get pixel value
-  void values(float x,float y, std::vector<SatValues>& satval);
-  ///get legend
-  bool getAnnotations(std::vector<std::string>& anno);
-  void setSatAuto(bool, const std::string&, const std::string&);
+  Sat* getData() { return satdata.get(); }
 
-protected:
-  StaticPlot* rasterStaticPlot() Q_DECL_OVERRIDE
-    { return getStaticPlot(); }
-  const GridArea& rasterArea() Q_DECL_OVERRIDE
-    { return satdata->area; }
-  QImage rasterScaledImage(const GridArea&, int scale) Q_DECL_OVERRIDE;
+  const GridArea& getSatArea() override;
+  void getCalibChannels(std::vector<std::string>& channels) const override;
+  void values(float x, float y, std::vector<SatValues>& satval) const override;
 
 private:
-  SatPlot(const SatPlot &rhs);  // not implemented
-  SatPlot& operator=(const SatPlot &rhs); // not implemented
+  SatPlot(const SatPlot& rhs) = delete;
+  SatPlot& operator=(const SatPlot& rhs) = delete;
+
+  bool hasData() const;
+  void updateMapSatTransformation();
+
+private:
+  SatManager* satm_;
+  std::unique_ptr<Sat> satdata;
+  Projection mapP_;
+  Transformation_cp mapT_;
 };
 
 #endif

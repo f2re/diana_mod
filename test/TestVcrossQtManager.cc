@@ -40,27 +40,17 @@ namespace test {
 
 ManagerSlots::ManagerSlots(vcross::QtManager* manager)
 {
-  connect(manager, SIGNAL(fieldChangeBegin(bool)),
-      this, SLOT(onFieldChangeBegin(bool)));
-  connect(manager, SIGNAL(fieldAdded(int)),
-      this, SLOT(onFieldAdded(int)));
-  connect(manager, SIGNAL(fieldRemoved(int)),
-      this, SLOT(onFieldRemoved(int)));
-  connect(manager, SIGNAL(fieldOptionsChanged(int)),
-      this, SLOT(onFieldOptionsChanged(int)));
-  connect(manager, SIGNAL(fieldVisibilityChanged(int)),
-      this, SLOT(onFieldVisibilityChanged(int)));
-  connect(manager, SIGNAL(fieldChangeEnd()),
-      this, SLOT(onFieldChangeEnd()));
+  connect(manager, &vcross::QtManager::fieldChangeBegin, this, &ManagerSlots::onFieldChangeBegin);
+  connect(manager, &vcross::QtManager::fieldAdded, this, &ManagerSlots::onFieldAdded);
+  connect(manager, &vcross::QtManager::fieldRemoved, this, &ManagerSlots::onFieldRemoved);
+  connect(manager, &vcross::QtManager::fieldOptionsChanged, this, &ManagerSlots::onFieldOptionsChanged);
+  connect(manager, &vcross::QtManager::fieldVisibilityChanged, this, &ManagerSlots::onFieldVisibilityChanged);
+  connect(manager, &vcross::QtManager::fieldChangeEnd, this, &ManagerSlots::onFieldChangeEnd);
 
-  connect(manager, SIGNAL(crossectionListChanged()),
-      this, SLOT(onCrossectionListChanged()));
-  connect(manager, SIGNAL(crossectionIndexChanged(int)),
-      this, SLOT(onCrossectionIndexChanged(int)));
-  connect(manager, SIGNAL(timeListChanged()),
-      this, SLOT(onTimeListChanged()));
-  connect(manager, SIGNAL(timeIndexChanged(int)),
-      this, SLOT(onTimeIndexChanged(int)));
+  connect(manager, &vcross::QtManager::crossectionListChanged, this, &ManagerSlots::onCrossectionListChanged);
+  connect(manager, &vcross::QtManager::crossectionIndexChanged, this, &ManagerSlots::onCrossectionIndexChanged);
+  connect(manager, &vcross::QtManager::timeListChanged, this, &ManagerSlots::onTimeListChanged);
+  connect(manager, &vcross::QtManager::timeIndexChanged, this, &ManagerSlots::onTimeIndexChanged);
 
   reset();
 }
@@ -183,16 +173,20 @@ TEST(TestVcrossQtManager, Script)
   ASSERT_EQ(1, reftimes.size());
   EXPECT_EQ(AROME1_RT, reftimes.front());
 
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK),
-      "colour=red line.interval=0.2", 0);
+  miutil::KeyValue_v opts;
+  miutil::add(opts, "colour", "red");
+  miutil::add(opts, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), opts, 0);
   EXPECT_EQ(1, ms.added.size());
   EXPECT_EQ(1, ms.cslist);
   EXPECT_EQ(1, ms.csindex);
   ms.reset();
 
 
-  string_v select;
-  select.push_back("VCROSS model="+MODEL+" field="+VIND+" colour=blue");
+  std::vector<miutil::KeyValue_v> select(1);
+  select.back().push_back(miutil::KeyValue("model", MODEL));
+  select.back().push_back(miutil::KeyValue("field", VIND));
+  select.back().push_back(miutil::KeyValue("colour", "blue"));
   manager.selectFields(select);
 
   EXPECT_TRUE(ms.beginScript);
@@ -211,7 +205,7 @@ TEST(TestVcrossQtManager, Script)
     ms.reset();
   }
 
-  manager.updateField(0, "colour=green");
+  manager.updateField(0, miutil::KeyValue_v(1, miutil::KeyValue("colour", "green")));
   EXPECT_EQ(1, ms.options.size());
   ms.reset();
 }
@@ -226,8 +220,10 @@ TEST(TestVcrossQtManager, Reftime)
   ASSERT_EQ(4, reftimes.size());
 
   const vcross::QtManager::vctime_t AROME2_RT1(AROME2_RTT[1]);
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME2_RT1, TEMPK),
-      "colour=red line.interval=0.2", 0);
+  miutil::KeyValue_v opts0;
+  miutil::add(opts0, "colour", "red");
+  miutil::add(opts0, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME2_RT1, TEMPK), opts0, 0);
   EXPECT_EQ(1, ms.added.size());
   EXPECT_EQ(1, ms.cslist);
   EXPECT_EQ(1, ms.csindex);
@@ -235,8 +231,11 @@ TEST(TestVcrossQtManager, Reftime)
   EXPECT_EQ(AROME2_RTT[1], manager.getReftimeAt(0).isoTime());
 
 
-  string_v select;
-  select.push_back("VCROSS model="+MODEL+" refhour=12 field="+VIND+" colour=blue");
+  std::vector<miutil::KeyValue_v> select(1);
+  select.back().push_back(miutil::KeyValue("model", MODEL));
+  select.back().push_back(miutil::KeyValue("refhour", "12"));
+  select.back().push_back(miutil::KeyValue("field", VIND));
+  select.back().push_back(miutil::KeyValue("colour", "blue"));
   manager.selectFields(select);
 
   EXPECT_TRUE(ms.beginScript);
@@ -255,7 +254,7 @@ TEST(TestVcrossQtManager, Reftime)
     ms.reset();
   }
 
-  manager.updateField(0, "colour=green");
+  manager.updateField(0, miutil::KeyValue_v(1, miutil::KeyValue("colour", "green")));
   EXPECT_EQ(1, ms.options.size());
   ms.reset();
 
@@ -270,9 +269,20 @@ TEST(TestVcrossQtManager, MoveFields)
 
   manager.getModelReferenceTimes(MODEL);
 
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), "colour=red line.interval=0.2", 0);
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, VIND),  "colour=blue", 1);
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPC), "colour=green line.interval=0.2", 2);
+  miutil::KeyValue_v opts0;
+  miutil::add(opts0, "colour", "red");
+  miutil::add(opts0, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), opts0, 0);
+
+  miutil::KeyValue_v opts1;
+  miutil::add(opts1, "colour", "blue");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, VIND),  opts1, 1);
+
+  miutil::KeyValue_v opts2;
+  miutil::add(opts2, "colour", "green");
+  miutil::add(opts2, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPC), opts2, 2);
+
   EXPECT_EQ(3, ms.added.size());
   EXPECT_EQ(1, ms.cslist);
   EXPECT_EQ(1, ms.csindex);
@@ -318,10 +328,18 @@ TEST(TestVcrossQtManager, DuplicateFields)
 
   manager.getModelReferenceTimes(MODEL);
 
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), "colour=red line.interval=0.2", 0);
+  miutil::KeyValue_v opts0;
+  miutil::add(opts0, "colour", "red");
+  miutil::add(opts0, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), opts0, 0);
+
   ms.reset();
 
-  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), "colour=blue line.interval=0.2", 1);
+  miutil::KeyValue_v opts1;
+  miutil::add(opts1, "colour", "blue");
+  miutil::add(opts1, "line.interval", "0.2");
+  manager.addField(vcross::QtManager::PlotSpec(MODEL, AROME1_RT, TEMPK), opts1, 1);
+
   EXPECT_EQ(1, ms.added.size());
   EXPECT_EQ(0, ms.cslist);
   EXPECT_EQ(0, ms.csindex);

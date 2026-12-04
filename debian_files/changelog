@@ -1,4 +1,1388 @@
-diana (3.39.0~rc3-1) unstable; urgency=low
+diana-3.59 (3.59.3-1) unstable; urgency=low
+
+  * BUFR: ignore national station number if it is missing
+  * Removed links to https://wiki.met.no/diana/start
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 10 Apr 2026 12:12:06 +0200
+
+diana-3.59 (3.59.2-1) unstable; urgency=low
+
+  * changed from WARN to INFO
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 07 Aug 2025 19:10:10 +0200
+
+diana-3.59 (3.59.1-1) unstable; urgency=low
+
+  * building noble, removing bionic and focal
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 01 Aug 2025 09:17:54 +0200
+
+diana-3.57 (3.59.0-2) unstable; urgency=low
+
+  * fimex 2.0
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 07 May 2024 20:38:44 +0200
+
+diana-3.57 (3.59.0-1) unstable; urgency=low
+
+  * bdiana - settime - obey timediff
+  * bdiana - new settime option setttime=HH:MM:SS will add current date
+  * Satellite  METLIBS_LOG - change from WARN to INFO if some of the data sources are missing
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 07 May 2024 08:55:20 +0200
+
+diana-3.57 (3.59.0~a1-3) unstable; urgency=low
+
+  * build test
+
+ -- juergens <juergens@met.no>  Fri, 01 Mar 2024 12:12:17 +0100
+
+diana-3.57 (3.59.0~a1-1) unstable; urgency=low
+
+  * Removed raise() in vprof/vcross/spectrum
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 14 Feb 2024 10:26:05 +0100
+
+diana-3.57 (3.58.0-1) unstable; urgency=low
+
+  * fix caching in ObsReaderAscii
+  * fix detection of pre-calculated vcross data
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Sun, 10 Dec 2023 21:09:16 +0100
+
+diana-3.57 (3.58.0~rc1-1) unstable; urgency=low
+
+  * Revert "ObsReaderAscii: cache parameters and annotations"
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 02 Oct 2023 16:36:56 +0200
+
+diana-3.57 (3.58.0~a3-1) unstable; urgency=low
+
+  * bugfix mosaic files
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 09 Aug 2023 16:22:12 +0200
+
+diana-3.57 (3.58.0~a2-1) unstable; urgency=low
+
+  * MovieMaker - add option "loop 0" to createAnimatedGif
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 07 Aug 2023 19:04:16 +0200
+
+diana-3.57 (3.58.0~a1-1) unstable; urgency=low
+
+  * add framerate command to bdiana
+  * relax file structure requirements
+  * vcross-values-without-fimex
+  * sat-tiff-minor-improvements
+  * obs-ascii-cache-parameters
+  * restore-default-area
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 04 Aug 2023 09:20:33 +0200
+
+diana-3.57 (3.57.13-1) unstable; urgency=low
+
+  * initialize FimexIO::vectorProjectionLonLat
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 03 May 2023 08:00:08 +0200
+
+diana-3.57 (3.57.12-1) unstable; urgency=low
+
+  * suppress messages from proj
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 09 Feb 2023 08:00:08 +0100
+
+diana-3.57 (3.57.11-1) unstable; urgency=low
+
+  * add separate logger for messages from proj
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 26 Jan 2023 08:00:08 +0100
+
+diana-3.57 (3.57.10-1) unstable; urgency=low
+
+  * improve contour plot and map speed
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 17 Jan 2023 08:00:08 +0100
+
+diana-3.57 (3.57.9-1) unstable; urgency=low
+
+  * do not make black pixels transparent for geotiff sat images
+  * improve fimexio grid resolution
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 05 Jan 2023 08:00:08 +0100
+
+diana-3.57 (3.57.8-1) unstable; urgency=low
+
+  * norm_PJ must check that input is not null
+  * do not convert commandline var names to upper case
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 20 Dec 2022 08:00:08 +0100
+
+diana-3.57 (3.57.7-1) unstable; urgency=low
+
+  * bugfix FieldDialog::moveField
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 06 Dec 2022 08:00:08 +0100
+
+diana-3.57 (3.57.6-1) unstable; urgency=low
+
+  * rebuild view at end of QuickMenu::updateButton
+  * update field options from style dialog before copying
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 01 Dec 2022 08:00:08 +0100
+
+diana-3.57 (3.57.5-1) unstable; urgency=low
+
+  * accept line.interval=off
+  * merge setup and command options in bdiana
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 25 Nov 2022 08:00:08 +0100
+
+diana-3.57 (3.57.4-1) unstable; urgency=low
+
+  * contour: avoid integer overflow when checking level count
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 24 Nov 2022 08:00:08 +0100
+
+diana-3.57 (3.57.3-1) unstable; urgency=low
+
+  * field dialog: try again to solve line.interval/values conflict
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 22 Nov 2022 08:00:08 +0100
+
+diana-3.57 (3.57.2-1) unstable; urgency=low
+
+  * bugfix contour min/maxvalue_2
+  * bugfix fielddialog for contour1 / contour2
+  * quickmenus: re-enable setup options; add line.interval=0 if quickmenu contains only line.values
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 21 Nov 2022 08:00:08 +0100
+
+diana-3.57 (3.57.1-1) unstable; urgency=low
+
+  * do not use plot options from setup when loading a quickmenu
+  * streamlines: add back gui options for streamlines
+  * contour: try to solve zero.line problems
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 18 Nov 2022 08:00:08 +0100
+
+diana-3.57 (3.57.0-1) unstable; urgency=low
+
+  * improve selection of matrix sets for WMTS
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 14 Nov 2022 16:53:58 +0100
+
+diana-3.57 (3.57.0~rc10-1) unstable; urgency=low
+
+  * bugfix cold palette
+
+ -- Lisbeth Bergholt <lisbethb@met.no>  Sun, 23 Oct 2022 16:44:43 +0200
+
+diana-3.57 (3.57.0~rc9-1) unstable; urgency=low
+
+  * SMHI: update road obs classes
+  * bugfix palette in field dialog
+  * bugfix PlotOptions for "classes"
+  * bugfix PlotOptions for "enabled"
+  * bugfix proj 8
+  * bugfix vcross time conversion
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 04 Oct 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc8-1) unstable; urgency=low
+
+  * bugfix: eqc projection is not geographic
+  * bugfix: WMS angular units
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 27 Sep 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc7-1) unstable; urgency=low
+
+  * bugfix sat projection for values
+  * bugfix field dialog, do not round small numbers to 0
+  * bugfixes webmaps
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 20 Sep 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc6-1) unstable; urgency=low
+
+  * set tab order in field dialog
+  * prepare for fimex 1.9
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 14 Sep 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc5-1) unstable; urgency=low
+
+  *  bugfix FieldDialogStyle hour.diff / hour.offset
+  *  PlotOptions::table is a bool
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 08 Sep 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc4-1) unstable; urgency=low
+
+  *  bugfix reset field options
+  *  bugfix FIELD units
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 31 Aug 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc3-1) unstable; urgency=low
+
+  *  FimexIO inventory speedup
+  *  add random X-Request-Id in getFromHttp
+  *  improve OBS grpc
+  *  prepare for build on Ubuntu 22.04
+  *  make "other" FIELD options unique
+  *  bdiana - changed log message from WARN to INFO
+  *  read FIELD_PLOT setup from yaml
+  *  update user guide
+  *  avoid OBS crash after reading empty/broken setup
+  *  support geotiff hotine-oblique-mercator
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 30 Aug 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc2-1) unstable; urgency=low
+
+  * bugfix table annotations for log line values
+  * rotation of east-north vectors (vectorprojectionlonlat)
+  * sat geotiff: fix angular units
+  * improve resize behaviour of FieldDialog
+  * implement PlotOptions::diff
+  * apply field setup options in bdiana + EditManager, not in FieldPlot
+  * support for proj 6 api
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 30 Jun 2022 08:00:08 +0200
+
+diana-3.57 (3.57.0~rc1-1) unstable; urgency=low
+
+  * grpc obs reader and obs service
+  * streamlines
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 08 Mar 2022 08:00:08 +0100
+
+diana-3.57 (3.57.0~a1-1) unstable; urgency=low
+
+  * start diana 3.57
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 04 Mar 2022 08:00:08 +0100
+
+diana-3.56 (3.56.2-1) unstable; urgency=low
+
+  * bugfix trajectories
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 05 Jul 2021 08:00:08 +0200
+
+diana-3.56 (3.56.1-1) unstable; urgency=low
+
+  * avoid segfault when <OBSERVATION_FILES> is empty
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 01 Jul 2021 08:00:08 +0200
+
+diana-3.56 (3.56.0-1) unstable; urgency=low
+
+  * Operational version
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 21 Jun 2021 08:30:38 +0200
+
+diana-3.56 (3.56.0~rc3-1) unstable; urgency=low
+
+  * always use scrollbar in map area and field reference time combo boxes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 11 Jun 2021 08:00:08 +0200
+
+diana-3.56 (3.56.0~rc2-1) unstable; urgency=low
+
+  * status buttons: colour depends on checked state
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 09 Jun 2021 08:00:08 +0200
+
+diana-3.56 (3.56.0~rc1-1) unstable; urgency=low
+
+  * - plot status: coloured buttons in GUI, bdiana has fail_on_data_error
+  * - errors from reading observations propagate to OBS plot
+  * - wmsclient: select WMS CRS by distortion
+  * - wmsclient: handle malformed time intervals
+  * - bugfixes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 07 Jun 2021 08:00:08 +0200
+
+diana-3.53 (3.55.0-1) unstable; urgency=low
+
+  * Operational version
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 16 Mar 2021 19:41:50 +0100
+
+diana-3.53 (3.55.0~rc2-1) unstable; urgency=low
+
+  * FieldDialog - ignore vcoord mismach
+  * Fix vc_type
+  * vprof bugfix separate horizontal wind columns
+  * vprof - bugfix cotrails in VprofBoxPT
+  * bugfix reference times update for quickmenus
+  * add timestep function mean_of_fields
+  * write logfile / docstate before closing
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 17 Feb 2021 10:41:00 +0100
+
+diana-3.53 (3.55.0~rc1-1) unstable; urgency=low
+
+  * Bugfix - do not show values for mosaic pictures
+  * Removed the functions temp_c2k and temp_k2c
+  * FimexIO: use same CS for hybrid as for slice builder
+  * FimexIO: check that requested time is available
+  * simplified translation from plotname to variable_name
+  * addComputedParameters - restrictions on hybrid functions
+  * Legend - changed FieldPlot::getTableAnnotations
+  * stop supporting 'temp_?2?_possibly' functions
+  * clear output unit after +-*/ except for +- with identical units or constants
+  * GridCollection: cache for getFieldPlotInfo
+  * separate reftimelist update and retrieval to avoid CachedGridIO::clear()
+  * add simple cache for GridIO
+  * add FieldPlotInfo::units
+  * add FieldPlotInfo::time_axis
+  * geotiff - several fixes
+  * allow creating Projection from WKT
+  * use Projection objects in most sat classes
+  * vcross height + altitude support
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 26 Jan 2021 10:00:36 +0100
+
+diana-3.53 (3.54.0~rc4-1) unstable; urgency=low
+
+  * bugfix StringSliderControl: set pagestep to 1
+  * example diana.setup: update MEPS and thredds url
+  * vcross/vprof: support https urls
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 18 Jun 2020 12:27:29 +0200
+
+diana-3.53 (3.54.0~rc3-1) unstable; urgency=low
+
+  * adapt unit tests for old googletest from Ubuntu xenial
+  * bugfix contour2 class-plot
+  * raster grid: change x offset
+  * Buffix - FieldDialog - changeModel
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 16 Jun 2020 09:36:52 +0200
+
+diana-3.53 (3.54.0~rc2-1) unstable; urgency=low
+
+  * Bugfix - clear tmpfields (vector components) when reading new data
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 10 Jun 2020 13:26:25 +0200
+
+diana-3.53 (3.54.0~rc1-1) unstable; urgency=low
+
+  * bugfix - SatDialog - hide colours
+  * split FieldDialog class
+  * GridCollection/FimexIO: improved units handling
+  * bugfix undefined masking
+  * LegendPlot: drop unused methods, same size for plot&height&width
+  * bugfix FIELD arrow annotations
+  * FieldPlotManager::makeDifferenceField code simplification
+  * GridCollection::getReferenceTimes code simplification
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 09 Jun 2020 12:23:20 +0200
+
+diana-3.53 (3.53.1-1) unstable; urgency=low
+
+  * MovieMaker: use ffmpeg to create videos from frame images
+  * MovieMaker: same format for image series and video frame filenames
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 15 May 2020 08:00:08 +0200
+
+diana-3.52 (3.53.0-1) unstable; urgency=low
+
+  * Probability axis - changed label/tooltip on sliders/arrows
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 11 May 2020 15:16:10 +0200
+
+diana-3.52 (3.53.0~rc2-1) unstable; urgency=low
+
+  * Close all windows when closing the main window
+  * Bugfix - parsing OBS string
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 05 May 2020 11:24:10 +0200
+
+diana-3.52 (3.53.0~rc1-1) unstable; urgency=low
+
+  * drop use of boost::locale
+  * alltimesteps - fixed
+  * MainWindow: ignore the closeEvent if rejected by user
+  * bugfix fieldplot units from dialog
+  * ObsPlot - pwahwa, pw1hw1
+  * WebMapPlot: configurable legend position
+  * vcross fimex source: use first time as reference time fallback
+  * compilation on Ubuntu Focal/20.04
+  * support using the same plot command for both eps/det models
+  * quick menus - allow dynamic options containing "="
+  * ObsAscii - fixed tooltip
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 06 Apr 2020 12:09:45 +0200
+
+diana-3.52 (3.52.8-1) unstable; urgency=low
+
+  * bugfix timegraph
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 18 Feb 2020 08:00:08 +0100
+
+diana-3.52 (3.52.7-1) unstable; urgency=low
+
+  * bugfix PlotModule: call defineMapArea even more often
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 10 Feb 2020 09:41:04 +0100
+
+diana-3.52 (3.52.6-1) unstable; urgency=low
+
+  * bugfix PlotModule: call defineMapArea more often
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 05 Feb 2020 12:09:40 +0100
+
+diana-3.52 (3.52.5-1) unstable; urgency=low
+
+  * Fix - plotelements from areaojects
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 15 Oct 2019 10:42:07 +0200
+
+diana-3.52 (3.52.4-1) unstable; urgency=low
+
+  * EditManager - startEdit
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 07 Oct 2019 13:30:58 +0200
+
+diana-3.52 (3.52.3-1) unstable; urgency=low
+
+  * bugfix ObjectManager
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 17 Sep 2019 08:00:08 +0200
+
+diana-3.52 (3.52.2-1) unstable; urgency=low
+
+  * bugfix ObjectManager / WeatherObjects
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 16 Sep 2019 08:00:08 +0200
+
+diana-3.52 (3.52.1-1) unstable; urgency=low
+
+  * bugfix WeatherObjects: use map projection before adding object
+  * bugfix FieldPlot frame bg fill
+  * bugfix DiOpenGLCanvas: make QGLWidget current before loading fonts
+  * bugfix DiOpenGLCanvas: re-apply vpgl size after parseFontSetup
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 16 Sep 2019 13:55:00 +0200
+
+diana-3.52 (3.52.0-1) unstable; urgency=low
+
+  * 3.52.0
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 03 Sep 2019 17:06:31 +0200
+
+diana-3.52 (3.52.0~rc10-1) unstable; urgency=low
+
+  * bugfixes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 29 Aug 2019 08:00:08 +0200
+
+diana-3.52 (3.52.0~rc9-1) unstable; urgency=low
+
+  * ObsAscii float / synop support
+  * bugfixes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 23 Aug 2019 08:00:08 +0200
+
+diana-3.52 (3.52.0~rc8-1) unstable; urgency=low
+
+  * bugfix MapPlot - backgroundcolour
+  * bugfix bdiana - setTime
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 15 Aug 2019 13:29:50 +0200
+
+diana-3.52 (3.52.0~rc7-1) unstable; urgency=low
+
+  * Bugfix - save textview position
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Aug 2019 21:05:19 +0200
+
+diana-3.52 (3.52.0~rc6-1) unstable; urgency=low
+
+  * Fixed commit b26d7fb933ee3c708dbced79f0dfd47d1dcab386
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Aug 2019 14:15:27 +0200
+
+diana-3.52 (3.52.0~rc5-1) unstable; urgency=low
+
+  * bugfix - update locationPlot
+  * bugfix - editobjects join
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Aug 2019 10:33:02 +0200
+
+diana-3.52 (3.52.0~rc4-1) unstable; urgency=low
+
+  *  bugfix StationPlot
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 09 Aug 2019 08:00:08 +0200
+
+diana-3.52 (3.52.0~rc3-1) unstable; urgency=low
+
+  *  bugfix StationPlot icon
+  *  bugfix ObjectsPlotCommand
+  *  bugfix weather objects copy ctor
+  *  set time and projection in PlotCluster::add
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 09 Aug 2019 08:00:08 +0200
+
+diana-3.52 (3.52.0~rc2-1) unstable; urgency=low
+
+  * bugfix SatDialog: no undef time for missing file
+  * bugfix OBS synop plot
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 07 Aug 2019 08:00:08 +0200
+
+diana-3.52 (3.52.0~rc1-1) unstable; urgency=low
+
+  * do not restore last product in ObsDialog
+  * replace query parameters in ObsReaderMetnoUrl
+  * ObsAscii performance improvements
+  * unified handling of plot types FIELD, OBS, SAT, ...
+  * do not immediately change existing plots when clicking "auto" in SatDialog
+  * refoffset+refhour in field difference plot
+  * reduce filechanged checks for FIELD
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 06 Aug 2019 08:00:08 +0200
+
+diana-3.50 (3.51.0-1) unstable; urgency=low
+
+  * Bugfix ObsBufr - TIME SIGNIFICANCE
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 19 Jun 2019 12:15:49 +0200
+
+diana-3.50 (3.51.0~rc4-1) unstable; urgency=low
+
+  * DIANA_RESTORE_DIALOG_POSITIONS
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 11 Jun 2019 10:23:26 +0200
+
+diana-3.50 (3.51.0~rc3-1) unstable; urgency=low
+
+  * QuickMenu - No longer convert reftime to refhour and refoffset
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 06 Jun 2019 09:27:27 +0200
+
+diana-3.50 (3.51.0~rc2-1) unstable; urgency=low
+
+  * Bugfix - bdiana - accepting plots with no time
+  * TimeControl - animation speed - more options
+  * ObsPlot - Bugfix in plotList
+  * ObsPopupSpec and catch element
+  * Fixed TIFFGetField memory curroption
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 04 Jun 2019 19:26:58 +0200
+
+diana-3.50 (3.51.0~rc1-1) unstable; urgency=low
+
+  * Bugfix - conflict showpos vs DeltaTime
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 24 May 2019 20:26:33 +0200
+
+diana-3.50 (3.51.0~a1-1) unstable; urgency=low
+
+  * using fimex-1.2
+  * use mi-fieldcalc library
+  * EditManager - fixed autoremove old files
+  * bugfix TimeSlider & lastStep
+  * bdiana: improve handling of missing times
+  * Field annotations  Changed to "<min" and ">max"    when using line.interval
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 21 May 2019 11:52:52 +0200
+
+diana-3.50 (3.50.10-1) unstable; urgency=low
+
+  * bugfix mitiff
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 04 Mar 2019 08:00:08 +0100
+
+diana-3.50 (3.50.9-1) unstable; urgency=low
+
+  * bugfix FieldDialog for field subtraction
+  * geotiff lcc projection support
+  * use default time order when applying a QuickMenu
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 27 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.8-1) unstable; urgency=low
+
+  * flightlevel: add calculation as fallback if not found in table
+  * QuickAdmin smaller dialog, no command editor without selection
+  * bugfix quickmenu editing
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 13 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.7-1) unstable; urgency=low
+
+  * ObsAscii - remove quotes
+  * ObsPlot - waves
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 13 Feb 2019 11:16:36 +0100
+
+diana-3.50 (3.50.6-1) unstable; urgency=low
+
+  * hide dock widgets before exit
+  * add QuickMenu collapse all button
+  * bugfix DRAWING
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 12 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.5-1) unstable; urgency=low
+
+  * bugfix QuickMenu::addMenu
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 11 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.4-1) unstable; urgency=low
+
+  * bugfix bdiana commandline times
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 01 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.3-1) unstable; urgency=low
+
+  * bugfixes bdiana SAT fixedtime, commandline TIME option
+  * bugfix/improvement SAT day_night
+  * bugfixes SAT
+  * flip OBS wind barbs on southern hemisphere
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 01 Feb 2019 08:00:08 +0100
+
+diana-3.50 (3.50.2-1) unstable; urgency=low
+
+  * bugfix SAT mitiff / geotiff
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 22 Jan 2019 08:00:08 +0100
+
+diana-3.50 (3.50.1-1) unstable; urgency=low
+
+  * bugfixes SAT
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 21 Jan 2019 08:00:08 +0100
+
+diana-3.50 (3.50.0-1) unstable; urgency=low
+
+  * rework geotiff reading
+  * drop debian package diana-dev
+  * FieldFunctions - simplified handling of v/e-coordinates
+  * DRAWING filters
+  * bdiana animations
+  * bugfixes bdiana, ImageGallery, quickmenu dialog, sat, ...
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 10 Jan 2019 08:00:08 +0100
+
+diana-3.49 (3.49.0-1) unstable; urgency=low
+
+  * bugfix: Obs - colourCriteria
+  * Bugfix: Satdialog - updateTimes
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sat, 01 Dec 2018 18:41:50 +0100
+
+diana-3.49 (3.49.0~rc3-1) unstable; urgency=low
+
+  * Bugfix - ObjectManager - timediff
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 28 Nov 2018 18:14:46 +0100
+
+diana-3.49 (3.49.0~rc2-1) unstable; urgency=low
+
+  * bugfix: setDirty if canvas changes
+  * vprof: improved support for vertical axis per parameter
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 26 Nov 2018 12:24:47 +0100
+
+diana-3.49 (3.49.0~rc1-1) unstable; urgency=low
+
+  * various updates for OBS, SAT
+  * some code reorganisation
+  * faster abshum and vessel icing functions
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 19 Nov 2018 08:00:08 +0100
+
+diana-3.48 (3.48.0~rc1-1) unstable; urgency=low
+
+  * vprof: VPROF_DATA reftime/refhour/refoffset
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sat, 29 Sep 2018 22:12:24 +0200
+
+diana-3.48 (3.48.0~a3-1) unstable; urgency=low
+
+  * bdiana: settime=referencetime/... for vprof, vcross, wavespec
+  * ObsRoad: TxTn from TxTxTx and TnTnTn
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 27 Sep 2018 08:00:08 +0200
+
+diana-3.48 (3.48.0~a2-1) unstable; urgency=low
+
+  * vprof: restore z axis flight/pressure level list
+  * vprof: bugfixes
+  * road obs (SMHI) changes
+  * obs: allows plots without marker
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 24 Sep 2018 11:11:11 +0200
+
+diana-3.48 (3.48.0~a1-1) unstable; urgency=low
+
+  * vprof refactoring
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 13 Sep 2018 08:00:08 +0200
+
+diana-3.47 (3.47.0-1) unstable; urgency=low
+
+  * operational version
+  * Wave spectra bugfix
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 10 Sep 2018 08:40:59 +0200
+
+diana-3.47 (3.47.0~rc1-1) unstable; urgency=low
+
+  * code refactoring
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 03 Sep 2018 09:07:43 +0200
+
+diana-3.46 (3.46.0-1) unstable; urgency=low
+
+  * operational version
+  * bugfix quickmenu browser
+  * bugfix bdiana perl return code
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 16 Jul 2018 08:00:08 +0200
+
+diana-3.46 (3.46.0~rc3-1) unstable; urgency=low
+
+  * send timechanged message earlier
+  * qm: disable command editor for shared menus
+  * qm: bugfix admin command text changes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 28 Jun 2018 08:00:08 +0200
+
+diana-3.46 (3.46.0~rc2-1) unstable; urgency=low
+
+  * do not expand history quickmenu on start
+  * prevent loops when handling timechanged messages
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 26 Jun 2018 08:00:08 +0200
+
+diana-3.46 (3.46.0~rc1-1) unstable; urgency=low
+
+  * quickmenu
+    - remove some obsolete functionality/code
+    - add search/filter box
+    - support glob pattern for shared quickmenus
+  * export
+    - message in "export" button
+    - "fit" button for preview
+    - default filename
+    - shortcuts
+  * vcross
+    - tickmarks for geopos / time
+  * other
+    - no parent for vprof and spectrum windows
+    - heed timechanged message from coserver
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 21 Jun 2018 08:00:08 +0200
+
+diana-3.45 (3.45.2-1) unstable; urgency=low
+
+  * WMS: bugfix time dimensions
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 07 Jun 2018 08:00:08 +0200
+
+diana-3.45 (3.45.1-1) unstable; urgency=low
+
+  * WhatsThis - Partly reverted 512a70e1554cbad3ce7806bb47ed76b3e268bb4e
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 14 May 2018 14:16:24 +0200
+
+diana-3.45 (3.45.0-1) unstable; urgency=low
+
+  * Operational version
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 02 May 2018 11:12:41 +0200
+
+diana-3.45 (3.45.0~rc4-1) unstable; urgency=low
+
+  * Reverted FieldPlot::doPrepareVectors
+  * Bugfix gl->BlendFunc
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 25 Apr 2018 20:37:50 +0200
+
+diana-3.45 (3.45.0~rc3-1) unstable; urgency=low
+
+  * FieldPlot: checkFields checks field sizes
+  * add FieldPlot::doPrepareVectors
+  * Field: memberCopy calls shallowMemberCopy
+  * bugfix recall myarea
+  * make some GridConverter functions static
+  * drop EditManager::unsavedEditChanges+unsentProduct
+  * drop unused variable EditManager::edittool
+  * forecast_reference_time if parsed from filename, don't read from file
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 24 Apr 2018 08:39:24 +0200
+
+diana-3.45 (3.45.0~rc2-1) unstable; urgency=low
+
+  * bugfix mouse move events
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 18 Apr 2018 08:00:08 +0200
+
+diana-3.44 (3.45.0~rc1-1) unstable; urgency=low
+
+  * DataDialog improvements
+  * AreaObjects - removed unused functionality
+  * binary search in time list
+  * webmap: send time list to main UI
+  * handle some keyboard events in MapAreaNavigator
+  * ObsPlot - checkForUpdates
+  * change map area via new class MapAreaNavigator
+  * simplifications in PlotModule and StaticPlot
+  * extract class MapAreaSetup
+  * move StaticPlot to separate file
+  * Replaced QWhatsThis with QToolTip
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 16 Apr 2018 14:52:38 +0200
+
+diana-3.44 (3.44.2-1) unstable; urgency=low
+
+  * bugfix area objects infinite loop
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 22 Mar 2018 08:00:08 +0100
+
+diana-3.44 (3.44.1-1) unstable; urgency=low
+
+  * bugfix vprof, plot all selected stations
+  * bugfix default paths in LocalSetupParser
+  * bugfixes / improvements fonts
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 19 Mar 2018 08:00:08 +0100
+
+diana-3.44 (3.44.0-1) unstable; urgency=low
+
+  * bugfix undefined values for raster plot
+  * translate context menu title
+  * avoid empty context menu if no style conversions exist
+  * check that hit item is derived from EditItemBase
+  * merge set vp+gl size in FontManager and -Family
+  * drop friend declaration for non-existing class
+  * drop non-const Plot::getPlotOptions
+  * drop unused DrawingItemBase::infoString
+  * bdiana: avoid duplicate diana_dealloc
+  * avoid print+add for undefined times
+  * avoid constructing a miTime from an empty string
+  * improve cleanup of WebMapManager
+  * bugfix SatManager::setData
+  * always call diana_dealloc in bdiana.cc
+  * reformat code in diImageIO.*
+  * remove unused ImageIO::write_png
+  * avoid memory leak in ImageIO::read_xpm
+  * new upstream version
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 14 Mar 2018 15:24:19 +0100
+
+diana-3.44 (3.44.0~rc2-1) unstable; urgency=low
+
+  * vprof: font scaling
+  * fix some translation problems
+  * show wait cursor less often
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 09 Mar 2018 09:34:53 +0100
+
+diana-3.44 (3.44.0~rc1-1) unstable; urgency=low
+
+  * ObsReader - update file/time list
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 07 Mar 2018 12:24:06 +0100
+
+diana-3.44 (3.44.0~b1-1) unstable; urgency=low
+
+  * resurrect many translations
+  * ExportImageDialog - Qt::WindowModal
+  * Bugfix - obs criteria
+  * Bugfix - qtMeasurementsDialog.cc speed_in_knots
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 01 Mar 2018 11:53:29 +0100
+
+diana-3.44 (3.44.0~a2-1) unstable; urgency=low
+
+  * bugfixes
+  * call script to trigger production of edit products
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 12 Feb 2018 2018 08:00:08 +0100
+
+diana-3.44 (3.44.0~a1-2) unstable; urgency=low
+
+  * update Build-Depends for curl ssl
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 25 Jan 2018 08:00:08 +0100
+
+diana-3.44 (3.44.0~a1-1) unstable; urgency=low
+
+  * cmake build
+  * vprof reorganization part 1
+  * observation reader reorganization
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 17 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.2-1) unstable; urgency=low
+
+  * Bugfix: Times for calc. parameters
+  * Bugfix: FieldCalculations::probability
+  * Bugfix: colours for annotations
+  * Bugfix: allTimeSteps handling
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 30 Oct 2017 08:00:08 +0100
+
+diana-3.43 (3.43.1-1) unstable; urgency=low
+
+  * Bugfix: write LABEL commands for sigkart
+  * Bugfix: no segfault if empty drawing tool text list
+  * Bugfix: no segfault if asking for non-existent time
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 25 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0-1) unstable; urgency=low
+
+  * WMS: BBOX not in scientific notation
+  * Bugfix: WMS
+  * Bugfix: export dialog filename
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 23 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~rc4-1) unstable; urgency=low
+
+  * WARN but accept command keys not in upper case
+  * Bugfix: LABEL should use default language
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 20 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~rc3-1) unstable; urgency=low
+
+  * show/hide button for drawing dialogs
+  * Bugfix: SAT plot command
+  * Bugfix: neighbourFunctions NONE_DEFINED -> ALL_DEFINED
+  * export: tooltips for SAVETO
+  * export: configurable save-to-file sizes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 19 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~rc2-1) unstable; urgency=low
+
+  * bugfix and optimization RasterRGB
+  * bugfix GridCollection made to many GridIO instances
+  * bugfix vcross value limits min/max
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 11 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~rc1-1) unstable; urgency=low
+
+  * bugfix bdiana vprof
+  * SWEAT index
+  * probability ignores fully undef fields
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 10 Oct 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~a5-1) unstable; urgency=low
+
+  * minimal support for ensemble axis in vcross/vprof/wavespec
+  * minor bugfixes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 28 Sep 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~a4-1) unstable; urgency=low
+
+  * encoding in amdar station list
+  * workaround for problem with vprof amdar station names
+  * minor bugfixes
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 26 Sep 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~a3-1) unstable; urgency=low
+
+  * bugfix keyboard focus
+  * scroll widget for setup dialog
+  * dock widgets for drawin tool (patch by Yngve.Einarsson@smhi.se)
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 25 Sep 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~a2-1) unstable; urgency=low
+
+  * bugfixes
+  * improved timeaxis handling for merged nc files
+  * ignore History*.quick files from other instances
+  * new reprojection technique for field grid, satellite, wms
+  * wms improvements
+  * map config ui more compact and in dock widget
+  * using libfimex-0.64
+  * and more ...
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 20 Sep 2017 08:00:08 +0200
+
+diana-3.43 (3.43.0~a1-1) unstable; urgency=low
+
+  * do not restore dialog positions
+  * add PlotCommand classes
+  * and more ...
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 13 Jun 2017 08:00:08 +0200
+
+diana-3.42 (3.42.2-1) unstable; urgency=low
+
+  * bugfix background buffer update
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 02 May 2017 08:00:08 +0200
+
+diana-3.42 (3.42.1-1) unstable; urgency=low
+
+  * bugfix ImageGallery
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 01 May 2017 08:00:08 +0200
+
+diana-3.42 (3.42.0-1) unstable; urgency=low
+
+  * fix latin1 problems in weekday names
+  * add preview in export dialog
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 27 Apr 2017 08:00:08 +0200
+
+diana-3.42 (3.42.0~rc2-1) unstable; urgency=low
+
+  * WeatherObjects read/write in latin1
+  * StatusButtons key to show/hide all
+  * increase BUFR element capacity
+  * fix some potential memory leaks
+  * fix bdiana filename time expansion
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 24 Apr 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~rc1-2) unstable; urgency=low
+
+  * fix perl package install path for i386
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 18 Apr 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~rc1-1) unstable; urgency=low
+
+  * possible to specify vc_type
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 18 Apr 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a12-1) unstable; urgency=low
+
+  * SHP objects with m and/or z
+  * FimexIO extract option
+  * RGB-plot in FieldPlot and SatManager
+  * bugfix charset conversion while reading diana.log
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 07 Apr 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a10-1) unstable; urgency=low
+
+  * new fimex version
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 23 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a9-1) unstable; urgency=low
+
+  * bugfix 1x1 pixel raster images
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 14 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a8-1) unstable; urgency=low
+
+  * do not destroy export image dialog
+  * bugfix print preview
+  * bugfix æøå in annotations and crossection names
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 10 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a6-1) unstable; urgency=low
+
+  * support for text file encoding specification, e.g. for utf-8 files
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 08 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a5-2) unstable; urgency=low
+
+  * update-alternatives for bdiana
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 07 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a5-1) unstable; urgency=low
+
+  * Qt5 build
+  * bdiana is no longer built separetely
+  * drop build config for Ubuntu precise and trusty
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 06 Mar 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a4-1) unstable; urgency=low
+
+  * fix time slider reset after mouse release
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 01 Feb 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a3-1) unstable; urgency=low
+
+  * fix infinite loop in vprof/spectrum om time change
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 26 Jan 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a2-1) unstable; urgency=low
+
+  * added filename hint in export dialog
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 24 Jan 2017 08:00:08 +0100
+
+diana-3.42 (3.42.0~a1-2) unstable; urgency=low
+
+  * fix debian_files/diana-dev.install
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 20 Jan 2017 12:11:10 +0100
+
+diana-3.42 (3.42.0~a1-1) unstable; urgency=low
+
+  * first alpha version for 3.42
+  * new export dialog
+  * code refactorings
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 20 Jan 2017 12:11:10 +0100
+
+diana-3.41 (3.41.0~rc1-1) unstable; urgency=low
+
+  * release candidate for 3.41
+  * many bugfixes
+  * contour2: changed zeroline logic
+  * support for updated in dribu format
+  * save edit products in multiple directories
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 15 Nov 2016 08:00:08 +0100
+
+diana-3.41 (3.41.0~b1-1) unstable; urgency=low
+
+  * New version 3.41
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 28 Sep 2016 09:31:35 +0200
+
+diana-3.40 (3.40.8-1) unstable; urgency=low
+
+  * bugfix compilation if QProcess::execute is not available
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 26 Sep 2016 08:00:10 +0200
+
+diana-3.40 (3.40.7-2) unstable; urgency=low
+
+  * bugfix bdiana dependencies
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 26 Sep 2016 08:00:10 +0200
+
+diana-3.40 (3.40.7-1) unstable; urgency=low
+
+  * bugfix multiple tseries
+  * bugfix WMS 1.3.0
+  * bugfix video production
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 26 Sep 2016 08:00:10 +0200
+
+diana-3.40 (3.40.6-1) unstable; urgency=low
+
+  * QuickMenu - do not write quick-files at exit (except history)
+  * trajectories crossing date line fixed
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 09 Sep 2016 12:46:09 +0200
+
+diana-3.40 (3.40.5-1) unstable; urgency=low
+
+  * force some locale settings to "C"
+  * FieldDialog: scroll to first element on search
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Wed, 24 Aug 2016 08:00:10 +0200
+
+diana-3.40 (3.40.4-1) unstable; urgency=low
+
+  * bugfix: remove EditItemManager::hitItem_ member
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 18 Aug 2016 08:00:10 +0200
+
+diana-3.40 (3.40.3-1) unstable; urgency=low
+
+  * bugfix: restore correct width/height after save animation
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Tue, 09 Aug 2016 08:00:10 +0200
+
+diana-3.40 (3.40.2-1) unstable; urgency=low
+
+  * bugfix: restore correct width/height after save image
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 04 Aug 2016 08:00:10 +0200
+
+diana-3.40 (3.40.1-1) unstable; urgency=low
+
+  * bugfix: split obsplot options at most once on '='
+  * bugfix: line width > 1 when saving to image
+  * VprofData: replace fopen with ifstream
+  * bugfix emos on xenial
+  * bugfix miSetupParser
+  * bugfix PaintGL line stipple
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 20 Jun 2016 14:56:00 +0200
+
+diana-3.40 (3.40.0-2) unstable; urgency=low
+
+   * build-depend on pkg-config in debian_bdiana/control
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 13 Jun 2016 09:20:00 +0200
+
+diana-3.40 (3.40.0-1) unstable; urgency=low
+
+  * fill_cell with linevalues limited to palette size
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 13 Jun 2016 08:39:22 +0200
+
+diana-3.40 (3.40.0~rc1-1) unstable; urgency=low
+
+   * bugfix TimeControl
+   * change saving of field dialog position and size
+   * search box in field dialog
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 30 May 2016 08:00:00 +0200
+
+diana-3.40 (3.40.0~b5-2) unstable; urgency=low
+
+   * build-depend on pkg-config in debian_files/control
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 27 May 2016 08:00:00 +0200
+
+diana-3.40 (3.40.0~b5-1) unstable; urgency=low
+
+   * bugfix, avoid crash if no timeaxis
+   * update coserver name handling
+   * update fimex dependency in debian_files/control
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Thu, 26 May 2016 09:00:09 +0100
+
+diana-3.40 (3.40.0~b3-1) unstable; urgency=low
+
+   * bugfixes sat, printing, contour2 polygon stipple
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 09 May 2016 09:00:09 +0100
+
+diana-3.40 (3.40.0~b2-1) unstable; urgency=low
+
+   * bugfixes
+   * fimex version update
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Fri, 29 Apr 2016 09:00:09 +0100
+
+diana-3.40 (3.40.0~b1-1) unstable; urgency=low
+
+   * preparing for next release
+
+ -- Alexander Bürger <alexander.buerger@met.no>  Mon, 25 Apr 2016 09:00:09 +0100
+
+diana-3.40 (3.40.0~a1-1) unstable; urgency=low
+
+   * started next version
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 12 Nov 2015 09:00:09 +0100
+
+diana-3.39 (3.39.2-1) unstable; urgency=low
+
+   * bugfix + cleanup OpenGL tesselation
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 09 Nov 2015 16:54:24 +0100
+
+diana-3.39 (3.39.1-1) unstable; urgency=low
+
+  * main_gui: bad use of command line options or bad setupfile -> return 0
+  * FieldPlot: Bugfix: winddirection on southern hemisphere
+  * RasterPlot: bugfix: raster plot boundaries for similar projection
+  * GUI PaintGL supports underlay buffer
+  * FieldPlot: contour2 - several fixes
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 04 Nov 2015 15:29:04 +0100
+
+diana-3.39 (3.39.0-1) unstable; urgency=low
+
+  * Fields: Accept reference time in the path, not just in the filename
+  * bdiana: reset time for each wms request
+  * bdiana: added name of loggerfile in perl interface
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 30 Oct 2015 12:33:04 +0100
+
+diana-3.39 (3.39.0~rc11-1) unstable; urgency=low
+
+  * Drawing/Edit: New dialog
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 28 Oct 2015 10:09:02 +0100
+
+diana-3.39 (3.39.0~rc10-1) unstable; urgency=low
+
+  * Edit: Added support for changing the font size in text objects
+  * FieldFunctions: vesselIcing
+  * FieldFunctions: probability/mean/stddev functions ignore undefined fields
+  * SpectrumPlot: fixed inconsistent wave direction
+  * Vcross - documentation
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 20 Oct 2015 14:53:29 +0200
+
+diana-3.39 (3.39.0~rc9-1) unstable; urgency=low
+
+  * MapDialog: bugfix - accept old lat/lon syntax
+  * Edit: basic support for raising and lowering objects in the display order
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 19 Oct 2015 09:28:02 +0200
+
+diana-3.39 (3.39.0~rc8-1) unstable; urgency=low
+
+  * MapDialog: accept old lat/lon syntax
+  * Edit: Bugfix - repaint after zooming
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 14 Oct 2015 20:13:29 +0200
+
+diana-3.39 (3.39.0~rc7-2) unstable; urgency=low
+
+  * EditMode: Manage editing mode using the edit manager's editing state
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Oct 2015 15:06:12 +0200
+
+diana-3.39 (3.39.0~rc7-1) unstable; urgency=low
+
+  * FieldDialog: do not add dim=1 in putOkString
+  * ComplexSymbolPlot::drawFlag - bugfix + simplification
+  * Bugfix: plotOver/plotUnder
+  * vcross: standard upper z limit 16km / 100hPa if no stdVerticalArea in options
+  * drawing: some fixes
+  * README: updated 
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Oct 2015 10:26:55 +0200
+
+diana-3.39 (3.39.0~rc6-1) unstable; urgency=low
+
+  * FieldEdit - Bugfix drawCircle
+  * bdiana - Fixed uninitialised member variable that broke time handling in bdiana
+  * diana.setup.in - added arome from thredds, updated some plots
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 05 Oct 2015 13:01:53 +0200
+
+diana-3.39 (3.39.0~rc5-1) unstable; urgency=low
+
+  * FieldDialog bugfix - ignore vcoord if no of vlevels=1
+  * QuickMenu read/write files to homedir ($HOME/.diana)
+  * Drawing/Edit Changed the filter widget and tooltip 
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 29 Sep 2015 12:01:05 +0200
+
+diana-3.39 (3.39.0~rc4-1) unstable; urgency=low
+
+  * Drawing/Edit Improved selection handeling and tooltips
+  * RasterPlot Improved performance
+  * ObsPlot Bugfix: Improved performance
+
+ -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 23 Sep 2015 14:25:05 +0200
+
+diana-3.39 (3.39.0~rc3-1) unstable; urgency=low
 
   * Edit Made a first attempt to do minute-accuracy adjustment of points.
   * Edit Added tooltips to show the positions of points in polylines as they are placed.
@@ -9,45 +1393,45 @@ diana (3.39.0~rc3-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 08 Sep 2015 15:42:45 +0200
 
-diana (3.39.0~rc2-1) unstable; urgency=low
+diana-3.39 (3.39.0~rc2-1) unstable; urgency=low
 
   * Added infrastructure to allow the vcross manager to start time graph symbol placement.
   * Fields - bugfix FIELD string
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 03 Sep 2015 13:28:13 +0200
 
-diana (3.39.0~rc1-1) unstable; urgency=low
+diana-3.39 (3.39.0~rc1-1) unstable; urgency=low
 
   * fimex - 0.59.1-1
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 01 Sep 2015 09:22:15 +0200
 
-diana (3.39.0~a4-1) unstable; urgency=low
+diana-3.39 (3.39.0~a4-1) unstable; urgency=low
 
   * Edit - shortcuts, multiple selection, etc
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 27 Aug 2015 11:40:04 +0200
 
-diana (3.39.0~a3-1) unstable; urgency=low
+diana-3.39 (3.39.0~a3-1) unstable; urgency=low
 
   * vcross - shortcuts
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 14 Aug 2015 11:57:50 +0200
 
-diana (3.39.0~a2-2) unstable; urgency=low
+diana-3.39 (3.39.0~a2-2) unstable; urgency=low
 
   * Bugfix vcross styling
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 13 Aug 2015 13:02:13 +0200
 
-diana (3.39.0~a2-1) unstable; urgency=low
+diana-3.39 (3.39.0~a2-1) unstable; urgency=low
 
   * diField and miRaster included in the diana code
   * drawing - save/reload improved
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 12 Aug 2015 12:34:22 +0200
 
-diana (3.39.0~a1-1) unstable; urgency=low
+diana-3.39 (3.39.0~a1-1) unstable; urgency=low
 
   * reorganization of painting - introduce DiCanvas, DiPainter and DiGLCanvas, DiGLPainter interfaces
   * drawing-refactoring
@@ -59,20 +1443,20 @@ diana (3.39.0~a1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 24 Jun 2015 12:34:53 +0200
 
-diana (3.38.2-1) unstable; urgency=low
+diana-3.38 (3.38.2-1) unstable; urgency=low
 
   * Vprof: bugfix - only use crossections with length 1
   * ObsBufr: check vector size before access
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 18 Jun 2015 10:39:34 +0200
 
-diana (3.38.1-1) unstable; urgency=low
+diana-3.38 (3.38.1-1) unstable; urgency=low
 
   * FieldPlot: Bugfix - setAutoStep
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 08 Jun 2015 14:01:30 +0200
 
-diana (3.38.0-1) unstable; urgency=low
+diana-3.38 (3.38.0-1) unstable; urgency=low
 
   * bugfix: utm projection
   * metlibs-difield-dev 5.7.1
@@ -80,19 +1464,19 @@ diana (3.38.0-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 03 Jun 2015 15:56:44 +0200
 
-diana (3.38.0~rc4-1) unstable; urgency=low
+diana-3.38 (3.38.0~rc4-1) unstable; urgency=low
 
   * Edit: Bugfix - Keep timestamp when using modelfields
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 28 May 2015 13:59:07 +0200
 
-diana (3.38.0~rc3-2) unstable; urgency=low
+diana-3.38 (3.38.0~rc3-2) unstable; urgency=low
 
   * Deleted ANAborders.TEST by mistake
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 27 May 2015 15:46:42 +0200
 
-diana (3.38.0~rc3-1) unstable; urgency=low
+diana-3.38 (3.38.0~rc3-1) unstable; urgency=low
 
   * vcross: border around example arrows and marker labels
   * canvas: init bdiana raster image with transparent fill
@@ -100,13 +1484,13 @@ diana (3.38.0~rc3-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 26 May 2015 13:19:01 +0200
 
-diana (3.38.0~rc2-1) unstable; urgency=low
+diana-3.38 (3.38.0~rc2-1) unstable; urgency=low
 
   * Avoid projection warnings. 
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 20 May 2015 10:06:05 +0200
 
-diana (3.38.0~rc1-1) unstable; urgency=low
+diana-3.38 (3.38.0~rc1-1) unstable; urgency=low
 
   * Drawing: Added support for reading description elements in KML files
   * ObsPlot: possible to turn off annotations from asciiObs
@@ -117,7 +1501,7 @@ diana (3.38.0~rc1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 12 May 2015 09:21:25 +0200
 
-diana (3.38.0~a2-1) unstable; urgency=low
+diana-3.38 (3.38.0~a2-1) unstable; urgency=low
 
   * wms client prototype
   * Drawing: Support highlighting of drawing items outside editing mode.
@@ -126,7 +1510,7 @@ diana (3.38.0~a2-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 27 Apr 2015 12:24:42 +0200
 
-diana (3.38.0~a1-1) unstable; urgency=low
+diana-3.38 (3.38.0~a1-1) unstable; urgency=low
 
   * FieldFunctions - new functions with several forecasthours
   * ObsPlot - more general plotList
@@ -135,14 +1519,14 @@ diana (3.38.0~a1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 16 Mar 2015 08:55:50 +0100
 
-diana (3.37.0~rc9-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc9-1) unstable; urgency=low
 
   * vcross - several fixes
   * vprof - check that source exists before using it, and init stations in bdiana
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 02 Mar 2015 11:53:54 +0100
 
-diana (3.37.0~rc8-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc8-1) unstable; urgency=low
 
   * ObsBufr: bugfix uninitialized variables
   * vcross: reset zoom if changing vertical axis unit
@@ -150,7 +1534,7 @@ diana (3.37.0~rc8-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 13 Feb 2015 10:18:11 +0100
 
-diana (3.37.0~rc7-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc7-1) unstable; urgency=low
 
   * vcross: horizontal grid lines
   * vcross: layer buttons show palette / arcs and line colour
@@ -163,7 +1547,7 @@ diana (3.37.0~rc7-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 11 Feb 2015 12:04:15 +0100
 
-diana (3.37.0~rc6-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc6-1) unstable; urgency=low
 
   * Vertical crossections referencetime
   * Vertical profiles referencetime
@@ -172,27 +1556,27 @@ diana (3.37.0~rc6-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 05 Feb 2015 12:39:39 +0100
 
-diana (3.37.0~rc5-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc5-1) unstable; urgency=low
 
   * metlibs-difield-dev 5.5.1
   * fimex 0.56-0
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 28 Jan 2015 14:37:01 +0100
 
-diana (3.37.0~rc4-2) unstable; urgency=low
+diana-3.37 (3.37.0~rc4-2) unstable; urgency=low
 
   * Bugfix: FieldEdit with files without timeaxis
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 16 Dec 2014 12:28:32 +0100
 
-diana (3.37.0~rc4-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc4-1) unstable; urgency=low
 
   * Results from measurementsdialog written to console/file
   * FieldEdit with files without timeaxis
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 15 Dec 2014 13:22:31 +0100
 
-diana (3.37.0~rc3-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc3-1) unstable; urgency=low
 
   * LogFileIO class, use in DianaMainWindow::readLog and writeLog
   * VcrossInterface, used in DianaMainWindow
@@ -201,7 +1585,7 @@ diana (3.37.0~rc3-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 08 Dec 2014 11:08:35 +0100
 
-diana (3.37.0~rc2-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc2-1) unstable; urgency=low
 
   * Vertical crossections: new gui
   * bugfix: vprof and showalterindex
@@ -209,7 +1593,7 @@ diana (3.37.0~rc2-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 24 Nov 2014 14:17:16 +0100
 
-diana (3.37.0~rc1-1) unstable; urgency=low
+diana-3.37 (3.37.0~rc1-1) unstable; urgency=low
 
   * several fixes
   * using metlibs-difield-dev=5.3.0
@@ -217,26 +1601,26 @@ diana (3.37.0~rc1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 24 Nov 2014 08:47:23 +0100
 
-diana (3.37.0~a7-1) unstable; urgency=low
+diana-3.37 (3.37.0~a7-1) unstable; urgency=low
 
   * Bugfix dewpoint_temperture
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 13 Nov 2014 02:43:37 +0100
 
-diana (3.37.0~a6-1) unstable; urgency=low
+diana-3.37 (3.37.0~a6-1) unstable; urgency=low
 
   * Bugfix - vcorr/vprof pressure levels
   * Bugfix - new drawing tool
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 11 Nov 2014 17:23:08 +0100
 
-diana (3.37.0~a5-1) unstable; urgency=low
+diana-3.37 (3.37.0~a5-1) unstable; urgency=low
 
   * new upstream version
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 04 Nov 2014 13:59:59 +0100
 
-diana (3.37.0~a4-1) unstable; urgency=low
+diana-3.37 (3.37.0~a4-1) unstable; urgency=low
 
   * FieldFunctions - typo
   * Vertical profiles - expanding filenames
@@ -244,26 +1628,26 @@ diana (3.37.0~a4-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 28 Oct 2014 16:03:51 +0100
 
-diana (3.37.0~a3-1) unstable; urgency=low
+diana-3.37 (3.37.0~a3-1) unstable; urgency=low
 
   * Vertical profiles - dynamic profiles using station list
   * SpectrumData - more parameters
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 21 Oct 2014 15:26:55 +0200
 
-diana (3.37.0~a2-1) unstable; urgency=low
+diana-3.37 (3.37.0~a2-1) unstable; urgency=low
 
   * Bugfix - FieldFunctions
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 15 Oct 2014 15:16:32 +0200
 
-diana (3.37.0~a1-2) unstable; urgency=low
+diana-3.37 (3.37.0~a1-2) unstable; urgency=low
 
   * SpectrumData - removed cerr
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 14 Oct 2014 13:59:54 +0200
 
-diana (3.37.0~a1-1) unstable; urgency=low
+diana-3.37 (3.37.0~a1-1) unstable; urgency=low
 
   * Vertical crossections-  Several fixes
   * Vertical profiles -  Plots all profiles close to the selected point
@@ -271,62 +1655,62 @@ diana (3.37.0~a1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 14 Oct 2014 12:29:53 +0200
 
-diana (3.36.0-2) unstable; urgency=low
+diana-3.36 (3.36.0-2) unstable; urgency=low
 
   * Bugfix utf-8
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 10 Sep 2014 14:42:45 +0200
 
-diana (3.36.0-1) unstable; urgency=low
+diana-3.36 (3.36.0-1) unstable; urgency=low
 
   * Version 3.36.0
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 04 Sep 2014 14:03:56 +0200
 
-diana (3.36.0~rc6-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc6-1) unstable; urgency=low
 
   * FieldEdit Bugfix: problems with continue to edit fields that have been edited before (same
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 02 Sep 2014 12:24:41 +0200
 
-diana (3.36.0~rc5-2) unstable; urgency=low
+diana-3.36 (3.36.0~rc5-2) unstable; urgency=low
 
   * using metlibs-difield-dev=5.2.7-4
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 29 Aug 2014 13:42:50 +0200
 
-diana (3.36.0~rc5-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc5-1) unstable; urgency=low
 
   * FieldFunctions: using % in probability function
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 28 Aug 2014 17:56:36 +0200
 
-diana (3.36.0~rc4-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc4-1) unstable; urgency=low
 
   * new probability function - probability_between
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 26 Aug 2014 11:03:54 +0200
 
-diana (3.36.0~rc3-2) unstable; urgency=low
+diana-3.36 (3.36.0~rc3-2) unstable; urgency=low
 
   * reverted diAnnotationPlot
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 21 Aug 2014 09:01:31 +0200
 
-diana (3.36.0~rc3-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc3-1) unstable; urgency=low
 
   * vcross: initial support for EditItemManager draw/edit/remove
   * several bugfixes
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 21 Aug 2014 07:21:00 +0200
 
-diana (3.36.0~rc2-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc2-1) unstable; urgency=low
 
   * Bugfix: ObsAscii
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 14 Aug 2014 11:56:12 +0200
 
-diana (3.36.0~rc1-1) unstable; urgency=low
+diana-3.36 (3.36.0~rc1-1) unstable; urgency=low
 
   * probability functions
   * Vprof: timeStepSpinnBox
@@ -334,45 +1718,45 @@ diana (3.36.0~rc1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 11 Aug 2014 10:59:54 +0200
 
-diana (3.35.5-1) unstable; urgency=low
+diana-3.35 (3.35.5-1) unstable; urgency=low
 
   * FieldEdit: autoremove old files
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 19 Jun 2014 22:45:47 +0200
 
-diana (3.35.4-2) unstable; urgency=low
+diana-3.35 (3.35.4-2) unstable; urgency=low
 
   * bdiana: bugfix rotate symbols
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 18 Jun 2014 19:49:39 +0200
 
-diana (3.35.4-1) unstable; urgency=low
+diana-3.35 (3.35.4-1) unstable; urgency=low
 
   * Vertical profiles: bugfix significant wind
   * bdiana: bugfix rotate symbols
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 18 Jun 2014 15:04:14 +0200
 
-diana (3.35.3-1) unstable; urgency=low
+diana-3.35 (3.35.3-1) unstable; urgency=low
 
   * Vertical profiles: bugfix, now accepting point outside the model area
   * FieldEdit: Bugfix write permissions
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 17 Jun 2014 14:41:33 +0200
 
-diana (3.35.2-1) unstable; urgency=low
+diana-3.35 (3.35.2-1) unstable; urgency=low
 
   * Bugfix vcross
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 13 Jun 2014 22:00:46 +0200
 
-diana (3.35.1-2) unstable; urgency=low
+diana-3.35 (3.35.1-2) unstable; urgency=low
 
   * bdiana: Init miTime with default language from setup
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 10 Jun 2014 15:22:26 +0200
 
-diana (3.35.1-1) unstable; urgency=low
+diana-3.35 (3.35.1-1) unstable; urgency=low
 
   * vcross: reduce margin in vcross window
   * vcross: reset horizontal zoom when changing cs
@@ -381,45 +1765,45 @@ diana (3.35.1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Sat, 07 Jun 2014 09:43:16 +0200
 
-diana (3.35.0-15) unstable; urgency=low
+diana-3.35 (3.35.0-15) unstable; urgency=low
 
   * Vcross: clipping fixed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sun, 01 Jun 2014 20:53:12 +0200
 
-diana (3.35.0-14) unstable; urgency=low
+diana-3.35 (3.35.0-14) unstable; urgency=low
 
   * Bugfixes
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 27 May 2014 07:05:11 +0200
 
-diana (3.35.0-13) unstable; urgency=low
+diana-3.35 (3.35.0-13) unstable; urgency=low
 
   * FieldEdit: Added filenames in the list of old products in the dialog
   * Removed LoginDialog
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 19 May 2014 15:20:37 +0200
 
-diana (3.35.0-12) unstable; urgency=low
+diana-3.35 (3.35.0-12) unstable; urgency=low
 
   * Bugfix vcross: locationData and topography
   * Bugfix edit: permissions
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 19 May 2014 08:27:26 +0200
 
-diana (3.35.0-11) unstable; urgency=low
+diana-3.35 (3.35.0-11) unstable; urgency=low
 
   * new debian revision
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sun, 18 May 2014 20:59:51 +0200
 
-diana (3.35.0-10) unstable; urgency=low
+diana-3.35 (3.35.0-10) unstable; urgency=low
 
   * new debian revision
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 13 May 2014 19:59:48 +0200
 
-diana (3.35.0-9) unstable; urgency=low
+diana-3.35 (3.35.0-9) unstable; urgency=low
 
   * Vcross - several improvements
   * Drawing 
@@ -428,51 +1812,51 @@ diana (3.35.0-9) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 13 May 2014 07:24:49 +0200
 
-diana (3.35.0-8) unstable; urgency=low
+diana-3.35 (3.35.0-8) unstable; urgency=low
 
   * Vertical crossections -  New version, do not work with old vcdata-files
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 29 Apr 2014 09:13:10 +0200
 
-diana (3.35.0-7) unstable; urgency=low
+diana-3.35 (3.35.0-7) unstable; urgency=low
 
   * Warnig about no production in EditNewDialog
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 07 Apr 2014 09:18:36 +0200
 
-diana (3.35.0-6) unstable; urgency=low
+diana-3.35 (3.35.0-6) unstable; urgency=low
 
   * drawing
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 01 Apr 2014 14:36:59 +0200
 
-diana (3.35.0-5) unstable; urgency=low
+diana-3.35 (3.35.0-5) unstable; urgency=low
 
   * New vessel_icing method
   * EditDialog - fixed save buttons
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 26 Mar 2014 15:20:40 +0100
 
-diana (3.35.0-4) unstable; urgency=low
+diana-3.35 (3.35.0-4) unstable; urgency=low
 
   * Vprof - using new vcross files
   * Geotiff - support geographic projection
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 20 Mar 2014 12:50:40 +0100
 
-diana (3.35.0-3) unstable; urgency=low
+diana-3.35 (3.35.0-3) unstable; urgency=low
 
   * Bugfix: Editmanager
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 07 Mar 2014 14:32:24 +0100
 
-diana (3.35.0-2) unstable; urgency=low
+diana-3.35 (3.35.0-2) unstable; urgency=low
 
   * Bugfix: typo edit control file
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 05 Mar 2014 10:07:56 +0100
 
-diana (3.35.0-1) unstable; urgency=low
+diana-3.35 (3.35.0-1) unstable; urgency=low
 
   * Vertical_profiles: Reading data from NetCDF
   * Products: Diana no longer use dianadb to save products 
@@ -480,83 +1864,83 @@ diana (3.35.0-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 03 Mar 2014 14:56:52 +0100
 
-diana (3.34.8-1) unstable; urgency=low
+diana-3.34 (3.34.8-1) unstable; urgency=low
 
   * Bugfix: FieldFunctions::sumFields (Removed pragma omp parallel)
-	
+
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 14 Feb 2014 15:04:46 +0100
 
-diana (3.34.7-1) unstable; urgency=low
+diana-3.34 (3.34.7-1) unstable; urgency=low
 
   * Bugfix: reference time
   * Error dialog
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 11 Feb 2014 13:22:08 +0100
 
-diana (3.34.6-1) unstable; urgency=low
+diana-3.34 (3.34.6-1) unstable; urgency=low
 
   * Time control -  Bugfix: animation speed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 05 Feb 2014 10:04:08 +0100
 
-diana (3.34.5-1) unstable; urgency=low
+diana-3.34 (3.34.5-1) unstable; urgency=low
 
   * Fields - Bugfix - file changed check
   * Time control - Bugfix: update time label
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 15 Jan 2014 15:31:02 +0100
 
-diana (3.34.4-1) unstable; urgency=low
+diana-3.34 (3.34.4-1) unstable; urgency=low
 
   * Bugfixes: vcross version 1
   * ObjectDialog: timediff increased
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 13 Jan 2014 10:40:16 +0100
 
-diana (3.34.3-1) unstable; urgency=low
+diana-3.34 (3.34.3-1) unstable; urgency=low
 
   * Bugfix: diField - updating ReferenceTimes of sources with wildcards
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 08 Jan 2014 14:23:21 +0100
 
-diana (3.34.2-2) unstable; urgency=low
+diana-3.34 (3.34.2-2) unstable; urgency=low
 
   * news
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 16 Dec 2013 10:10:49 +0100
 
-diana (3.34.2-1) unstable; urgency=low
+diana-3.34 (3.34.2-1) unstable; urgency=low
 
   * Bugfix: qsocket - negative lat/lon values crashed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 16 Dec 2013 09:04:32 +0100
 
-diana (3.34.1-1) unstable; urgency=low
+diana-3.34 (3.34.1-1) unstable; urgency=low
 
   * Bugfixes
   * Using metlibs 4.12.4
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 11 Dec 2013 13:34:06 +0100
 
-diana (3.34.0-4) unstable; urgency=low
+diana-3.34 (3.34.0-4) unstable; urgency=low
 
   * Bugfix: colours of WeatherAreas
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 10 Dec 2013 10:35:29 +0100
 
-diana (3.34.0-3) unstable; urgency=low
+diana-3.34 (3.34.0-3) unstable; urgency=low
 
   * new debian revision
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 09 Dec 2013 11:14:32 +0100
 
-diana (3.34.0-2) unstable; urgency=low
+diana-3.34 (3.34.0-2) unstable; urgency=low
 
   * Bugfix: colours of WeatherAreas
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 09 Dec 2013 11:12:03 +0100
 
-diana (3.34.0-1) unstable; urgency=low
+diana-3.34 (3.34.0-1) unstable; urgency=low
 
   * Logger: default properties file added
   * Merge from SMHI
@@ -564,20 +1948,20 @@ diana (3.34.0-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 06 Dec 2013 13:16:11 +0100
 
-diana (3.34.0~rc2-1) unstable; urgency=low
+diana-3.34 (3.34.0~rc2-1) unstable; urgency=low
 
   * Merge from SMHI
   * drawing mode
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 29 Nov 2013 14:16:17 +0100
 
-diana (3.34.0~rc1-2) unstable; urgency=low
+diana-3.34 (3.34.0~rc1-2) unstable; urgency=low
 
   * Remove cerr
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 25 Nov 2013 09:57:32 +0100
 
-diana (3.34.0~rc1-1) unstable; urgency=low
+diana-3.34 (3.34.0~rc1-1) unstable; urgency=low
 
   * New vertical crossections
   * New drawing mode
@@ -585,25 +1969,25 @@ diana (3.34.0~rc1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 25 Nov 2013 08:06:40 +0100
 
-diana (3.34.0~a2-3) unstable; urgency=low
+diana-3.34 (3.34.0~a2-3) unstable; urgency=low
 
   * postinst fixed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 14 Nov 2013 12:03:25 +0100
 
-diana (3.34.0~a2-2) unstable; urgency=low
+diana-3.34 (3.34.0~a2-2) unstable; urgency=low
 
   * postinst fixed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 14 Nov 2013 11:02:13 +0100
 
-diana (3.34.0~a2-1) unstable; urgency=low
+diana-3.34 (3.34.0~a2-1) unstable; urgency=low
 
   * QuickMenus: Bugfix
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 14 Nov 2013 07:00:10 +0100
 
-diana (3.34.0~a1-1) unstable; urgency=low
+diana-3.34 (3.34.0~a1-1) unstable; urgency=low
 
   * Vertical crossections: New version TEST
   * Fields Using vertical type, not name of vertical axis, to sort fields
@@ -611,69 +1995,69 @@ diana (3.34.0~a1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 07 Nov 2013 13:46:39 +0100
 
-diana (3.33.1-1) unstable; urgency=low
+diana-3.33 (3.33.1-1) unstable; urgency=low
 
   * Bugfix: plotFrame
   * Allow dynamic varibles with empty values
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 22 Oct 2013 07:34:23 +0200
 
-diana (3.33.0-6) unstable; urgency=low
+diana-3.33 (3.33.0-6) unstable; urgency=low
 
   * with postinst :-)
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 15 Oct 2013 18:44:18 +0200
 
-diana (3.33.0-5) unstable; urgency=low
+diana-3.33 (3.33.0-5) unstable; urgency=low
 
   * reverted change in postinst
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 15 Oct 2013 16:25:22 +0200
 
-diana (3.33.0-4) unstable; urgency=low
+diana-3.33 (3.33.0-4) unstable; urgency=low
 
   * postinst changed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 10 Oct 2013 14:34:31 +0200
 
-diana (3.33.0-3) unstable; urgency=low
+diana-3.33 (3.33.0-3) unstable; urgency=low
 
   * fixing news
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sun, 08 Sep 2013 21:40:07 +0200
 
-diana (3.33.0-2) unstable; urgency=low
+diana-3.33 (3.33.0-2) unstable; urgency=low
 
   * no change
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 27 Aug 2013 09:56:42 +0200
 
-diana (3.33.0-1) unstable; urgency=low
+diana-3.33 (3.33.0-1) unstable; urgency=low
 
   * bdiana: support settime=current/nowtime 
   * Bugfix: plottype=wind_colour
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 26 Aug 2013 15:14:29 +0200
 
-diana (3.33.0~rc8-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc8-1) unstable; urgency=low
 
   * New PlotOption: ignore_times - used in bdiana (wms)
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 20 Aug 2013 16:03:39 +0200
 
-diana (3.33.0~rc7-2) unstable; urgency=low
+diana-3.33 (3.33.0~rc7-2) unstable; urgency=low
 
   * Using metlibs 4.11.6-1
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 19 Aug 2013 12:54:35 +0200
 
-diana (3.33.0~rc7-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc7-1) unstable; urgency=low
 
   * Bugfix: computed parameters 
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sun, 18 Aug 2013 22:14:54 +0200
 
-diana (3.33.0~rc6-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc6-1) unstable; urgency=low
 
   * Bugfix: Computed parameters from eps members
   * Decoding of hybrid parameters (ap,b) from AROME_Norway
@@ -682,7 +2066,7 @@ diana (3.33.0~rc6-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 15 Aug 2013 14:28:01 +0200
 
-diana (3.33.0~rc5-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc5-1) unstable; urgency=low
 
   * Using metlibs 4.11.4-1
   * Using fimex 0.47
@@ -692,7 +2076,7 @@ diana (3.33.0~rc5-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 12 Aug 2013 21:01:06 +0200
 
-diana (3.33.0~rc4-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc4-1) unstable; urgency=low
 
   * Disabled resampeling of contour plotting
   * New PlotOption: maxDiagonalInMeters
@@ -703,7 +2087,7 @@ diana (3.33.0~rc4-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 06 Aug 2013 19:53:12 +0200
 
-diana (3.33.0~rc2-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc2-1) unstable; urgency=low
 
   * Variables with zaxis with one level: ignore zaxis
   * Use qt mouse- and keyboardevents
@@ -712,19 +2096,19 @@ diana (3.33.0~rc2-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 25 Jun 2013 12:06:01 +0200
 
-diana (3.33.0~rc1-1) unstable; urgency=low
+diana-3.33 (3.33.0~rc1-1) unstable; urgency=low
 
   * Adjustments necessary in order to use AROME parameter and axis names
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 21 Jun 2013 14:42:54 +0200
 
-diana (3.32.7-2) unstable; urgency=low
+diana-3.32 (3.32.7-2) unstable; urgency=low
 
   * bdiana
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 07 May 2013 07:03:27 +0200
 
-diana (3.32.7-1) unstable; urgency=low
+diana-3.32 (3.32.7-1) unstable; urgency=low
 
   * Bugfix: Significant weather fronts
   * Bugfix: UTM projection 
@@ -734,13 +2118,13 @@ diana (3.32.7-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 06 May 2013 14:53:36 +0200
 
-diana (3.32.6-1) unstable; urgency=low
+diana-3.32 (3.32.6-1) unstable; urgency=low
 
   * he wms clients did not accept metadata, temporarily removed until clients are fixed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 29 Apr 2013 20:21:30 +0200
 
-diana (3.32.5-1) unstable; urgency=low
+diana-3.32 (3.32.5-1) unstable; urgency=low
 
   * Bugfix: profet
   * Bugfix: vertical level and old syntax 
@@ -750,7 +2134,7 @@ diana (3.32.5-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 23 Apr 2013 15:16:57 +0200
 
-diana (3.32.4-1) unstable; urgency=low
+diana-3.32 (3.32.4-1) unstable; urgency=low
 
   * Bugfix: log.line.values
   * Bugfix: vertical level and old syntax 
@@ -760,7 +2144,7 @@ diana (3.32.4-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Sun, 21 Apr 2013 20:25:37 +0200
 
-diana (3.32.3-1) unstable; urgency=low
+diana-3.32 (3.32.3-1) unstable; urgency=low
 
   * Bugfix profet
   * Bugfix connection to other applications (QImage)
@@ -769,7 +2153,7 @@ diana (3.32.3-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 11 Apr 2013 17:28:17 +0200
 
-diana (3.32.2-1) unstable; urgency=low
+diana-3.32 (3.32.2-1) unstable; urgency=low
 
   * Several wms fixes
   * Using metlibs 4.10.4
@@ -777,7 +2161,7 @@ diana (3.32.2-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 09 Apr 2013 12:22:57 +0200
 
-diana (3.32.1-1) unstable; urgency=low
+diana-3.32 (3.32.1-1) unstable; urgency=low
 
   * check if file has changed before reading field
   * Using metlibs 4.10.0
@@ -788,62 +2172,62 @@ diana (3.32.1-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 20 Mar 2013 13:13:02 +0100
 
-diana (3.32.0-2) unstable; urgency=low
+diana-3.32 (3.32.0-2) unstable; urgency=low
 
   * new debian revision
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 28 Feb 2013 12:54:14 +0100
 
-diana (3.32.0-1) unstable; urgency=low
+diana-3.32 (3.32.0-1) unstable; urgency=low
 
   * bdiana fixes
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 26 Feb 2013 10:16:15 +0100
 
-diana (3.31.3-1) unstable; urgency=low
+diana-3.31 (3.31.3-1) unstable; urgency=low
 
   * Fixed legend plotting and cropping in bdiana.
 
  -- David Boddie <david.boddie@met.no>  Tue, 05 Feb 2013 11:51:00 +0100
 
-diana (3.31.2-1) unstable; urgency=low
+diana-3.31 (3.31.2-1) unstable; urgency=low
 
   * Bugfix: field - changeModel
   * Bugfix: spectrum - changeTime
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 28 Jan 2013 07:47:15 +0100
 
-diana (3.31.1-1) unstable; urgency=low
+diana-3.31 (3.31.1-1) unstable; urgency=low
 
   * Bugfix: eps membersin quickMenus
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 22 Jan 2013 14:59:33 +0100
 
-diana (3.31.0-5) unstable; urgency=low
+diana-3.31 (3.31.0-5) unstable; urgency=low
 
   * -style=cleanlooks
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 16 Jan 2013 12:56:03 +0100
 
-diana (3.31.0-4) unstable; urgency=low
+diana-3.31 (3.31.0-4) unstable; urgency=low
 
   * -style cleanlooks
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 16 Jan 2013 09:50:19 +0100
 
-diana (3.31.0-3) unstable; urgency=low
+diana-3.31 (3.31.0-3) unstable; urgency=low
 
   * -style cleanlooks
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 15 Jan 2013 21:21:37 +0100
 
-diana (3.31.0-2) unstable; urgency=low
+diana-3.31 (3.31.0-2) unstable; urgency=low
 
   * Something is wrong with 3.31.0-1, try once more
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 15 Jan 2013 13:55:51 +0100
 
-diana (3.31.0-1) unstable; urgency=low
+diana-3.31 (3.31.0-1) unstable; urgency=low
 
   * Observations:  Possible to select only stations with wmo-number and/or good quality flag
   * Fields: Calculation of density of wind/vectors/values independent of projection
@@ -852,38 +2236,38 @@ diana (3.31.0-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 11 Jan 2013 14:33:17 +0100
 
-diana (3.30.7-2) unstable; urgency=low
+diana-3.30 (3.30.7-2) unstable; urgency=low
 
   *  Multithread problems possibly solved by calling XInitThreads()
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 03 Jan 2013 10:33:05 +0100
 
-diana (3.30.7-1) unstable; urgency=low
+diana-3.30 (3.30.7-1) unstable; urgency=low
 
   * Bugfixing + logfile in core mail
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 03 Jan 2013 09:15:20 +0100
 
-diana (3.30.6-1) unstable; urgency=low
+diana-3.30 (3.30.6-1) unstable; urgency=low
 
   * Bugfix: Quickmenus, PlotOptions, MapDialog (logging)
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 12 Dec 2012 13:09:43 +0100
 
-diana (3.30.5-1) unstable; urgency=low
+diana-3.30 (3.30.5-1) unstable; urgency=low
 
   * Bugfix: statusPlotButtons
   * MySQL/postgres fixed
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 04 Dec 2012 15:51:51 +0100
 
-diana (3.30.4-1) unstable; urgency=low
+diana-3.30 (3.30.4-1) unstable; urgency=low
 
   * Bugfix: sigkart, vertical profiles
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 03 Dec 2012 10:36:29 +0100
 
-diana (3.30.3-1) unstable; urgency=low
+diana-3.30 (3.30.3-1) unstable; urgency=low
 
   * Fixed verticalProfiles 
   * Using metlibs with reverted postgres/mysql change
@@ -892,33 +2276,33 @@ diana (3.30.3-1) unstable; urgency=low
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 30 Nov 2012 13:29:31 +0100
 
-diana (3.30.2-3) unstable; urgency=low
+diana-3.30 (3.30.2-3) unstable; urgency=low
 
   * new debian revision
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 30 Nov 2012 13:28:58 +0100
 
-diana (3.30.2-2) unstable; urgency=low
+diana-3.30 (3.30.2-2) unstable; urgency=low
 
   * Fixed Postscript and PDF rendering problems with observation plots.
 
  -- David Boddie <david.boddie@met.no>  Wed, 28 Nov 2012 16:05:40 +0100
 
-diana (3.30.1-1) unstable; urgency=low
+diana-3.30 (3.30.1-1) unstable; urgency=low
 
   * Write JSON legends in the same order as the plots that they describe.
   * Bugfix: PlotOption: density=-1. Do not use gridpoints close to border.
 
  -- David Boddie <david.boddie@met.no>  Tue, 20 Nov 2012 13:03:18 +0100
 
-diana (3.30.0-4) unstable; urgency=low
+diana-3.30 (3.30.0-4) unstable; urgency=low
 
   * Ensured that the output format and annotations flag are reset for
     each new plot.
 
  -- David Boddie <david.boddie@met.no>  Fri, 16 Nov 2012 13:13:36 +0100
 
-diana (3.30.0-3) unstable; urgency=low
+diana-3.30 (3.30.0-3) unstable; urgency=low
 
   * Fixed failonmissingdata handling in the case where no object plots
     were defined.
@@ -927,156 +2311,156 @@ diana (3.30.0-3) unstable; urgency=low
 
  -- David Boddie <david.boddie@met.no>  Thu, 15 Nov 2012 12:18:13 +0100
 
-diana (3.30.0-2) unstable; urgency=low
+diana-3.30 (3.30.0-2) unstable; urgency=low
 
   * Fixed code introduced in 3.30.0~rc2-2 that broke the Diana build.
 
  -- David Boddie <david.boddie@met.no>  Wed, 14 Nov 2012 12:24:38 +0100
 
-diana (3.30.0-1) unstable; urgency=low
+diana-3.30 (3.30.0-1) unstable; urgency=low
 
   * Regenerated package with a new version number.
 
  -- David Boddie <david.boddie@met.no>  Wed, 14 Nov 2012 11:05:43 +0100
 
-diana (3.30.0~rc2-2) unstable; urgency=low
+diana-3.30 (3.30.0~rc2-2) unstable; urgency=low
 
   * diana-metno depends on bdiana, not diana-headless 
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 08 Nov 2012 14:23:44 +0100
 
-diana (3.30.0~rc2-1) unstable; urgency=low
+diana-3.30 (3.30.0~rc2-1) unstable; urgency=low
 
   * using fimex 0.40
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 08 Nov 2012 11:48:42 +0100
 
-diana (3.30.0~rc1-1) unstable; urgency=low
+diana-3.30 (3.30.0~rc1-1) unstable; urgency=low
 
   * merge from smhi
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 08 Nov 2012 09:37:43 +0100
 
-diana (3.29.2-4) unstable; urgency=low
+diana-3.29 (3.29.2-4) unstable; urgency=low
 
   * made diana@METNO_SUFFIX@-common transition to diana-desktop
 
  -- Alexander Bürger <alexander.buerger@met.no>  Thu, 08 Nov 2012 08:49:00 +0200
 
-diana (3.29.2-3) unstable; urgency=low
+diana-3.29 (3.29.2-3) unstable; urgency=low
 
   * removed LANG=en_US from diana script
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 24 Oct 2012 10:55:12 +0200
 
-diana (3.29.2-2) unstable; urgency=low
+diana-3.29 (3.29.2-2) unstable; urgency=low
 
   * fixed conflicts
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 22 Oct 2012 09:28:45 +0200
 
-diana (3.29.2-1) unstable; urgency=low
+diana-3.29 (3.29.2-1) unstable; urgency=low
 
   * Bugfix in metlibs (4.7.0)
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 19 Oct 2012 13:32:30 +0200
 
-diana (3.29.1-1) unstable; urgency=low
+diana-3.29 (3.29.1-1) unstable; urgency=low
 
   * New version number
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Thu, 18 Oct 2012 09:57:33 +0200
 
-diana (3.29.0~rc5-2) unstable; urgency=low
+diana-3.29 (3.29.0~rc5-2) unstable; urgency=low
 
   * minor bugfixes
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 17 Oct 2012 08:41:19 +0200
 
-diana (3.29.0~rc5-1) unstable; urgency=low
+diana-3.29 (3.29.0~rc5-1) unstable; urgency=low
 
   * minor bugfixes
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Wed, 17 Oct 2012 08:40:30 +0200
 
-diana (3.29.0~rc4-4) unstable; urgency=low
+diana-3.29 (3.29.0~rc4-4) unstable; urgency=low
 
   * dependency fix
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 09 Oct 2012 15:15:53 +0200
 
-diana (3.29.0~rc4-3) unstable; urgency=low
+diana-3.29 (3.29.0~rc4-3) unstable; urgency=low
 
   * diana-metno depends on dianaconfig-@PVERSION_MAJOR_DOT_MINOR@
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 09 Oct 2012 14:49:54 +0200
 
-diana (3.29.0~rc4-2) unstable; urgency=low
+diana-3.29 (3.29.0~rc4-2) unstable; urgency=low
 
   * resampling in satPlot and FieldPlot
   * Call to getGridConversion removed 
   * using libemos-dev=000382+dfsg-metno1
-	
+
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Tue, 09 Oct 2012 11:50:29 +0200
 
-diana (3.29.0~rc4-1) unstable; urgency=low
+diana-3.29 (3.29.0~rc4-1) unstable; urgency=low
 
   * bugfix metlibs/diField
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Mon, 01 Oct 2012 15:09:02 +0200
 
-diana (3.29.0~rc3-1) unstable; urgency=low
+diana-3.29 (3.29.0~rc3-1) unstable; urgency=low
 
   * new upstream version
 
  -- Lisbeth Bergholt <lisbeth.bergholt@met.no>  Fri, 28 Sep 2012 20:44:16 +0200
 
-diana (3.28.1~a1-8) unstable; urgency=low
+diana-3.28 (3.28.1~a1-8) unstable; urgency=low
 
   * removed some fixed version numbers in .install files
 
  -- Alexander Bürger <alexander.buerger@met.no>  Mon, 17 Sep 2012 15:32:01 +0200
 
-diana (3.28.1~a1-7) unstable; urgency=low
+diana-3.28 (3.28.1~a1-7) unstable; urgency=low
 
   * Added dependency package diana-metno-X.Y pulling in diana programs and
     met.no-specific configuration files to simplify installation at met.no.
 
  -- Alexander Bürger <alexander.buerger@met.no>  Mon, 17 Sep 2012 14:21:00 +0200
 
-diana (3.28.1~a1-6) unstable; urgency=low
+diana-3.28 (3.28.1~a1-6) unstable; urgency=low
 
   * Moved some files in /usr/share/dianab to new package diana-X.Y-common,
     shared with diana-headless-X.Y.
 
  -- Alexander Bürger <alexander.buerger@met.no>  Wed, 05 Sep 2012 16:21:00 +0200
 
-diana (3.28.1~a1-5) unstable; urgency=low
+diana-3.28 (3.28.1~a1-5) unstable; urgency=low
 
   * Moved bdiana from package diana-X.Y to diana-headless-X.Y which is
     built separately.
 
  -- Alexander Bürger <alexander.buerger@met.no>  Tue, 04 Sep 2012 16:51:00 +0200
 
-diana (3.28.1~a1-4) unstable; urgency=low
+diana-3.28 (3.28.1~a1-4) unstable; urgency=low
 
   * Updated version number in order to create a package for Ubuntu 12.04.
 
  -- David Boddie <david.boddie@met.no>  Tue, 10 Jul 2012 12:22:00 +0200
 
-diana (3.28.1~a1-3) unstable; urgency=low
+diana-3.28 (3.28.1~a1-3) unstable; urgency=low
 
   * include /etc/diana/setup*/ in update-alternatives
 
  -- Alexander Bürger <alexander.buerger@met.no>  Fri, 06 Jul 2012 14:49:33 +0200
 
-diana (3.28.1~a1-2) unstable; urgency=low
+diana-3.28 (3.28.1~a1-2) unstable; urgency=low
 
   * added update-alternative slave for diana.bin
 
  -- Alexander BÃ¼rger <alexander.buerger@met.no>  Thu, 05 Jul 2012 13:22:11 +0200
 
-diana (3.28.1~a1-1) unstable; urgency=low
+diana-3.28 (3.28.1~a1-1) unstable; urgency=low
 
   * simultaneous installation of multiple diana versions
   * versioned package names
@@ -1309,7 +2693,7 @@ diana-wms (3.27.1-2) lucid; urgency=low
 
  -- David Boddie <david.boddie@met.no>  Mon, 02 Apr 2012 14:20:00 +0200
 
-diana (3.28.0-ubuntu1) lucid; urgency=low
+diana-3.28 (3.28.0-ubuntu1) lucid; urgency=low
 
   * using fimex 0.37.1
   * using metlibs_trunk
@@ -1399,7 +2783,7 @@ diana-wms (3.27.0-1) lucid; urgency=low
 
  -- David Boddie <david.boddie@met.no>  Wed, 07 Mar 2012 14:06:00 +0100
 
-diana (3.27.4-ubuntu1) lucid; urgency=low
+diana-3.27 (3.27.4-ubuntu1) lucid; urgency=low
 
   * Observations - bugfix criterias
 
@@ -1415,13 +2799,13 @@ diana-test (3.28.0-ubuntu1) lucid; urgency=low
 
   * satellite - possible to reproject images
   * FieldEdit - Reading felt files with fimex, write felt files
-	      with static I/O functions in MetnoFieldFile
+    with static I/O functions in MetnoFieldFile
   * Using metlibs_trunk
   * Using libfimex-0.35.2
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 29 Feb 2012 12:18:56 +0100
 
-diana (3.27.3-ubuntu1) lucid; urgency=low
+diana-3.27 (3.27.3-ubuntu1) lucid; urgency=low
 
   * HQC - bugfix
 
@@ -1443,7 +2827,7 @@ diana-test (3.27.2-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 16 Feb 2012 12:34:59 +0100
 
-diana (3.27.2-ubuntu1) lucid; urgency=low
+diana-3.27 (3.27.2-ubuntu1) lucid; urgency=low
 
   * New EPS parameter - cluster representative
   * Bugfix profet: computed fields (like FF) were not
@@ -1463,7 +2847,7 @@ diana-wms (3.27.0-0) lucid; urgency=low
 
  -- David Boddie <david.boddie@met.no>  Fri, 10 Feb 2012 13:22:00 +0100
 
-diana (3.27.1-ubuntu1) lucid; urgency=low
+diana-3.27 (3.27.1-ubuntu1) lucid; urgency=low
 
   * Minor fixes
 
@@ -1476,7 +2860,7 @@ diana-test (3.27.0-ubuntu5) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 31 Jan 2012 20:12:34 +0100
 
-diana (3.27.0-ubuntu1) lucid; urgency=low
+diana-3.27 (3.27.0-ubuntu1) lucid; urgency=low
 
   * Using metlibs_4.3
   * Using libfimex-0.35
@@ -1502,13 +2886,13 @@ diana-test (3.27.0-ubuntu3) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@.met.no>  Thu, 08 Dec 2011 14:38:58 +0100
 
-diana (3.26.4-ubuntu3) lucid; urgency=low
+diana-3.26 (3.26.4-ubuntu3) lucid; urgency=low
 
   * bdiana: default canvas changed to QGLPixelBuffer
 
  -- Lisbeth Bergholt <lisbethb@pc2982.pc.met.no>  Mon, 28 Nov 2011 09:42:43 +0100
 
-diana (3.26.4-ubuntu2) lucid; urgency=low
+diana-3.26 (3.26.4-ubuntu2) lucid; urgency=low
 
   * using +towgs in all proj strings except old mitiff files.
   * Using metlibs_4.2
@@ -1516,14 +2900,14 @@ diana (3.26.4-ubuntu2) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@vpn-116-99.met.no>  Sat, 26 Nov 2011 16:42:14 +0100
 
-diana (3.26.4-ubuntu1) lucid; urgency=low
+diana-3.26 (3.26.4-ubuntu1) lucid; urgency=low
 
   * Bugfix:DifferenceField - plot string was not parsed correctly
   * Using metlibs_trunk (by mistake)
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 22 Nov 2011 13:54:05 +0100
 
-diana (3.26.3-ubuntu1) lucid; urgency=low
+diana-3.26 (3.26.3-ubuntu1) lucid; urgency=low
 
   * Bugfix: Ascii-observations - only observations from one file were used
   * Using metlibs_trunk (by mistake)
@@ -1558,31 +2942,31 @@ diana-wms (3.27.0-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 10 Oct 2011 12:14:43 +0200
 
-diana (3.26.2-ubuntu1) lucid; urgency=low
+diana-3.26 (3.26.2-ubuntu1) lucid; urgency=low
 
   * Bugfix: mark measurements/trajectory positions
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Sun, 09 Oct 2011 17:28:50 +0200
 
-diana (3.26.1-ubuntu2) lucid; urgency=low
+diana-3.26 (3.26.1-ubuntu2) lucid; urgency=low
 
   * Bugfix bdiana: vertical levels
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 27 Sep 2011 14:09:07 +0200
 
-diana (3.26.1-ubuntu1) lucid; urgency=low
+diana-3.26 (3.26.1-ubuntu1) lucid; urgency=low
 
   * Bugfix bdiana: translation from plot name to field name
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 27 Sep 2011 12:52:03 +0200
 
-diana (3.26.0-ubuntu2) lucid; urgency=low
+diana-3.26 (3.26.0-ubuntu2) lucid; urgency=low
 
   * Projections: datum fix removed
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 26 Sep 2011 10:39:04 +0200
 
-diana (3.26.0-ubuntu1) lucid; urgency=low
+diana-3.26 (3.26.0-ubuntu1) lucid; urgency=low
 
   * Using metlibs_4.2
   * Using libfimex-0.31-2
@@ -1688,7 +3072,7 @@ diana-wms (3.26.0-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 18 Aug 2011 09:51:15 +0200
 
-diana (3.25.5-ubuntu2) lucid; urgency=low
+diana-3.25 (3.25.5-ubuntu2) lucid; urgency=low
 
   * Bugfix: bdiana did not find fieldTimes
 
@@ -1722,7 +3106,7 @@ diana-wms (3.25.5-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 27 Jun 2011 09:46:48 +0200
 
-diana (3.25.5-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.5-ubuntu1) lucid; urgency=low
 
   * Bugfix: Labels from ObsAscii files
   * Using metlibs_4.1
@@ -1730,32 +3114,32 @@ diana (3.25.5-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 27 Jun 2011 09:45:07 +0200
 
-diana (3.25.4-ubuntu2) lucid; urgency=low
+diana-3.25 (3.25.4-ubuntu2) lucid; urgency=low
 
   * Bugfix was not included in last version
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 22 Jun 2011 08:52:03 +0200
 
-diana (3.25.4-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.4-ubuntu1) lucid; urgency=low
 
   * Bugfix: Memory leak in StationPlot
   * PostScript fix: Always set font-specification
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 21 Jun 2011 14:53:45 +0200
 
-diana (3.25.3-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.3-ubuntu1) lucid; urgency=low
 
   * More bugfix: profet
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 20 Jun 2011 13:30:54 +0200
 
-diana (3.25.2-ubuntu2) lucid; urgency=low
+diana-3.25 (3.25.2-ubuntu2) lucid; urgency=low
 
   * Bugfix case insensitivity
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 17 Jun 2011 14:54:36 +0200
 
-diana (3.25.2-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.2-ubuntu1) lucid; urgency=low
 
   * Bugfix xylimit
   * Reverted fix: model and field are now case insensitive
@@ -1774,13 +3158,13 @@ diana-wms (3.25.1-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 16 Jun 2011 15:04:52 +0200
 
-diana (3.25.1-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.1-ubuntu1) lucid; urgency=low
 
   * Field: model and field are now case sensitive
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 16 Jun 2011 11:26:45 +0200
 
-diana (3.25.0-ubuntu4) lucid; urgency=low
+diana-3.25 (3.25.0-ubuntu4) lucid; urgency=low
 
   * Using metlibs_4.1
   * Using libfimex-dev 0.28-2
@@ -1825,14 +3209,14 @@ diana-wms (3.25.0-ubuntu11) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 11 May 2011 10:21:04 +0200
 
-diana (3.25.0-ubuntu3) lucid; urgency=low
+diana-3.25 (3.25.0-ubuntu3) lucid; urgency=low
 
   * Using metlibs_4.1
   * Using libfimex-dev 0.28
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 10 May 2011 08:31:50 +0200
 
-diana (3.25.0-ubuntu2) lucid; urgency=low
+diana-3.25 (3.25.0-ubuntu2) lucid; urgency=low
 
   * Geotiff support enabled
   * Using metlibs_4.1
@@ -1969,7 +3353,7 @@ diana-wms (3.25.0-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 28 Jan 2011 12:49:16 +0100
 
-diana (3.25.0-ubuntu1) lucid; urgency=low
+diana-3.25 (3.25.0-ubuntu1) lucid; urgency=low
 
   * New field reader using fimex
   * Using metlibs_2011-01-28
@@ -1990,7 +3374,7 @@ diana-wms (3.24.0-ubuntu6) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 26 Jan 2011 11:07:42 +0100
 
-diana (3.24.0-ubuntu2) lucid; urgency=low
+diana-3.24 (3.24.0-ubuntu2) lucid; urgency=low
 
   * Bugfix: enable/disable ObjectPlots
   * Using metlibs_2011-01-13
@@ -2011,7 +3395,7 @@ diana-wms (3.24.0-ubuntu5) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 24 Jan 2011 10:04:28 +0100
 
-diana (3.24.0-ubuntu1) lucid; urgency=low
+diana-3.24 (3.24.0-ubuntu1) lucid; urgency=low
 
   * Using metlibs_2011-01-13
   * new version of profet
@@ -2084,7 +3468,7 @@ diana-wms (3.23.3-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@vpn-117-63.met.no>  Mon, 06 Dec 2010 09:04:02 +0100
 
-diana (3.23.3-ubuntu1) lucid; urgency=low
+diana-3.23 (3.23.3-ubuntu1) lucid; urgency=low
 
   * Bugfix parsing logfile
   * Using metlibs_2010-11-15
@@ -2105,7 +3489,7 @@ diana-wms (3.23.2-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 29 Nov 2010 13:23:09 +0100
 
-diana (3.23.2-ubuntu1) lucid; urgency=low
+diana-3.23 (3.23.2-ubuntu1) lucid; urgency=low
 
   * Bugfix obsplot: pressure tendency, temperature precision, metar clouds
   * Bugfix editing: Snow_showers -> Snow showers
@@ -2136,13 +3520,13 @@ diana-wms (3.23.1-ubuntu5) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 23 Nov 2010 14:04:03 +0100
 
-diana (3.23.1-ubuntu6) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu6) lucid; urgency=low
 
   * Added export LANG=en_US in diana.in
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 23 Nov 2010 14:00:45 +0100
 
-diana (3.23.1-ubuntu5) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu5) lucid; urgency=low
 
   * Fixed version number in configure.ac
 
@@ -2160,7 +3544,7 @@ diana-wms (3.23.1-ubuntu4) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 23 Nov 2010 13:52:01 +0100
 
-diana (3.23.1-ubuntu4) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu4) lucid; urgency=low
 
   * Bugfix uninitialised variable contourShape
 
@@ -2178,13 +3562,13 @@ diana-wms (3.23.1-ubuntu3) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 15 Nov 2010 18:38:55 +0100
 
-diana (3.23.1-ubuntu3) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu3) lucid; urgency=low
 
   * Compiled with metlibs_2010-11-15
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 15 Nov 2010 18:37:33 +0100
 
-diana (3.23.1-ubuntu2) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu2) lucid; urgency=low
 
   * Satellite: show grid coordinates
 
@@ -2202,7 +3586,7 @@ diana-wms (3.23.1-ubuntu2) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Wed, 10 Nov 2010 10:41:16 +0100
 
-diana (3.23.1-ubuntu1) lucid; urgency=low
+diana-3.23 (3.23.1-ubuntu1) lucid; urgency=low
 
   * Bugfix:Observations, pressure tendency
   * Linked with metlibs/trunk
@@ -2221,25 +3605,25 @@ diana-wms (3.23.1-ubuntu1) lucid; urgency=low
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Thu, 04 Nov 2010 09:51:52 +0100
 
-diana (3.23.0-ubuntu3) lucid; urgency=low
+diana-3.23 (3.23.0-ubuntu3) lucid; urgency=low
 
   * bufr support
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Mon, 18 Oct 2010 12:48:57 +0200
 
-diana (3.23.0-ubuntu2) lucid; urgency=low
+diana-3.23 (3.23.0-ubuntu2) lucid; urgency=low
 
   * testing dependencies
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Tue, 12 Oct 2010 13:46:33 +0200
 
-diana (3.23.0-ubuntu1) lucid; urgency=low
+diana-3.23 (3.23.0-ubuntu1) lucid; urgency=low
 
   * fix ubuntu version
 
  -- Lisbeth Bergholt <lisbethb@met.no>  Fri, 01 Oct 2010 12:11:35 +0200
 
-diana (3.23.0) lucid; urgency=low
+diana-3.23 (3.23.0) lucid; urgency=low
 
   * Initial release.
 

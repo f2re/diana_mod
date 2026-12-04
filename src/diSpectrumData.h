@@ -1,8 +1,6 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- $Id: diSpectrumFile.h 3822 2013-11-01 19:42:36Z alexanderb $
-
  Copyright (C) 2006 met.no
 
  Contact information:
@@ -57,8 +55,10 @@ public:
     { return posLongitude; }
   const std::vector<miutil::miTime>& getTimes()
     { return validTime; }
+  int getRealizationCount() const
+    { return numRealizations; }
 
-  SpectrumPlot* getData(const std::string& name, const miutil::miTime& time);
+  SpectrumPlot* getData(const std::string& name, const miutil::miTime& time, int realization);
 
 private:
   std::string modelName;
@@ -68,6 +68,7 @@ private:
   int numTime;
   int numDirec;
   int numFreq;
+  int numRealizations;
 
   std::vector<float> directions;
   std::vector<float> frequences;

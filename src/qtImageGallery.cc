@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtImageGallery.h"
 #include "diImageGallery.h"
@@ -43,7 +41,6 @@
 #define MILOGGER_CATEGORY "diana.ImageGallery"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 std::map<std::string, QImage> QtImageGallery::Images;
 
@@ -94,9 +91,9 @@ bool QtImageGallery::addImageToGallery(const std::string& name, const QImage& im
   return true;
 }
 
-bool QtImageGallery::addImageToGallery(const std::string& name, std::string& imageStr)
+bool QtImageGallery::addImageToGallery(const std::string& name, const std::string& imageStr)
 {
-  vector<string> vs = miutil::split(imageStr," ");
+  std::vector<std::string> vs = miutil::split(imageStr, " ");
   int n=vs.size();
   QByteArray a(n,' ');
   for (int i=0; i<n; i++)
@@ -193,7 +190,7 @@ bool QtImageGallery::delImage(const std::string& name)
   return true;
 }
 
-void QtImageGallery::ImageNames(vector<std::string>& vnames) const
+void QtImageGallery::ImageNames(std::vector<std::string>& vnames) const
 {
   vnames.clear();
 

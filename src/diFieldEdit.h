@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,20 +29,17 @@
 #ifndef _diFieldEdit_h
 #define _diFieldEdit_h
 
-#include "diCommonTypes.h"
 #include "diDrawingTypes.h"
-#include "diMapMode.h"
-#include "diFieldPlot.h"
 #include "diEditSpec.h"
-
-#include <diField/diField.h>
-#include <diField/diGridConverter.h>
+#include "diField/diFieldFwd.h"
+#include "diPlotOrder.h"
 
 #include <vector>
-#include <set>
 
 class DiGLPainter;
+class FieldPlot;
 class FieldPlotManager;
+class StaticPlot;
 
 /// info about influence of field edit operations
 struct FieldInfluence {
@@ -89,12 +86,10 @@ private:
   static float    def_ecellipse;
   static bool     drawExtraLines;
 
-  GridConverter gc;   // gridconverter class
-
   FieldPlotManager* fieldPlotManager;
 
-  Field*     workfield;
-  Field*     editfield;
+  Field_p workfield;
+  Field_p editfield;
   FieldPlot* editfieldplot;
 
   bool showNumbers;
@@ -103,7 +98,6 @@ private:
   bool specset;
   GridArea areaspec;
 
-  bool areaminimize;
   float minValue,maxValue; // used if not fieldUndef
   std::string inputFieldFormat;
   std::string inputFieldConfig;
@@ -196,9 +190,7 @@ public:
 
   void setSpec( EditProduct& ep, int fnum);
 
-  void setData(const std::vector<Field*>& vf,
-               const std::string& fieldname,
-	       const miutil::miTime& tprod);
+  void setData(const Field_pv& vf, const std::string& fieldname, const miutil::miTime& tprod);
 
   bool notifyEditEvent(const EditEvent&);
 
@@ -216,8 +208,8 @@ public:
   void activate();
   void deactivate() { active= false; };
   bool activated() { return active; }
-  void plot(DiGLPainter* gl, Plot::PlotOrder porder, bool showinfluence);
-  bool getAnnotations(std::vector<std::string>& anno);
+  void plot(DiGLPainter* gl, PlotOrder porder, bool showinfluence);
+  void getAnnotations(std::vector<std::string>& anno);
 };
 
 #endif

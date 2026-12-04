@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include <QMessageBox>
 #include <QComboBox>
@@ -51,19 +49,21 @@
 #include <QVBoxLayout>
 #include <QToolTip>
 
+#include "diController.h"
+#include "diDrawingTypes.h"
+#include "diEditManager.h"
+#include "diFieldPlotManager.h"
+#include "diLocalSetupParser.h"
+#include "diObjectManager.h"
+#include "qtAnnoText.h"
+#include "qtComplexText.h"
+#include "qtEditComment.h"
 #include "qtEditDialog.h"
 #include "qtEditNewDialog.h"
-#include "qtEditComment.h"
-#include "qtUtility.h"
-#include "qtToggleButton.h"
-#include "qtComplexText.h"
-#include "qtComplexPressureText.h"
 #include "qtEditText.h"
-#include "qtAnnoText.h"
-#include "diLocalSetupParser.h"
-#include "diController.h"
-#include "diEditManager.h"
-#include "diObjectManager.h"
+#include "qtToggleButton.h"
+#include "qtUtility.h"
+#include "util/plotoptions_util.h"
 
 #include <edit_open_value.xpm>
 #include <edit_lock_value.xpm>
@@ -72,7 +72,6 @@
 #include <miLogger/miLogging.h>
 #include <puTools/miStringFunctions.h>
 
-using namespace std;
 
 /*********************************************/
 #define FIELD_INDEX 0
@@ -157,17 +156,6 @@ EditDialog::EditDialog( QWidget* parent, Controller* llctrl )
   editTranslations["Reduced visibility"]=tr("Reduced visibility"); //Sig.v�r
   editTranslations["Generic area"]=tr("Generic area"); //
   
-  // SMHI specific
-  editTranslations[TOOL_DECREASING]=tr(TOOL_DECREASING); //Pressure tendency, falling
-  editTranslations[TOOL_INCREASING]=tr(TOOL_INCREASING); //Pressure tendency, increasing
-  editTranslations["Drifting snow"]=tr("Drifting snow"); //Drifting snow
-  editTranslations["VMC-line"]=tr("VMC-line"); //VMC-line
-  editTranslations["CAT-line"]=tr("CAT-line"); //CAT-line
-  editTranslations["Line of thunderstorms red"]=tr("Line of thunderstorms red");
-  editTranslations["Line of thunderstorms green"]=tr("Line of thunderstorms green");
-  editTranslations["Line of thunderstorms blue"]=tr("Line of thunderstorms blue");
-  editTranslations["Graupel"]=tr("Graupel");
-  editTranslations["Jet stream"]=tr("Jet stream");
   // --------------------------------------------------------------------
   editAction = new QAction(this);
   editAction->setShortcut(Qt::CTRL+Qt::Key_E);
@@ -179,16 +167,6 @@ EditDialog::EditDialog( QWidget* parent, Controller* llctrl )
   deleteAction->setShortcut(Qt::CTRL+Qt::Key_Delete);
   connect(deleteAction, SIGNAL( triggered() ) , SLOT(DeleteMarkedAnnotation()));
   addAction( deleteAction );
-
-  ConstructorCernel( ll );
-}
-
-
-
-/*********************************************/
-void EditDialog::ConstructorCernel( const EditDialogInfo mdi )
-{
-  METLIBS_LOG_SCOPE();
 
   m_editm= m_ctrl->getEditManager();
   m_objm=  m_ctrl->getObjectManager();
@@ -206,16 +184,15 @@ void EditDialog::ConstructorCernel( const EditDialogInfo mdi )
   openValuePixmap= QPixmap(edit_open_value_xpm);
   lockValuePixmap= QPixmap(edit_lock_value_xpm);
 
-
-  saveButton = NormalPushButton(tr("Save (local)"), this);
+  saveButton = new QPushButton(tr("Save (local)"), this);
   saveButton->setToolTip(tr("Save product to local disk"));
   connect( saveButton, SIGNAL(clicked()), SLOT(saveClicked())  );
   saveButton->setEnabled(false);
-  sendButton = NormalPushButton(tr("Save (common work disk)"), this);
+  sendButton = new QPushButton(tr("Save (common work disk)"), this);
   sendButton->setToolTip(tr("Save product to common work disk, available to other users as input in edit mode"));
   connect( sendButton, SIGNAL(clicked()), SLOT(sendClicked())  );
   sendButton->setEnabled(false);
-  approveButton = NormalPushButton(tr("Approve"), this);
+  approveButton = new QPushButton(tr("Approve"), this);
   approveButton->setToolTip(tr("Approve product (makes the product available for other users and trigger production)"));
   connect( approveButton, SIGNAL(clicked()), SLOT(approveClicked( ))  );
   approveButton->setEnabled(false);
@@ -252,14 +229,14 @@ void EditDialog::ConstructorCernel( const EditDialogInfo mdi )
   h2layout->addWidget(pausebutton);
   h2layout->addWidget(commentbutton);
 
-  editexit = NormalPushButton(tr("Exit"), this );
+  editexit = new QPushButton(tr("Exit"), this);
   connect(  editexit, SIGNAL(clicked()), SLOT( exitClicked() ));
 
   // qt4 fix: QButton -> QPushButton
-  QPushButton* edithide = NormalPushButton(tr("Hide"), this );
+  QPushButton* edithide = new QPushButton(tr("Hide"), this);
   connect( edithide, SIGNAL(clicked()), SIGNAL(EditHide()));
 
-  edithelp = NormalPushButton(tr("Help"), this );
+  edithelp = new QPushButton(tr("Help"), this);
   connect(  edithelp, SIGNAL(clicked()), SLOT( helpClicked() ));
 
 
@@ -288,7 +265,7 @@ void EditDialog::ConstructorCernel( const EditDialogInfo mdi )
   //   vlayout->activate();
   //   vlayout->freeze();
 
-  enew = new EditNewDialog( static_cast<QWidget*>(parent()), m_ctrl );
+  enew = new EditNewDialog(parent, m_ctrl);
   enew->hide();
   connect(enew,
       SIGNAL(EditNewOk(EditProduct&, EditProductId&, miutil::miTime&)),
@@ -299,15 +276,10 @@ void EditDialog::ConstructorCernel( const EditDialogInfo mdi )
   connect(enew, SIGNAL(EditNewHelp()), SLOT(helpClicked()));
   connect(enew, SIGNAL(EditNewCancel()), SLOT(EditNewCancel()));
 
-  ecomment = new EditComment( this, m_ctrl,true );
+  ecomment = new EditComment(this, m_objm, true);
   connect(ecomment,SIGNAL(CommentHide()),SLOT(hideComment()));
   ecomment->hide();
-
-
-
-}//end constructor EditDialog
-
-
+}
 
 // --------------------------------------------------------------
 // --------------- FieldTab methods -----------------------------
@@ -415,12 +387,8 @@ void  EditDialog::FieldTab()
   connect( exlineCheckBox, SIGNAL( toggled(bool) ),
       SLOT( exlineCheckBoxToggled(bool) ) );
 
-  // NOT USED YET....
-  // QCheckBox* visible = new QCheckBox( "synlig", fieldtab );
-
-
-  undoFieldButton = NormalPushButton( tr("Undo"), this);
-  redoFieldButton = NormalPushButton( tr("Redo"), this);
+  undoFieldButton = new QPushButton(tr("Undo"), this);
+  redoFieldButton = new QPushButton(tr("Redo"), this);
 
   undoFieldButton->setEnabled( false );
   redoFieldButton->setEnabled( false );
@@ -473,11 +441,9 @@ void EditDialog::undoFieldsDisable()
 
 void EditDialog::undofield()
 {
-  EditEvent ee;
+  EditEvent ee(0, 0);
   ee.type= edit_undo;
   ee.order= normal_event;
-  ee.x= 0.;
-  ee.y= 0.;
   if (!m_editm->notifyEditEvent(ee))
     undoFieldButton->setEnabled( false );
   redoFieldButton->setEnabled( true );
@@ -487,11 +453,9 @@ void EditDialog::undofield()
 
 void EditDialog::redofield()
 {
-  EditEvent ee;
+  EditEvent ee(0, 0);
   ee.type= edit_redo;
   ee.order= normal_event;
-  ee.x= 0.;
-  ee.y= 0.;
   if(!m_editm->notifyEditEvent(ee))
     redoFieldButton->setEnabled( false );
   undoFieldButton->setEnabled( true );
@@ -501,14 +465,12 @@ void EditDialog::redofield()
 
 void EditDialog::changeInfluence( int index )
 {
-  EditEvent ee;
+  EditEvent ee(0, 0);
   if      (index==0) ee.type= edit_circle;
   else if (index==1) ee.type= edit_square;
   else if (index==2) ee.type= edit_ellipse1;
   else if (index==3) ee.type= edit_ellipse2;
   ee.order= normal_event;
-  ee.x= 0.;
-  ee.y= 0.;
   m_editm->notifyEditEvent(ee);
   if (inEdit) emit editUpdate();
 }
@@ -523,11 +485,9 @@ void EditDialog::fieldEllipseChanged( int index )
 void EditDialog::fieldEllipseShape()
 {
   int index= ellipseslider->value();
-  EditEvent ee;
+  EditEvent ee(ellipsenumbers[index], 0);
   ee.type= edit_ecellipse;
   ee.order= normal_event;
-  ee.x= ellipsenumbers[index];
-  ee.y= 0.;
   m_editm->notifyEditEvent(ee);
   if (inEdit) emit editUpdate();
 }
@@ -535,16 +495,13 @@ void EditDialog::fieldEllipseShape()
 
 void EditDialog::exlineCheckBoxToggled(bool on)
 {
-  EditEvent ee;
+  EditEvent ee(0, 0);
   ee.type= (on) ? edit_exline_on : edit_exline_off;
   ee.order= normal_event;
-  ee.x= 0.;
-  ee.y= 0.;
   m_editm->notifyEditEvent(ee);
 }
 
-
-void EditDialog::FieldEditMethods( QListWidgetItem * item  )
+void EditDialog::FieldEditMethods(QListWidgetItem*)
 {
   METLIBS_LOG_SCOPE();
 
@@ -569,12 +526,9 @@ void EditDialog::FieldEditMethods( QListWidgetItem * item  )
 
     m_editm->setEditMode(currMapmode,currEditmode,currEdittool);
 
-    EditEvent ee;
-
+    EditEvent ee(0, 0);
     ee.type= editType(tool);
     ee.order= normal_event;
-    ee.x= 0.;
-    ee.y= 0.;
 
     m_editm->notifyEditEvent(ee);
 
@@ -584,12 +538,9 @@ void EditDialog::FieldEditMethods( QListWidgetItem * item  )
     //    currFieldEditToolIndex= index;
 
     int n= index - numFieldEditTools;
-    EditEvent ee;
-
+    EditEvent ee(classValues[n], 0);
     ee.type= edit_class_value;
     ee.order= normal_event;
-    ee.x= classValues[n];
-    ee.y= 0.;
 
     m_editm->notifyEditEvent(ee);
 
@@ -597,14 +548,10 @@ void EditDialog::FieldEditMethods( QListWidgetItem * item  )
       index<numFieldEditTools+numClassValues*2) {
 
     int n= index - numFieldEditTools - numClassValues;
-    EditEvent ee;
+    EditEvent ee(classValues[n], 0);
+    ee.order = normal_event;
 
-    m_Fieldeditmethods->blockSignals(true);
-
-    //    m_Fieldeditmethods->clearSelection();
-    //    m_Fieldeditmethods->setCurrentRow(currFieldEditToolIndex);
-    //    m_Fieldeditmethods->item(currFieldEditToolIndex)->setSelected(true);
-
+    diutil::BlockSignals blocked(m_Fieldeditmethods);
     if (classValuesLocked[n]) {
       m_Fieldeditmethods->item(index)->setIcon(QIcon(openValuePixmap));
       classValuesLocked[n]= false;
@@ -614,15 +561,9 @@ void EditDialog::FieldEditMethods( QListWidgetItem * item  )
       classValuesLocked[n]= true;
       ee.type= edit_lock_value;
     }
-
-    m_Fieldeditmethods->blockSignals(false);
-
-    ee.order= normal_event;
-    ee.x= classValues[n];
-    ee.y= 0.;
+    blocked.unblock();
 
     m_editm->notifyEditEvent(ee);
-
   }
 }
 
@@ -640,7 +581,7 @@ void  EditDialog::FrontTab()
 
   objecttab = new QWidget(twd );
 
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
   m_Frontcm = ComboBox( objecttab, vstr );
   connect( m_Frontcm, SIGNAL( activated(int) ),
       SLOT( FrontTabBox(int) ) );
@@ -652,9 +593,8 @@ void  EditDialog::FrontTab()
   connect( m_Fronteditmethods, SIGNAL(itemDoubleClicked(QListWidgetItem *) ),
       SLOT( FrontEditDoubleClicked() ) );
 
-
-  undoFrontButton = NormalPushButton( tr("Undo"), this);
-  redoFrontButton = NormalPushButton( tr("Redo"), this);
+  undoFrontButton = new QPushButton(tr("Undo"), this);
+  redoFrontButton = new QPushButton(tr("Redo"), this);
 
   connect( undoFrontButton, SIGNAL(clicked()), SLOT(undofront()));
   connect( redoFrontButton, SIGNAL(clicked()), SLOT(redofront()));
@@ -727,28 +667,15 @@ void EditDialog::FrontEditClicked()
           m_objm->setCurrentColour(colour);
         }
       }
-    }
-    else if (m_objm->inComplexTextMode()){
-      vector <string> symbolText,xText;
+    } else if (m_objm->inComplexTextMode()) {
+      std::vector<std::string> symbolText, xText;
       m_objm->initCurrentComplexText();
       m_objm->getCurrentComplexText(symbolText,xText);
       if (getComplexText(symbolText,xText)){
         m_objm->setCurrentComplexText(symbolText,xText);
       }
-    } 
-    else if (m_objm->inComplexTextColorMode()){
-      vector<string> symbolText,xText;
-      m_objm->initCurrentComplexText();
-      m_objm->getCurrentComplexText(symbolText,xText);
-      Colour::ColourInfo colour=m_objm->getCurrentColour();
-      if (getComplexColoredText(symbolText,xText,colour)){
-        m_objm->setCurrentComplexText(symbolText,xText);
-        m_objm->setCurrentColour(colour);
-      }
-
-    }
-    else if (m_objm->inEditTextMode()){
-      vector<string> symbolText,xText;
+    } else if (m_objm->inEditTextMode()) {
+      std::vector<std::string> symbolText, xText;
       m_objm->initCurrentComplexText();
       m_objm->getCurrentComplexText(symbolText,xText);
       if (getEditText(symbolText)){
@@ -763,6 +690,7 @@ void EditDialog::FrontEditClicked()
 
 void EditDialog::FrontEditDoubleClicked()
 {
+  METLIBS_LOG_SCOPE();
   //called when am item in the objects list box doubleclicked
   if (m_objm->inTextMode()){
     std::string text = m_objm->getCurrentText();
@@ -773,23 +701,13 @@ void EditDialog::FrontEditDoubleClicked()
       m_objm->setCurrentColour(colour);
     }
   } else if (m_objm->inComplexTextMode()){
-    vector<string> symbolText,xText;
+    std::vector<std::string> symbolText, xText;
     m_objm->getCurrentComplexText(symbolText,xText);
     if (getComplexText(symbolText,xText)){
       m_objm->setCurrentComplexText(symbolText,xText);
     }
-
-  } else if (m_objm->inComplexTextColorMode()){
-    vector<string> symbolText,xText;
-    m_objm->getCurrentComplexText(symbolText,xText);
-    Colour::ColourInfo colour=m_objm->getCurrentColour();
-    if (getComplexColoredText(symbolText,xText,colour)){
-      m_objm->setCurrentComplexText(symbolText,xText);
-      m_objm->setCurrentColour(colour);
-    }
-
   } else if (m_objm->inEditTextMode()){
-    vector<string> symbolText,xText;
+    std::vector<std::string> symbolText, xText;
     m_objm->getCurrentComplexText(symbolText,xText);
     if (getEditText(symbolText)){
       m_objm->setCurrentComplexText(symbolText,xText);
@@ -847,9 +765,9 @@ void EditDialog::EditMarkedText()
 {
   //called from shortcut ctrl-e
   //changes all marked texts and objectmanagers current text !
-  vector <string> symbolText,xText,eText, mText;
+  std::vector<std::string> symbolText, xText, eText, mText;
   std::string text = m_objm->getMarkedText();
-  //METLIBS_LOG_DEBUG("-----EditDialog::EditMarkedText called------- text = "  << text);
+  METLIBS_LOG_DEBUG("-----EditDialog::EditMarkedText called------- text = " << text);
   if (!text.empty()){
     //get new text from inputdialog box
     Colour::ColourInfo colour=m_objm->getMarkedColour();
@@ -872,28 +790,15 @@ void EditDialog::EditMarkedText()
   }
   m_objm->getMarkedComplexText(symbolText,xText);
   if (symbolText.size()||xText.size()){
-    //METLIBS_LOG_DEBUG("-----EditDialog::getMarkedComplexText returns nonempty strings" );
-    //METLIBS_LOG_DEBUG();
+    METLIBS_LOG_DEBUG("-----EditDialog::getMarkedComplexText returns nonempty strings");
     if (getComplexText(symbolText,xText))
       m_objm->changeMarkedComplexText(symbolText,xText);
   }
   m_objm->getMarkedMultilineText(mText);
   if (mText.size()){
-    //METLIBS_LOG_DEBUG("-----EditDialog::getMarkedMultilineText returns nonempty strings" );
+    METLIBS_LOG_DEBUG("-----EditDialog::getMarkedMultilineText returns nonempty strings");
     if (getEditText(mText))
       m_objm->changeMarkedMultilineText(mText);
-  }
-
-
-  m_objm->getMarkedComplexTextColored(symbolText,xText);
-  if (symbolText.size()==1 && xText.size()==1){
-    //METLIBS_LOG_DEBUG("------EditDialog::getMarkedComplexTextColored returns nonempty strings" );
-    Colour::ColourInfo colour=m_objm->getMarkedTextColour();
-    if (getComplexColoredText(symbolText,xText,colour)){
-      m_objm->changeMarkedComplexTextColored(symbolText,xText);
-      m_objm->changeMarkedTextColour(colour);
-      m_objm->setCurrentColour(colour);
-    }
   }
 
 }
@@ -908,9 +813,9 @@ bool EditDialog::getText(std::string & text, Colour::ColourInfo & colour)
 {
   bool ok = false;
 
-  vector <string> symbolText,xText;
+  std::vector<std::string> symbolText, xText;
   symbolText.push_back(text);
-  set <string> textList=m_objm->getTextList();
+  std::set<std::string> textList = m_objm->getTextList();
   ComplexText * cText =new ComplexText(this,m_ctrl, symbolText,xText, textList,true);
   cText->setColour(colour);
   if (cText->exec()){
@@ -925,40 +830,11 @@ bool EditDialog::getText(std::string & text, Colour::ColourInfo & colour)
   return ok;
 }
 
-bool EditDialog::getComplexColoredText(vector<string>& symbolText,
-    vector<string>& xText,Colour::ColourInfo & colour)
-{
-  //METLIBS_LOG_DEBUG("EditDialog::getComplexColoredText called" );
-  bool ok=false;
-  if (symbolText.size() && xText.size()){
-    set<string> complexList = m_ctrl->getComplexList();
-    /*   ComplexText * cText =new ComplexText(this,
-    		m_ctrl,
-    		symbolText,xText,
-    		complexList,true);*/
-    ComplexPressureText * cText =new ComplexPressureText(this,
-        m_ctrl,
-        symbolText,
-        xText,
-        complexList,
-        currEdittool,
-        true);
-    cText->setColour(colour);
-    if (cText->exec()){
-      cText->getComplexText(symbolText,xText);
-      cText->getColour(colour);
-      ok=true;
-    }
-    delete cText;
-  }
-  return ok;
-}
-
-bool EditDialog::getComplexText(vector<string>& symbolText, vector<string>& xText)
+bool EditDialog::getComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   bool ok=false;
   if (symbolText.size()||xText.size()){
-    set<string> complexList = m_ctrl->getComplexList();
+    std::set<std::string> complexList = m_ctrl->getComplexList();
     ComplexText * cText =new ComplexText(this,m_ctrl, symbolText,xText,
         complexList);
     if (cText->exec()){
@@ -970,11 +846,11 @@ bool EditDialog::getComplexText(vector<string>& symbolText, vector<string>& xTex
   return ok;
 }
 
-bool EditDialog::getEditText(vector<string>& editText)
+bool EditDialog::getEditText(std::vector<std::string>& editText)
 {
   bool ok=false;
   if (editText.size()) {
-    set<string> complexList = m_ctrl->getComplexList();
+    std::set<std::string> complexList = m_ctrl->getComplexList();
     //set <std::string> textList=m_objm->getTextList();
     EditText * eText =new EditText(this,m_ctrl, editText, complexList, true);
     if (eText->exec()){
@@ -1015,11 +891,6 @@ void  EditDialog::CombineTab()
   connect( m_SelectAreas, SIGNAL( itemClicked ( QListWidgetItem *  ) ),
       SLOT( selectAreas(QListWidgetItem * ) ));
 
-  //   QHBoxLayout* hbox = new QHBoxLayout(combinetab);
-  //   hbox->setMargin( mymargin );
-  //   hbox->setSpacing( myspacing );
-  //   combinetab->setStretchFactor(hbox, 20);
-
   stopCombineButton = new QPushButton( tr("Exit merge"), combinetab);
   connect(stopCombineButton, SIGNAL(clicked()), SLOT(stopCombine()));
 
@@ -1055,7 +926,7 @@ void EditDialog::combine_action(int idx)
   CombineEditMethods();
 }
 
-void EditDialog::selectAreas(QListWidgetItem * item )
+void EditDialog::selectAreas(QListWidgetItem*)
 {
   int index = m_SelectAreas->currentRow();
   std::string tmp= std::string( m_SelectAreas->item(index)->text().toStdString());
@@ -1141,7 +1012,7 @@ void  EditDialog::ListWidgetData( QListWidget* list, int mindex, int index)
 {
 
   list->clear();
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
   int n= m_EditDI.mapmodeinfo[mindex].editmodeinfo[index].edittools.size();
   list->setViewMode(QListView::ListMode);
   for ( int i=0; i<n; i++){
@@ -1182,11 +1053,10 @@ void  EditDialog::ListWidgetData( QListWidget* list, int mindex, int index)
   return;
 }
 
-
-void EditDialog::ComboBoxData(QComboBox* box, int mindex)
+void EditDialog::ComboBoxData(QComboBox*, int mindex)
 {
   int n= m_EditDI.mapmodeinfo[mindex].editmodeinfo.size();
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
   m_Frontcm->clear();
   for( int i=0; i<n; i++ ){
     if (m_EditDI.mapmodeinfo[mindex].editmodeinfo[i].edittools.size()){
@@ -1196,24 +1066,14 @@ void EditDialog::ComboBoxData(QComboBox* box, int mindex)
 
 }
 
-
-bool EditDialog::saveEverything(bool send, bool approved)
+void EditDialog::saveEverything(bool send, bool approved)
 {
   ecomment->saveComment();
   QString message;
-  bool res = m_editm->writeEditProduct(message,true,true,send,approved);
+  m_editm->writeEditProduct(message, true, true, send, approved);
 
-  if (!res){
-    // EditManager might have solved the problem, try once more
-    res = m_editm->writeEditProduct(message,true,true,send,approved);
-    if (!res){
-      message= tr("Problems saving product: ") +
-          message;
-      QMessageBox::warning( this, tr("Save error:"),
-          message);
-
-      return false;
-    }
+  if (!message.isEmpty()) {
+    QMessageBox::warning(this, tr("Save error:"), message);
   }
 
   miutil::miTime t= miutil::miTime::nowTime();
@@ -1231,8 +1091,6 @@ bool EditDialog::saveEverything(bool send, bool approved)
   }
 
   lStatus->setText(qs);
-
-  return true;
 }
 
 void  EditDialog::saveClicked()
@@ -1252,7 +1110,7 @@ void  EditDialog::sendClicked()
 void  EditDialog::approveClicked()
 {
   if (!undoFrontButton->isEnabled() && !undoFieldButton->isEnabled() ) {
-    int ret = QMessageBox::warning(this, tr("Warnig - approve product"),
+    int ret = QMessageBox::warning(this, tr("Warning - approve product"),
         tr("Do you really want to approve an unchanged product?"),
         QMessageBox::Yes | QMessageBox::Cancel,
         QMessageBox::Cancel);
@@ -1319,7 +1177,6 @@ bool EditDialog::okToExit()
   //save comments to plotm->editObjects struct
   ecomment->saveComment();
   if (m_editm->unsavedEditChanges()){
-    raise(); //put dialog on top
 
     switch(QMessageBox::information(this,tr("Exit editing"),
         tr("You have unsaved edits.\n Save before exiting?"),
@@ -1334,18 +1191,6 @@ bool EditDialog::okToExit()
       break;
     case 2:
       return false; // cancel operation
-      break;
-    }
-  }
-  if(m_editm->unsentEditChanges()){
-    raise(); //put dialog on top
-    switch(QMessageBox::information(this,tr("Send analysis"),
-        tr("Send last saved analysis to the database?"),
-        tr("&Send"), tr("&Don't send"),0,1)){
-    case 0: // send clicked
-      saveEverything(true,false);
-      break;
-    case 1: // don't send, but exit
       break;
     }
   }
@@ -1379,8 +1224,7 @@ void EditDialog::exitClicked()
   emit EditHide();
   emit editApply();
   // empty timeslider producttime
-  vector<miutil::miTime> noTimes;
-  emit emitTimes("product",noTimes);
+  emitTimes(plottimes_t());
   inEdit= false;
   productApproved= false;
   enew->newActive=false;
@@ -1407,7 +1251,7 @@ void EditDialog::updateLabels()
         std::string("<font color=\"blue\"> ") +
         currid.name + std::string("</font>");
     if ( !prodtime.undef() ) {
-      s += std::string(" ") + prodtime.format("%D %H:%M");
+      s += " " + prodtime.format("%D %H:%M", "", true);
     }
   } else {
     s= "";
@@ -1421,7 +1265,7 @@ void EditDialog::EditNewOk(EditProduct& ep,
     EditProductId& ci,
     miutil::miTime& time)
 {
-  METLIBS_LOG_DEBUG("EditDialog::EditNewOk called................");
+  METLIBS_LOG_SCOPE();
   emit editMode(true);
 
   // Turn off Undo-buttons
@@ -1448,10 +1292,6 @@ void EditDialog::EditNewOk(EditProduct& ep,
   if (fieldIndex==0) fieldIndex= -1;
   fgroupClicked( 0 );
 
-  // update field dialog
-  METLIBS_LOG_DEBUG("EditDialog::EditNewOk emit emitFieldEditUpdate(empty)");
-  emit emitFieldEditUpdate("");
-
   QString message;
   if (!m_editm->startEdit(ep,ci,time, message)) {
     QMessageBox::warning( this, tr("Error starting edit"),message);
@@ -1464,9 +1304,6 @@ void EditDialog::EditNewOk(EditProduct& ep,
   prodtime= time;
   inEdit= true;
 
-  // Resize main window, depending on the map selected for sigkarta
-  if (currprod.winX>0 && currprod.winY>0)
-    emit emitResize(currprod.winX,currprod.winY);
   // update Product and Id label..
   updateLabels();
 
@@ -1512,7 +1349,7 @@ void EditDialog::EditNewOk(EditProduct& ep,
 
   } else if (fieldEditToolGroup==1) {
 
-    m_Fieldeditmethods->blockSignals(true);
+    diutil::BlockSignals block(m_Fieldeditmethods);
 
     m_Fieldeditmethods->clear();
 
@@ -1525,22 +1362,8 @@ void EditDialog::EditNewOk(EditProduct& ep,
 
     numFieldEditTools= n;
 
-    std::string str;
-    map<std::string,PlotOptions>::iterator p;
-    if ((p=PlotOptions::fieldPlotOptions.find(currprod.fields[0].name))
-        != PlotOptions::fieldPlotOptions.end()){
-      str = p->second.classSpecifications;;
-    }
+    getFieldClassSpecs();
 
-    vector<std::string> vclass= miutil::split(str, 0, ",");
-    for (unsigned int i=0; i<vclass.size(); i++) {
-      vector<std::string> vs= miutil::split(vclass[i], ":");
-      if (vs.size()>=2) {
-        classNames.push_back(vs[1]);
-        classValues.push_back(atof(vs[0].c_str()));
-        classValuesLocked.push_back(false);
-      }
-    }
     classNames.push_back(tr("Undefined").toStdString());
     classValues.push_back(1.e+35);        // the fieldUndef value
     classValuesLocked.push_back(false);
@@ -1555,23 +1378,15 @@ void EditDialog::EditNewOk(EditProduct& ep,
       = new QListWidgetItem(QIcon(openValuePixmap),QString(classNames[i].c_str()));
       m_Fieldeditmethods->addItem(item);
     }
-
-    m_Fieldeditmethods->blockSignals(false);
-    //     currFieldEditToolIndex=0;
-    //     m_Fieldeditmethods->setCurrentRow(currFieldEditToolIndex);
-
-    //    m_FieldA//OBSeditmethods->triggerUpdate(true);
   }
 
   //########################################################################
-  EditEvent ee;
+  EditEvent ee(0, 0);
   if (fieldEditToolGroup==2)
     ee.type= edit_show_numbers_on;
   else
     ee.type= edit_show_numbers_off;
   ee.order= normal_event;
-  ee.x= 0.;
-  ee.y= 0.;
   m_editm->notifyEditEvent(ee);
   //########################################################################
 
@@ -1609,11 +1424,11 @@ void EditDialog::EditNewOk(EditProduct& ep,
   // set timeslider producttime
   miutil::miTime t;
   m_editm->getProductTime(t);
-  vector<miutil::miTime> Times;
-  if (!t.undef() ) {
-    Times.push_back(t);
+  plottimes_t Times;
+  if (!t.undef()) {
+    Times.insert(t);
   }
-  emit emitTimes("product",Times);
+  emitTimes(Times);
 
   // update field dialog
   for (unsigned int i=0; i<currprod.fields.size(); i++){
@@ -1652,7 +1467,7 @@ void EditDialog::EditNewOk(EditProduct& ep,
   METLIBS_LOG_DEBUG("REMOVED EditDialog::EditNewOk emit editUpdate()");
   //emit editUpdate();
 
-  METLIBS_LOG_DEBUG("EditDialog::EditNewOk finished....................");
+  saveEverything(true,false);
 }
 
 
@@ -1692,7 +1507,7 @@ void EditDialog::EditNewCombineOk(EditProduct& ep,
   // update field dialog
   emit emitFieldEditUpdate("");
 
-  vector<string> combids;
+  std::vector<std::string> combids;
   // try to start combine
   QString message;
   if (!m_editm->startCombineEdit(ep,ci,time,combids, message)){
@@ -1759,7 +1574,7 @@ void EditDialog::EditNewCombineOk(EditProduct& ep,
 
   } else if (fieldEditToolGroup==1) {
 
-    m_Fieldeditmethods->blockSignals(true);
+    diutil::BlockSignals blocked(m_Fieldeditmethods);
 
     m_Fieldeditmethods->clear();
 
@@ -1772,22 +1587,8 @@ void EditDialog::EditNewCombineOk(EditProduct& ep,
 
     numFieldEditTools= n;
 
-    std::string str;
-    map<std::string,PlotOptions>::iterator p;
-    if ((p=PlotOptions::fieldPlotOptions.find(currprod.fields[0].name))
-        != PlotOptions::fieldPlotOptions.end()){
-      str = p->second.classSpecifications;;
-    }
+    getFieldClassSpecs();
 
-    vector<std::string> vclass= miutil::split(str, 0, ",");
-    for (unsigned int i=0; i<vclass.size(); i++) {
-      vector<std::string> vs= miutil::split(vclass[i], ":");
-      if (vs.size()>=2) {
-        classNames.push_back(vs[1]);
-        classValues.push_back(atof(vs[0].c_str()));
-        classValuesLocked.push_back(false);
-      }
-    }
     classNames.push_back(tr("Undefined").toStdString());
     classValues.push_back(1.e+35);        // the fieldUndef value
     classValuesLocked.push_back(false);
@@ -1802,14 +1603,7 @@ void EditDialog::EditNewCombineOk(EditProduct& ep,
       = new QListWidgetItem(QIcon(openValuePixmap),QString(classNames[i].c_str()));
       m_Fieldeditmethods->addItem(item);
     }
-
-    m_Fieldeditmethods->blockSignals(false);
-    //     currFieldEditToolIndex=0;
-    //     m_Fieldeditmethods->setCurrentRow(currFieldEditToolIndex);
-
-    //OBS    m_Fieldeditmethods->triggerUpdate(true);
   }
-
 
   //Fill object edit combobox
   ComboBoxData(m_Frontcm,1);
@@ -1832,9 +1626,9 @@ void EditDialog::EditNewCombineOk(EditProduct& ep,
   // set timeslider producttime
   miutil::miTime t;
   if (m_editm->getProductTime(t)){
-    vector<miutil::miTime> Times;
-    Times.push_back(t);
-    emit emitTimes("product",Times);
+    plottimes_t Times;
+    Times.insert(t);
+    emitTimes(Times);
     // update field dialog
     for (unsigned int i=0; i<currprod.fields.size(); i++){
       // add a new selected field in the field dialog
@@ -1864,8 +1658,7 @@ void EditDialog::EditNewCancel()
 {
 }
 
-
-void EditDialog::closeEvent( QCloseEvent* e)
+void EditDialog::closeEvent(QCloseEvent*)
 {
   emit EditHide();
 }
@@ -1921,4 +1714,18 @@ void EditDialog::saveEdit()
 bool EditDialog::inedit()
 {
   return (inEdit && !m_editm->getEditPause());
+}
+
+void EditDialog::getFieldClassSpecs()
+{
+  PlotOptions po;
+  unsigned int maxlen = 0;
+  m_editm->getFieldPlotOptions(currprod.fields[0].name, po);
+  diutil::parseClasses(po, classValues, classNames, maxlen);
+  classValuesLocked.insert(classValuesLocked.end(), classValues.size(), false);
+}
+
+void EditDialog::emitTimes(const plottimes_t& times)
+{
+  Q_EMIT sendTimes("product", times, true);
 }

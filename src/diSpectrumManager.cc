@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,44 +27,39 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diSpectrumManager.h"
 
-#include "diSpectrumOptions.h"
-#include "diSpectrumFile.h"
+#include "diField/VcrossUtil.h"
 #include "diSpectrumData.h"
+#include "diSpectrumFile.h"
+#include "diSpectrumOptions.h"
 #include "diSpectrumPlot.h"
 #include "diUtilities.h"
-#include "vcross_v2/VcrossSetup.h"
+#include "miSetupParser.h"
+#include "util/misc_util.h"
+#include "util/time_util.h"
 #include "vcross_v2/VcrossCollector.h"
+#include "vcross_v2/VcrossSetup.h"
 
-#include <diField/VcrossUtil.h>
+#include <QSize>
 
-#include <puCtools/stat.h>
-#include <puTools/miSetupParser.h>
 #include <puTools/miStringFunctions.h>
-#include <puTools/mi_boost_compatibility.hh>
 
 #define MILOGGER_CATEGORY "diana.SpectrumManager"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
 SpectrumManager::SpectrumManager()
-: plotw(0), ploth(0), dataChange(true)
+  : spopt(new SpectrumOptions)  // defaults are set
+  , plotw(0), ploth(0)
+  , realizationCount(1)
+  , realization(0)
+  , dataChange(true)
 {
   METLIBS_LOG_SCOPE();
-
-  spopt= new SpectrumOptions();  // defaults are set
-
-  //  parseSetup();
-
-  //zero time = 00:00:00 UTC Jan 1 1970
-  ztime = miTime(1970,1,1,0,0,0);
 
   plotTime= miTime::nowTime();
 }
@@ -76,12 +69,8 @@ SpectrumManager::~SpectrumManager()
 {
   METLIBS_LOG_SCOPE();
 
-  delete spopt;
-
-  for (unsigned int i=0; i<spfile.size(); i++)
-    delete spfile[i];
-  for (unsigned int i=0; i<spdata.size(); i++)
-    delete spdata[i];
+  diutil::delete_all_and_clear(spfile);
+  diutil::delete_all_and_clear(spdata);
 }
 
 
@@ -97,27 +86,28 @@ void SpectrumManager::parseSetup()
   dialogFileNames.clear();
 
   const std::string section2 = "SPECTRUM_FILES";
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
 
   if (SetupParser::getSection(section2,vstr)) {
 
-    set<std::string> uniquefiles;
-    vector<std::string> sources;
+    std::set<std::string> uniquefiles;
+    std::vector<std::string> sources;
 
     int n= vstr.size();
 
     for (int i=0; i<n; i++) {
-      vector<std::string> tokens= miutil::split(vstr[i]);
+      std::vector<std::string> tokens = miutil::split(vstr[i]);
       std::string model,filename;
       std::string filetype = "standard";
       for ( size_t j=0; j<tokens.size(); ++j) {
-        vector<std::string> tokens1= miutil::split(tokens[j], "=");
-        if ( tokens1.size() != 2 ) continue;
-        if ( tokens1[0] == miutil::to_lower("m") ) {
+        std::vector<std::string> tokens1 = miutil::split(tokens[j], "=");
+        if (tokens1.size() != 2)
+          continue;
+        if (tokens1[0] == "m") {
           model = tokens1[1];
-        } else if( tokens1[0] == miutil::to_lower("f") ) {
+        } else if (tokens1[0] == "f") {
           filename = tokens1[1];
-        } else if( tokens1[0] == miutil::to_lower("t") ) {
+        } else if (tokens1[0] == "t") {
           filetype = tokens1[1];
         }
       }
@@ -135,26 +125,24 @@ void SpectrumManager::parseSetup()
       }
     }
 
-    setup = miutil::make_shared<vcross::Setup>();
+    setup = std::make_shared<vcross::Setup>();
     setup->configureSources(sources);
   }
 }
 
-
-void SpectrumManager::setPlotWindow(int w, int h)
+void SpectrumManager::setPlotWindow(const QSize& size)
 {
-  METLIBS_LOG_SCOPE(w << " " << h);
-
-  plotw= w;
-  ploth= h;
+  METLIBS_LOG_SCOPE();
+  plotw = size.width();
+  ploth = size.height();
 }
 
 
 //*************************routines from controller*************************
 
-vector<std::string> SpectrumManager::getLineThickness()
+std::vector<std::string> SpectrumManager::getLineThickness()
 {
-  vector<std::string> linethickness;
+  std::vector<std::string> linethickness;
   linethickness.push_back("1");
   linethickness.push_back("2");
   linethickness.push_back("3");
@@ -183,7 +171,7 @@ void SpectrumManager::setModel()
   //models from model dialog
   int m= selectedModels.size();
   for (int i=0;i<m;i++) {
-    map<std::string,std::string>::iterator pf;
+    std::map<std::string, std::string>::iterator pf;
     pf= filenames.find(selectedModels[i].model);
     if (pf==filenames.end()) {
       METLIBS_LOG_ERROR("NO SPECTRUMFILE for model " << selectedModels[i].model);
@@ -198,6 +186,11 @@ void SpectrumManager::setModel()
   dataChange= true;
 }
 
+
+void SpectrumManager::setRealization(int r)
+{
+  realization = std::max(std::min(r, realizationCount-1), 0);
+}
 
 void SpectrumManager::setStation(const std::string& station)
 {
@@ -216,13 +209,33 @@ void SpectrumManager::setTime(const miTime& time)
   dataChange= true;
 }
 
+void SpectrumManager::setTime(int step, int dir)
+{
+  METLIBS_LOG_DEBUG(LOGVAL(step) << LOGVAL(dir));
 
-std::string SpectrumManager::setStation(int step)
+  if (timeList.empty())
+    return;
+
+  plottimes_t::const_iterator it;
+  if (step == 0) {
+    it = miutil::step_time(timeList, plotTime, dir);
+  } else {
+    it = miutil::step_time(timeList, plotTime, miutil::addHour(plotTime, step * dir));
+  }
+  if (it == timeList.end())
+    it = --timeList.end();
+
+  plotTime = *it;
+
+  dataChange= true;
+}
+
+void SpectrumManager::setStation(int step)
 {
   METLIBS_LOG_SCOPE(step);
 
-  if (nameList.size()==0)
-    return "";
+  if (nameList.empty())
+    return;
 
   int i= 0;
   int n= nameList.size();
@@ -239,32 +252,12 @@ std::string SpectrumManager::setStation(int step)
 
   dataChange= true;
   plotStation= nameList[i];
-  return plotStation;
 }
 
-
-miTime SpectrumManager::setTime(int step)
+void SpectrumManager::setTime(int step)
 {
   METLIBS_LOG_SCOPE(step);
-
-  if (timeList.size()==0)
-    return miTime::nowTime();
-
-  int n= timeList.size();
-  int i= 0;
-  while (i<n && timeList[i]!=plotTime) i++;
-  if (i<n) {
-    i+=step;
-    if (i<0)  i= 0;
-    if (i>=n) i= n-1;
-  } else {
-    i= 0;
-  }
-
-  plotTime= timeList[i];
-  dataChange= true;
-
-  return plotTime;
+  setTime(0, step);
 }
 
 bool SpectrumManager::plot(DiGLPainter* gl)
@@ -280,17 +273,16 @@ bool SpectrumManager::plot(DiGLPainter* gl)
   if (nmod == 0)
     nmod = spdata.size();
 
-  SpectrumPlot::startPlot(nmod,plotw,ploth,spopt, gl);
+  SpectrumPlot::startPlot(nmod, plotw, ploth, spopt.get(), gl);
 
-  if (not plotStation.empty()) {
-    int m= spectrumplots.size();
-    for (int i=0; i<m; i++) {
-      if (spectrumplots[i])
-        spectrumplots[i]->plot(spopt, gl);
+  if (!plotStation.empty()) {
+    for (SpectrumPlot* sp : spectrumplots) {
+      if (sp)
+        sp->plot(spopt.get(), gl);
     }
   }
 
-  SpectrumPlot::plotDiagram(spopt, gl);
+  SpectrumPlot::plotDiagram(spopt.get(), gl);
   return true;
 }
 
@@ -299,36 +291,27 @@ void SpectrumManager::preparePlot()
 {
   METLIBS_LOG_SCOPE();
 
-  int n= spectrumplots.size();
-  for (int i=0; i<n; i++)
-    delete spectrumplots[i];
-  spectrumplots.clear();
+  diutil::delete_all_and_clear(spectrumplots);
 
   if (plotStation.empty())
     return;
 
-  int m= spfile.size();
-
-  for (int i=0; i<m; i++) {
-    SpectrumPlot *spp= spfile[i]->getData(plotStation,plotTime);
-    spectrumplots.push_back(spp);
+  for (SpectrumFile* sf : spfile) {
+    spectrumplots.push_back(sf->getData(plotStation, plotTime));
   }
-  for (size_t i=0; i<spdata.size(); i++) {
-    SpectrumPlot *spp= spdata[i]->getData(plotStation,plotTime);
-    spectrumplots.push_back(spp);
+  for (SpectrumData* sd: spdata) {
+    spectrumplots.push_back(sd->getData(plotStation, plotTime, realization));
   }
 }
 
-
-vector <std::string> SpectrumManager::getModelNames()
+std::vector<std::string> SpectrumManager::getModelNames()
 {
   METLIBS_LOG_SCOPE();
   parseSetup();
   return dialogModelNames;
 }
 
-
-vector <std::string> SpectrumManager::getModelFiles()
+std::vector<std::string> SpectrumManager::getModelFiles()
 {
   METLIBS_LOG_SCOPE();
   return dialogFileNames;
@@ -340,11 +323,11 @@ std::vector <std::string> SpectrumManager::getReferencetimes(const std::string& 
   if ( filetypes[modelName] == "standard" )
     return rf;
 
-  vcross::Collector_p collector = miutil::make_shared<vcross::Collector>(setup);
+  vcross::Collector_p collector = std::make_shared<vcross::Collector>(setup);
 
   collector->getResolver()->getSource(modelName)->update();
   const vcross::Time_s reftimes = collector->getResolver()->getSource(modelName)->getReferenceTimes();
-  vector<miTime> rtv;
+  std::vector<miTime> rtv;
   rtv.reserve(reftimes.size());
   for (vcross::Time_s::const_iterator it=reftimes.begin(); it != reftimes.end(); ++it){
     rf.push_back(vcross::util::to_miTime(*it).isoTime("T"));
@@ -353,12 +336,12 @@ std::vector <std::string> SpectrumManager::getReferencetimes(const std::string& 
   return rf;
 }
 
-void SpectrumManager::setSelectedModels(const vector<std::string>& models)
+void SpectrumManager::setSelectedModels(const std::vector<std::string>& models)
 {
   selectedModels.clear();
   for ( size_t i=0; i<models.size(); ++i ) {
     SelectedModel selectedModel;
-    vector<std::string> vstr = miutil::split(models[i]," ");
+    std::vector<std::string> vstr = miutil::split(models[i], " ");
     if ( vstr.size() > 0 ) {
       selectedModel.model = vstr[0];
     }
@@ -373,7 +356,7 @@ void SpectrumManager::setSelectedModels(const vector<std::string>& models)
 std::string SpectrumManager::getDefaultModel()
 {
   //for now, just the first model in filenames list
-  map<std::string,std::string>::iterator p = filenames.begin();
+  std::map<std::string, std::string>::iterator p = filenames.begin();
   std::string model = p->first;
   return model;
 }
@@ -417,11 +400,11 @@ void SpectrumManager::initStations()
 
   nameList.clear();
 
-  map<std::string,StationPos> stations;
+  std::map<std::string, StationPos> stations;
 
-  vector<std::string> namelist;
-  vector<float>    latitudelist;
-  vector<float>    longitudelist;
+  std::vector<std::string> namelist;
+  std::vector<float> latitudelist;
+  std::vector<float> longitudelist;
 
   int nspfile = spfile.size();
   for (int i = 0;i<nspfile;i++){
@@ -463,7 +446,7 @@ void SpectrumManager::initStations()
   latitudelist.clear();
   longitudelist.clear();
 
-  map<std::string,StationPos>::iterator p=stations.begin();
+  std::map<std::string, StationPos>::iterator p = stations.begin();
   for (; p!=stations.end(); p++) {
     std::string name=p->first;
     StationPos pos = p->second;
@@ -478,28 +461,6 @@ void SpectrumManager::initStations()
   latitudeList= latitudelist;
   longitudeList=longitudelist;
 
-  // remember station
-  if (!plotStation.empty()) lastStation = plotStation;
-
-  METLIBS_LOG_DEBUG("lastStation"  << lastStation);
-
-  //if it's the first time, plotStation is first in list
-  if (lastStation.empty() && nameList.size())
-    plotStation=nameList[0];
-  else{
-    int n = nameList.size();
-    bool found = false;
-    //find plot station
-    for (int i=0;i<n;i++){
-      if(nameList[i]== lastStation){
-        plotStation=nameList[i];
-        found=true;
-      }
-    }
-    if (!found) plotStation.clear();
-    dataChange= true;
-  }
-
   METLIBS_LOG_DEBUG("plotStation" << plotStation);
 }
 
@@ -511,18 +472,14 @@ void SpectrumManager::initTimes()
   timeList.clear();
 
   //assume common times...
-  if (spdata.size())
-    timeList= spdata[0]->getTimes();
-  else if (spfile.size())
-    timeList= spfile[0]->getTimes();
-
-  int n= timeList.size();
-  int i= 0;
-  while (i<n && timeList[i]!=plotTime) i++;
-
-  if (i==n && n>0) {
-      plotTime= timeList[0];
+  if (spdata.size()) {
+    diutil::insert_all(timeList, spdata[0]->getTimes());
+    realizationCount = spdata[0]->getRealizationCount();
+  } else if (spfile.size()) {
+    diutil::insert_all(timeList, spfile[0]->getTimes());
+    realizationCount = 1;
   }
+  setRealization(realization);
 }
 
 
@@ -530,40 +487,26 @@ void SpectrumManager::mainWindowTimeChanged(const miTime& time)
 {
   METLIBS_LOG_SCOPE(LOGVAL(time));
 
-  miTime mainWindowTime = time;
-  //change plotTime
-  int maxdiff= miTime::minDiff (mainWindowTime,ztime);
-  int diff,itime=-1;
-  int n = timeList.size();
-  for (int i=0;i<n;i++){
-    diff = abs(miTime::minDiff(timeList[i],mainWindowTime));
-    if(diff<maxdiff){
-      maxdiff = diff;
-      itime=i;
-    }
-  }
-  if (itime>-1)
-    setTime(timeList[itime]);
+  plottimes_t::const_iterator best = miutil::nearest(timeList, time);
+  if (best != timeList.end())
+    setTime(*best);
 }
 
 
 std::string SpectrumManager::getAnnotationString()
 {
-  std::string str = std::string("Wave spectrum ");
-  for (vector <SelectedModel>::iterator p=selectedModels.begin();p!=selectedModels.end();p++)
-    str+=(*p).model+std::string(" ");
+  std::string str = "Wave spectrum";
+  for (const SelectedModel& sm : selectedModels)
+    str += " " + sm.model;
   return str;
 }
 
-
-vector<string> SpectrumManager::writeLog()
+std::vector<std::string> SpectrumManager::writeLog()
 {
   return spopt->writeOptions();
 }
 
-
-void SpectrumManager::readLog(const vector<string>& vstr,
-    const string& thisVersion, const string& logVersion)
+void SpectrumManager::readLog(const std::vector<std::string>& vstr, const std::string& /*thisVersion*/, const std::string& /*logVersion*/)
 {
   spopt->readOptions(vstr);
 }

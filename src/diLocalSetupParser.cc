@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,19 +27,18 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diLocalSetupParser.h"
 
 #include "diColourShading.h"
 #include "diLinetype.h"
 #include "diPattern.h"
+#include "miSetupParser.h"
 
+#include <puTools/miStringFunctions.h>
 #include <puCtools/mkdir.h>
 #include <puCtools/stat.h>
-#include <puTools/miSetupParser.h>
 
 #include <fstream>
 #include <list>
@@ -52,7 +51,6 @@
 #define MILOGGER_CATEGORY "diana.LocalSetupParser"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 /// PVERSION is defined due to debian packing using the metno-debuild tool
 #ifndef PVERSION
@@ -69,11 +67,10 @@ const std::string SectInfoFiles=   "TEXT_INFORMATION_FILES";
 
 // static members
 std::string LocalSetupParser::setupFilename;
-vector<QuickMenuDefs>      LocalSetupParser::quickmenudefs;
-map<std::string,std::string>     LocalSetupParser::basic_values;
-map<std::string,InfoFile>     LocalSetupParser::infoFiles;
-vector<std::string>           LocalSetupParser::langPaths;
-
+std::vector<QuickMenuDefs> LocalSetupParser::quickmenudefs;
+std::map<std::string, std::string> LocalSetupParser::basic_values;
+std::map<std::string, InfoFile> LocalSetupParser::infoFiles;
+std::vector<std::string> LocalSetupParser::langPaths;
 
 bool LocalSetupParser::makeDirectory(const std::string& filename, std::string & error)
 {
@@ -121,19 +118,19 @@ bool LocalSetupParser::parse(std::string& mainfilename)
     setupFilename = "diana.setup";
     std::string filename_str = setupFilename;
     METLIBS_LOG_INFO("filename:" << setupFilename);
-    ifstream file(setupFilename.c_str());
+    std::ifstream file(setupFilename.c_str());
     if (!file) {
       setupFilename = homedir + "/diana.setup";
       filename_str += " or ";
       filename_str += setupFilename;
       METLIBS_LOG_INFO("filename:" << setupFilename);
-      ifstream file2(setupFilename.c_str());
+      std::ifstream file2(setupFilename.c_str());
       if (!file2) {
         setupFilename = "/etc/diana/" PVERSION "/diana.setup-COMMON";
         filename_str += " or ";
         filename_str += setupFilename;
         METLIBS_LOG_INFO("filename:" << setupFilename);
-        ifstream file3(setupFilename.c_str());
+        std::ifstream file3(setupFilename.c_str());
         if (!file3) {
           METLIBS_LOG_ERROR("LocalSetupParser::readSetup. cannot open default setupfile "
           << filename_str);
@@ -176,16 +173,17 @@ bool LocalSetupParser::parseBasics(const std::string& sectname){
   const std::string key_setenv= "setenv";
 
   // default values
-  std::string langpaths="lang:/metno/local/translations:${QTDIR}/translations";
-  std::string language="en";
-  basic_values[key_fontpath]   = "share/diana/" PVERSION "/fonts";
-  basic_values[key_docpath]    = "share/doc/diana-" PVERSION;
-  basic_values[key_obspath]    = "share/diana/" PVERSION;
-  basic_values[key_qserver]    = "/usr/bin/coserver";
-  basic_values[key_imagepath]  = "share/diana/" PVERSION "/images";
-  basic_values[key_language]   = language;
+  const std::string SHAREDIR = DATAROOTDIR "/diana/" PVERSION;
+  std::string langpaths = SHAREDIR + "/lang:${QTDIR}/translations";
+  std::string language = "en";
+  basic_values[key_fontpath] = SHAREDIR + "/fonts";
+  basic_values[key_docpath] = "share/doc/diana-" PVERSION;
+  basic_values[key_obspath] = SHAREDIR;
+  basic_values[key_qserver] = "/usr/bin/coserver";
+  basic_values[key_imagepath] = SHAREDIR + "/images";
+  basic_values[key_language] = language;
 
-  vector<std::string> list,tokens;
+  std::vector<std::string> list, tokens;
   std::string key,value;
   int i,n;
 
@@ -202,7 +200,7 @@ bool LocalSetupParser::parseBasics(const std::string& sectname){
     if (key==key_langpaths){
       langpaths= value;
     } else if (key==key_setenv){
-      vector<std::string> part = miutil::split(value, ",");
+      std::vector<std::string> part = miutil::split(value, ",");
       if(part.size()==3){
 #ifdef __WIN32__
         //TODO: This is broken, disregards third argument (replace option)
@@ -236,18 +234,15 @@ bool LocalSetupParser::parseTextInfoFiles(const std::string& sectname)
   const std::string def_type= "auto";
   const std::string def_font= "auto";
 
-  vector<std::string> list,tokens,tokens2;
-  std::string key,value;
-  std::string name,filename, type, font;
-
+  std::vector<std::string> list;
   if (!miutil::SetupParser::getSection(sectname,list))
     return true;
 
-  int n= list.size();
-  for (int i=0; i<n; i++){
-    type= def_type; font= def_font;
-    tokens2= miutil::split(list[i], " ");
+  for (const std::string line : list) {
+    std::string name,filename, type = def_type, font = def_font;
+    const std::vector<std::string> tokens2 = miutil::split(line, " ");
     for (unsigned int j=0; j<tokens2.size(); j++){
+      std::string key,value;
       miutil::SetupParser::splitKeyValue(tokens2[j], key, value);
       if (key==key_name)
         name= value;
@@ -291,8 +286,7 @@ bool LocalSetupParser::parseColours(const std::string& sectname){
       {77,0,77},{51,51,255},{43,120,36},{0,54,125},
       {64,64,64},{127,127,127},{230,230,230}};
 
-
-  vector<std::string> list,tokens,stokens;
+  std::vector<std::string> list, tokens, stokens;
   std::string key,value,value2;
   int i,n;
   Colour c;
@@ -380,10 +374,8 @@ bool LocalSetupParser::parsePalettes(const std::string& sectname){
 #ifdef DEBUGPRINT1
   METLIBS_LOG_DEBUG("nRGBtab,mRGBtab: "<<nRGBtab<<" "<<mRGBtab);
   for (int i=0; i<nRGBtab; i++) {
-    METLIBS_LOG_DEBUG(setw(3)<<i<<":  "
-    <<setw(3)<<int(RGBtab[i][0]*255.+0.5)<<"  "
-    <<setw(3)<<int(RGBtab[i][1]*255.+0.5)<<"  "
-    <<setw(3)<<int(RGBtab[i][2]*255.+0.5));
+    METLIBS_LOG_DEBUG(std::setw(3) << i << ":  " << std::setw(3) << int(RGBtab[i][0] * 255. + 0.5) << "  " << std::setw(3) << int(RGBtab[i][1] * 255. + 0.5)
+                                   << "  " << std::setw(3) << int(RGBtab[i][2] * 255. + 0.5));
   }
 #endif
 
@@ -401,7 +393,7 @@ bool LocalSetupParser::parsePalettes(const std::string& sectname){
   ColourShading::addColourShadingInfo(csinfo);
   ColourShading::define("standard",csinfo.colour);
 
-  vector<std::string> list,tokens,stokens;
+  std::vector<std::string> list, tokens, stokens;
   std::string key,value,value2;
 
   if (!miutil::SetupParser::getSection(sectname,list))
@@ -429,7 +421,7 @@ bool LocalSetupParser::parsePalettes(const std::string& sectname){
 // parse section containing fill pattern definitions
 bool LocalSetupParser::parseFillPatterns(const std::string& sectname){
 
-  vector<std::string> list;
+  std::vector<std::string> list;
   std::string key;
   int i,n;
 
@@ -459,48 +451,43 @@ bool LocalSetupParser::parseFillPatterns(const std::string& sectname){
 
 
 // parse section containing linetype definitions
-bool LocalSetupParser::parseLineTypes(const std::string& sectname){
-
+bool LocalSetupParser::parseLineTypes(const std::string& sectname)
+{
   // linetype bits and bitmask
-  const unsigned int numbits= 16;
-  const unsigned short int bmask[numbits]=
-  {32768,16384,8192,4096,2048,1024,512,256,128,64,32,16,8,4,2,1};
-
-  vector<std::string> list,tokens,stokens;
-  std::string key,value,value2;
-  int i,n;
-  unsigned short int bm;
-  int factor;
 
   // first define default types/values
   Linetype::init();
 
+  std::vector<std::string> list;
   if (!miutil::SetupParser::getSection(sectname,list))
     return true;
 
-  n= list.size();
-  for (i=0; i<n; i++){
-    miutil::SetupParser::splitKeyValue(list[i], key, value);
+  const unsigned int numbits= 16;
+  std::vector<std::string> stokens;
+  std::string key,value;
+
+  for (const std::string& line : list) {
+    miutil::SetupParser::splitKeyValue(line, key, value);
     if (value.empty())
       continue;
-    bm= 0;
-    factor= 1;
+    unsigned short int bm = 0;
+    int factor= 1;
     stokens= miutil::split(value, ":");
     if (stokens.size()>1){
       value = stokens[0];
-      value2= stokens[1];
+      const std::string& value2 = stokens[1];
       if (miutil::is_int(value2))
         factor= atoi(value2.c_str());
     }
     if (value.length()==numbits){
-      for (unsigned int j=0; j<numbits; j++){
-        if (value[j]=='1') bm |= bmask[j];
+      for (unsigned int j=0, m=(1<<(numbits-1)); j<numbits; j++, m >>= 1) {
+        if (value[j]=='1')
+          bm |= m;
       }
-      Linetype::define(key,bm,factor);
     } else { //0x00FF
       bm = strtol(value.c_str(),NULL,0);
-      Linetype::define(key,bm,factor);
     }
+    Linetype::define(key,bm,factor);
   }
 
   return true;
@@ -513,7 +500,7 @@ bool LocalSetupParser::parseQuickMenus(const std::string& sectname){
 
   const std::string key_file= "file";
 
-  vector<std::string> list,tokens,stokens;
+  std::vector<std::string> list, tokens, stokens;
   std::string key,value,file;
   QuickMenuDefs qmenu;
   int i,j,m,n;
@@ -547,100 +534,8 @@ bool LocalSetupParser::parseQuickMenus(const std::string& sectname){
   return true;
 }
 
-
-bool LocalSetupParser::getQuickMenus(vector<QuickMenuDefs>& qm)
+bool LocalSetupParser::getQuickMenus(std::vector<QuickMenuDefs>& qm)
 {
   qm= quickmenudefs;
   return true;
 }
-
-vector< vector<Colour::ColourInfo> > LocalSetupParser::getMultiColourInfo(int multiNum)
-{
-  // Combine multiNum (1, 2 or 3) colours with most contrast
-
-  vector< vector<Colour::ColourInfo> > vmc;
-
-  vector<Colour::ColourInfo> colours = Colour::getColourInfo();
-  int ncol= colours.size();
-
-  if (multiNum==1) {
-
-    // 1 is hardly multi, just returning all defined colours
-
-    for (int i=0; i<ncol; i++) {
-      vector<Colour::ColourInfo> mc;
-      mc.push_back(colours[i]);
-      vmc.push_back(mc);
-    }
-
-  } else if (multiNum==2) {
-
-    // combinations of 2 colours, using the 'clearest' colours
-
-    vector<int> cind;
-    int i,j;
-    bool ok;
-
-    for (i=0; i<ncol; i++) {
-      ok= true;
-      for (j=0; j<3; j++)
-        if (colours[i].rgb[j]!=0 && colours[i].rgb[j]!=255) ok= false;
-      if (ok) cind.push_back(i);
-    }
-
-    int n1,n2,nc= cind.size();
-    vector<Colour::ColourInfo> mc(2);
-
-    for (n1=0; n1<nc; n1++) {
-      for (n2=n1+1; n2<nc; n2++) {
-        mc[0]= colours[cind[n1]];
-        mc[1]= colours[cind[n2]];
-        vmc.push_back(mc);
-        mc[0]= colours[cind[n2]];
-        mc[1]= colours[cind[n1]];
-        vmc.push_back(mc);
-      }
-    }
-
-  } else if (multiNum==3) {
-
-    // combinations of 3 colours, using the 'clearest' colours
-
-    vector<int> cind;
-    int i,j;
-    bool ok;
-
-    for (i=0; i<ncol; i++) {
-      ok= true;
-      for (j=0; j<3; j++)
-        if (colours[i].rgb[j]!=0 && colours[i].rgb[j]!=255) ok= false;
-      if (ok) cind.push_back(i);
-    }
-
-    const int s[6][3]= { {0,1,2}, {0,2,1}, {1,0,2}, {1,2,0}, {2,0,1}, {2,1,0} };
-    int nn[3];
-    int n1,n2,n3,nc= cind.size();
-    vector<Colour::ColourInfo> mc(3);
-
-    for (n1=0; n1<nc; n1++) {
-      for (n2=n1+1; n2<nc; n2++) {
-        for (n3=n2+1; n3<nc; n3++) {
-          nn[0]= cind[n1];
-          nn[1]= cind[n2];
-          nn[2]= cind[n3];
-          for (j=0; j<6; j++) {
-            mc[0]= colours[nn[s[j][0]]];
-            mc[1]= colours[nn[s[j][1]]];
-            mc[2]= colours[nn[s[j][2]]];
-            vmc.push_back(mc);
-          }
-        }
-      }
-    }
-
-  }
-
-  return vmc;
-}
-
-

@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2021 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,53 +29,43 @@
 #ifndef diPlotModule_h
 #define diPlotModule_h
 
+#include "diField/diArea.h"
 #include "diPlot.h"
-#include "diDrawingTypes.h"
-#include "diMapMode.h"
-#include "diDisplayObjects.h"
-#include "diAreaObjects.h"
-
-#include <puTools/miTime.h>
+#include "diPlotCommand.h"
+#include "diPlotElement.h"
+#include "diTimeTypes.h"
 
 #include <vector>
 #include <set>
 #include <deque>
 #include <memory>
 
-class ObsPlot;
-class MapPlot;
 class AnnotationPlot;
-class FieldManager;
-class FieldPlotManager;
-class FieldPlot;
-struct LocationData;
-class LocationPlot;
-class Manager;
-class ObsManager;
-class SatManager;
-class StationManager;
-class ObjectManager;
-class EditManager;
+class AreaObjectsCluster;
 class DrawingManager;
+class EditManager;
 class Field;
-class TrajectoryPlot;
+class FieldPlotCluster;
+class FieldPlotManager;
+class LocationPlotCluster;
+class Manager;
+class MapPlotCluster;
 class MeasurementsPlot;
+class ObjectManager;
+class ObjectPlotCluster;
+class ObsManager;
+class ObsPlotCluster;
+class SatManagerBase;
+class SatPlotCluster;
+class StationManager;
 class StationPlot;
+class PlotCluster;
+class StationPlotCluster;
+class TrajectoryPlot;
+class TrajectoryPlotCluster;
+struct LocationData;
 
 class QMouseEvent;
-class QKeyEvent;
-
-namespace diutil {
-
-class was_enabled {
-  typedef std::map<std::string, bool> key_enabled_t;
-  key_enabled_t key_enabled;
-public:
-  void save(const Plot* plot, const std::string& key);
-  void restore(Plot* plot, const std::string& key) const;
-};
-
-} // namespace diutil
 
 /**
 
@@ -92,69 +82,59 @@ class PlotModule {
 private:
 
   ObsManager *obsm;       // observation manager
-  SatManager *satm;       // raster-data manager
-  StationManager *stam;       // raster-data manager
+  SatManagerBase* satm;   // sat-data manager
+  StationManager* stam;
   ObjectManager *objm;    // met.objects
   EditManager *editm;     // editing/drawing manager
-  FieldManager *fieldm;   // field manager
   FieldPlotManager *fieldplotm;   // field plot manager
 
-  std::vector<ObsPlot*> vop;   // vector of observation plots
-  std::vector<FieldPlot*> vfp; // vector of field plots
-  std::vector<MapPlot*> vmp;   // vector of map plots
-  std::vector<TrajectoryPlot*> vtp; // vector of trajectory plots
+  std::unique_ptr<ObsPlotCluster> obsplots_;   // observation plots
+  std::unique_ptr<SatPlotCluster> satplots_;   // satellite plots
+  std::unique_ptr<FieldPlotCluster> fieldplots_; // field plots
+  std::unique_ptr<MapPlotCluster> mapplots_;     // vector of map plots
+  std::unique_ptr<StationPlotCluster> stationplots_; // vector of map plots
+  std::unique_ptr<ObjectPlotCluster> objectplots_;   // obsject plots
+  std::unique_ptr<TrajectoryPlotCluster> trajectoryplots_; // vector of trajectory plots
   std::vector<MeasurementsPlot*> vMeasurementsPlot; // vector of measurements plots
+  std::unique_ptr<LocationPlotCluster> locationplots_; // location (vcross,...) to be plotted
   std::vector<AnnotationPlot*> vap; // vector of annotation plots
-  std::vector<AnnotationPlot*> obsVap; //display obs annotation
-  std::vector<AnnotationPlot*> objectVap; //display object label
   std::vector<AnnotationPlot*> editVap;   //edit object labels
-  typedef std::vector<AreaObjects> areaobjects_v;
-  areaobjects_v vareaobjects;  //QED areas
+  std::unique_ptr<AreaObjectsCluster> areaobjects_;
 
-  std::vector<std::string> annotationStrings;  //orig. strings from setup
+  PlotCommand_cpv annotationCommands;  //orig. strings from setup
 
   bool mapDefinedByUser; // map area set by user
   bool mapDefinedByData; // for initial maps with fields or sat.
   bool mapDefinedByView; // for initial maps without any data
 
-  Area requestedarea;
   Area previousrequestedarea;
 
   bool showanno;        // show standard annotations
 
-  std::auto_ptr<StaticPlot> staticPlot_;
+  std::unique_ptr<StaticPlot> staticPlot_;
 
   DiCanvas* mCanvas;
 
-  // postscript production members
-  printOptions printoptions;
-  bool hardcopy;
+  //! Rectangle with phys coordinates of rubberband.
+  Rectangle rubberband;
 
-  std::vector<LocationPlot*> locationPlots; // location (vcross,...) to be plotted
-
-  // event-handling
-  float oldx, oldy;
-  float newx, newy;
-  float startx, starty;
-  Area myArea;
-  std::deque<Area> areaQ;
-  int areaIndex;
-  bool areaSaved;
   bool dorubberband;
-  bool rotatemap; //rotate event
-  bool movemap; //move event
-  bool spacePressed; //for rotate map
   bool keepcurrentarea;
 
-  std::vector<PlotElement> plotelements;
+  /*! Initialize plotting.
+   * Common for normal plot and annotation-only plot.
+   * Sets gl matrix and clears background with bg colour.
+   */
+  void plotInit(DiGLPainter* gl);
 
   void plotUnder(DiGLPainter* gl);
+
   void plotOver(DiGLPainter* gl);
 
-  //Free fields in FieldPlot
-  void freeFields(FieldPlot *);
+  std::vector<PlotCluster*> clusters() const;
+  void plotClustersAndManagers(DiGLPainter* gl, PlotOrder po);
 
-  const FieldPlot* findTrajectoryPlot(const std::string& fieldname);
+  PlotStatus getStatus();
 
   static PlotModule *self;
 
@@ -162,39 +142,23 @@ private:
   void cleanup();
 
   /// handles fields plot info strings
-  void prepareFields(const std::vector<std::string>&);
-  /// handles observations plot info strings
-  void prepareObs(const std::vector<std::string>&);
+  void prepareFields(const PlotCommand_cpv&);
   /// handles area info strings
-  void prepareArea(const std::vector<std::string>&);
-  /// handles map plot info strings
-  void prepareMap(const std::vector<std::string>&);
-  /// handles stations plot info strings
-  void prepareStations(const std::vector<std::string>&);
-  /// handles trajectory plot info strings
-  void prepareTrajectory(const std::vector<std::string>&);
+  void prepareArea(const PlotCommand_cpv&);
   /// handles annotation plot info strings
-  void prepareAnnotation(const std::vector<std::string>&);
+  void prepareAnnotation(const PlotCommand_cpv&);
 
-  /// receive rectangle in pixels
-  void setMapAreaFromPhys(const Rectangle& phys);
-
+  double getWindowDistances(float x1, float y1, float x2, float y2, bool horizontal);
   double getEntireWindowDistances(const bool horizontal);
+  double getWindowArea(int x1, int y1, int x2, int y2);
 
-  double getArea(const float& flat1, const float& flat2, const float& flat3,
-      const float& flat4, const float& flon1, const float& flon2,
-      const float& flon3, const float& flon4);
-  double calculateArea(double hLSide, double hUSide, double vLSide,
-      double vRSide, double diag);
+  static double getArea(float flat1, float flat2, float flat3, float flat4, float flon1, float flon2, float flon3, float flon4);
+  static double calculateArea(double hLSide, double hUSide, double vLSide, double vRSide, double diag);
 
-  /// create a Rectangle from staticPlot phys size
-  Rectangle getPhysRectangle() const;
+  void updateCanvasSize();
+  void notifyChangeProjection();
 
-  void setMapArea(const Area& area);
-
-  void callManagersChangeProjection();
-  void defineMapArea();
-  void PlotAreaSetup();
+  bool defineMapAreaFromData(Area& newMapArea, bool& allowKeepCurrentArea);
 
 public:
   PlotModule();
@@ -206,7 +170,7 @@ public:
   void plot(DiGLPainter* gl, bool under = true, bool over = true);
 
   /// split plot info strings and reroute them to appropriate handlers
-  void preparePlots(const std::vector<std::string>&);
+  void processInput(const PlotCommand_cpv&);
 
   /// get annotations
   const std::vector<AnnotationPlot*>& getAnnotations();
@@ -214,101 +178,89 @@ public:
   /// plot annotations
   std::vector<Rectangle> plotAnnotations(DiGLPainter* gl);
 
+  // show or hide all annotations (for fields, observations, satellite etc.)
+  void showAnnotations(bool on) { showanno = on; }
+
   /// get annotations from all plots
   void setAnnotations();
 
-  /// update all plot objects, returning true if successful
-  bool updatePlots();
+  //! Check if any plot has data
+  /*! \returns true if any plot says it has data
+   */
+  bool hasData();
+
+  //! Check if any plot has an error
+  /*! \returns true if any plot says it has an error
+   */
+  bool hasError();
+
+  /// set maparea from map spec., sat or fields
+  void defineMapArea();
 
   /// toggle conservative map area
-  void keepCurrentArea(bool b)
-  {
-    keepcurrentarea = b;
-  }
+  void setKeepCurrentArea(bool b) { keepcurrentarea = b; }
 
-  /// get static maparea in plot superclass
-  const Area& getMapArea()
-    { return staticPlot_->getMapArea(); }
+  //! query conservative map area
+  bool isKeepCurrentArea() const { return keepcurrentarea; }
+
+  /// get maparea for plot
+  const Area& getMapArea();
 
   /// get plotwindow rectangle
-  const Rectangle& getPlotSize()
-    { return staticPlot_->getPlotSize(); }
+  const Rectangle& getPlotSize();
 
-  /// get the size of the plot window
-  void getPlotWindow(int &width, int &height);
-  /// new size of plotwindow
-  void setPlotWindow(const int&, const int&);
+  /// get the physical size of the plot window (pixels)
+  const diutil::PointI& getPhysSize() const;
+
+  /// resize physical plot window (pixels)
+  void setPhysSize(int, int);
+
   /// return latitude,longitude from physical x,y
-  bool PhysToGeo(const float, const float, float&, float&);
-  /// return physical x,y from physical latitude,longitude
-  bool GeoToPhys(const float, const float, float&, float&);
-  /// return map x,y from physical x,y
-  void PhysToMap(const float, const float, float&, float&);
-  /// return field grid x,y from map x,y if field defined and map proj = field proj
-  bool MapToGrid(const float, const float, float&, float&);
+  bool PhysToGeo(float xphys, float yphys, float& lat, float& lon);
 
-  double getWindowDistances(const float& x, const float& y,
-      const bool horizontal);
-  double getMarkedArea(const float& x, const float& y);
+  /// return physical x,y from physical latitude,longitude
+  bool GeoToPhys(float lat, float lon, float& xphys, float& yphys);
+
+  /// return map x,y from physical x,y
+  void PhysToMap(float xphys, float yphys, float& xmap, float& ymap);
+
+  /// return field grid x,y from map x,y if field defined and map proj = field proj
+  bool MapToGrid(float xmap, float ymap, float& gridx, float& gridy);
+
+  double getWindowDistances(float x, float y, bool horizontal);
+  double getMarkedArea(float x, float y);
   double getWindowArea();
 
   /// set managers
-  void setManagers(FieldManager*, FieldPlotManager*, ObsManager*, SatManager*,
-      StationManager*, ObjectManager*, EditManager*);
+  void setManagers(FieldPlotManager*, ObsManager*, SatManagerBase*, StationManager*, ObjectManager*, EditManager*);
   Manager *getManager(const std::string &name);
 
   /// return current plottime
-  void getPlotTime(std::string&);
-  /// return current plottime
-  void getPlotTime(miutil::miTime&);
-  /// return referencetime of first FieldPlot
-  miutil::miTime getFieldReferenceTime();
+  const miutil::miTime& getPlotTime() const;
+
   /// return data times (fields,images, observations, objects and editproducts)
-  void getPlotTimes(std::map<std::string, std::vector<miutil::miTime> >& times,
-      bool updateSources = false);
-  ///returns union or intersection of plot times from all pinfos
-  void getCapabilitiesTime(std::set<miutil::miTime>& okTimes,
-      const std::vector<std::string>& pinfos, bool allTimes = true,
-      bool updateSources = false);
+  void getPlotTimes(std::map<std::string, plottimes_t>& times);
 
-  /// set plottime
-  bool setPlotTime(miutil::miTime&);
+  //! returns union or intersection of plot times from all pinfos
+  void getCapabilitiesTime(std::set<miutil::miTime>& okTimes, const PlotCommand_cpv& pinfos, bool time_union = true);
 
-  // Observation
+  /// set plottime and inform plots
+  void changeTime(const miutil::miTime&);
+
   /// Update ObsPlots if data files have changed
   void updateObs();
-  ///find obs in pos x,y
-  bool findObs(int x, int y);
-  ///get id of obsevation in pos x,y
-  bool getObsName(int x, int y, std::string& name);
-  ///get popup text of obsevation in pos x,y
-  std::string getObsPopupText(int x, int y);
-   ///plot next/prev set of observations(PageUp/PageDown)
-  void nextObs(bool next);
-
-  //Area
-  ///put area into list of area objects
-  void makeAreas(std::string name, std::string areastring, int id);
-  ///send command to right area object
-  void areaCommand(const std::string& command, const std::string& dataSet,
-      const std::string& data, int id);
-  ///find areas in position x,y
-  std::vector<selectArea> findAreas(int x, int y, bool newArea = false);
 
   // locationPlot (vcross,...)
   void putLocation(const LocationData& locationdata);
-  void updateLocation(const LocationData& locationdata);
   void deleteLocation(const std::string& name);
   void setSelectedLocation(const std::string& name,
       const std::string& elementname);
   std::string findLocation(int x, int y, const std::string& name);
 
-  std::vector<std::string> getFieldModels();
-
   // Trajectories
   /// handles trajectory plot info strings
   void trajPos(const std::vector<std::string>&);
-  std::vector<std::string> getTrajectoryFields();
+
   bool startTrajectoryComputation();
   void stopTrajectoryComputation();
   // print trajectory positions to file
@@ -317,11 +269,6 @@ public:
   // Measurements (distance, velocity)
   void measurementsPos(const std::vector<std::string>&);
 
-  //show or hide all annotations (for fields, observations, satellite etc.)
-  void showAnnotations(bool on)
-  {
-    showanno = on;
-  }
   /// mark editable annotationPlot if x,y inside plot
   bool markAnnotationPlot(int, int);
   /// get text of marked and editable annotationPlot
@@ -340,38 +287,29 @@ public:
   /// go to last element in annotation being edited
   void editLastAnnoElement();
   /// return vector std::strings with edited annotation for product prodname
-  std::vector<std::string> writeAnnotations(const std::string& prodname);
+  PlotCommand_cpv writeAnnotations(const std::string& prodname);
   /// put info from saved edit labels into new annotation
-  void updateEditLabels(const std::vector<std::string>& productLabelstrings,
+  void updateEditLabels(const PlotCommand_cpv& productLabelCommands,
       const std::string& productName, bool newProduct);
 
   void deleteAllEditAnnotations();
 
-  //Objects
-  ///objects follow main plot time
-  void setObjAuto(bool autoF);
+  void setPanning(bool pan);
+  bool isPanning() const;
 
-  /// push a new area onto the area stack
-  void areaInsert(bool);
+  void setRubberband(bool enable) { dorubberband = enable; }
+  bool isRubberband() const { return dorubberband; }
 
-  enum ChangeAreaCommand {
-    CA_HISTORY_PREVIOUS,
-    CA_HISTORY_NEXT,
-    CA_DEFINE_MYAREA,
-    CA_RECALL_MYAREA,
-    CA_RECALL_F5,
-    CA_RECALL_F6,
-    CA_RECALL_F7,
-    CA_RECALL_F8,
-  };
+  //! Set rectangle with phys coordinates of rubberband.
+  void setRubberbandRectangle(const Rectangle& rr) { rubberband = rr; }
 
-  /// respond to shortcuts to move to predefined areas
-  void changeArea(ChangeAreaCommand ca);
+  void setMapArea(const Area& area);
 
-  /// zoom to specified rectangle
+  /// zoom to specified rectangle, using the same projection as before
   void setMapAreaFromMap(const Rectangle& rectangle);
-  /// zoom out (about 1.3 times)
-  void zoomOut();
+
+  /// receive rectangle in pixels
+  void setMapAreaFromPhys(const Rectangle& phys);
 
   // plotelements methods
   /// return PlotElement data (for the speedbuttons)
@@ -379,34 +317,12 @@ public:
   /// enable one PlotElement
   void enablePlotElement(const PlotElement& pe);
 
-  // keyboard/mouse events
-  /// send one mouse event
-  void sendMouseEvent(QMouseEvent* me, EventResult& res);
-
-  /// send one keyboard event
-  void sendKeyboardEvent(QKeyEvent* ke, EventResult& res);
-
-  enum AreaNavigationCommand {
-    ANAV_HOME,
-    ANAV_TOGGLE_DIRECTION,
-    ANAV_PAN_LEFT,
-    ANAV_PAN_RIGHT,
-    ANAV_PAN_DOWN,
-    ANAV_PAN_UP,
-    ANAV_ZOOM_OUT,
-    ANAV_ZOOM_IN
-  };
-  void areaNavigation(AreaNavigationCommand anav, EventResult& res);
-
-  // return settings formatted for log file
-  std::vector<std::string> writeLog();
-  // read settings from log file data
-  void readLog(const std::vector<std::string>& vstr,
-      const std::string& thisVersion, const std::string& logVersion);
-
   // Miscellaneous get methods
-  const std::vector<FieldPlot*>& getFieldPlots() const; // Returns a vector of defined field plots.
-  const std::vector<ObsPlot*>& getObsPlots() const; // Returns a vector of defined observation plots.
+  AreaObjectsCluster* areaobjects();
+  ObsPlotCluster* obsplots() const { return obsplots_.get(); }
+  FieldPlotCluster* fieldplots() { return fieldplots_.get(); }
+  SatPlotCluster* satplots() { return satplots_.get(); }
+  StationPlotCluster* stationplots() { return stationplots_.get(); }
 
   typedef std::map<std::string, Manager*> managers_t;
   managers_t managers;

@@ -121,12 +121,16 @@
 	  <td>defines common (for all sources) field computations </td></tr>
 	<tr><td><a href="#FIELD_PLOT">FIELD_PLOT</a></td>
 	  <td>defines fields for visualisation with default plot options </td></tr>
+	<tr><td><a href="#FIELD_VERTICAL_COORDINATES">FIELD_VERTICAL_COORDINATES</a></td>
+	  <td>defines prefix/suffix of vertical levels etc </td></tr>
 	<tr><td><a href="#FIELD_GROUPS">FIELD_GROUPS</a></td>
 	  <td>defines translations of field group names </td></tr>
 	<tr><td><a href="#FIELD_FILES">FIELD_FILES</a></td>
 	  <td>lists files or other sources for field data </td></tr>
 	 <tr><td><a href="#FIMEX_SETUP">FIMEX_SETUP</a></td>
 	  <td>options to fimexreader, for example reprojection of fields </td></tr>
+	<tr><td><a href="#OBSERVATION_PLOTTYPES">OBSERVATION_PLOTTYPES</a></td>
+	  <td>defines available plottypes </td></tr>
 	<tr><td><a href="#OBSERVATION_FILES">OBSERVATION_FILES</a></td>
 	  <td>defines available observations for plotting </td></tr>
 	<tr><td><a href="#OBSERVATION_PRIORITY_LISTS">OBSERVATION_PRIORITY_LISTS</a></td>
@@ -147,18 +151,16 @@
 	<tr><td><a href="#EDIT">EDIT</a></td><td>define products for the editing tools</td></tr>
 	<tr><td><a href="#VERTICAL_PROFILE_FILES">VERTICAL_PROFILE_FILES</a></td>
 	  <td>list of sources for sounding data</td></tr>
+	<tr><td><a href="#VERTICAL_PROFILE_COMPUTATIONS">VERTICAL_PROFILE_COMPUTATIONS</a></td>
+	  <td>available computed parameters for sounding data</td></tr>
 	<tr><td><a href="#VERTICAL_CROSSECTION_FILES">VERTICAL_CROSSECTION_FILES</a></td>
 	  <td>list of sources for vertical cross sections</td></tr>
-	<tr><td><a href="#VERTICAL_CROSSECTION_PARAMETERS">VERTICAL_CROSSECTION_PARAMETERS</a></td>
-	  <td>available parameter definitions  for vertical cross sections</td></tr>
 	<tr><td><a href="#VERTICAL_CROSSECTION_COMPUTATIONS">VERTICAL_CROSSECTION_COMPUTATIONS</a></td>
 	  <td>available computed parameters for vertical cross sections</td></tr>
 	<tr><td><a href="#VERTICAL_CROSSECTION_PLOTS">VERTICAL_CROSSECTION_PLOTS</a></td>
 	  <td>available visualisations of vertical cross sections</td></tr>
 	<tr><td><a href="#SPECTRUM_FILES">SPECTRUM_FILES</a></td>
 	  <td>list of sources for wave spectra visualisation</td></tr>
-	<tr><td><a href="#UFFDA">UFFDA</a></td>
-	  <td>met.no specific: Menu specification for interactive collocation of AVHRR training data.</td></tr>
     </table>
     <p>
 
@@ -314,14 +316,45 @@ field4=multiply(field1,9.8067)
 	<tr><td>BOX_PATTERN</td><td>patterns in grid boxes</td></tr>
 	<tr><td>ALARM_BOX</td><td>Alarm colour in grid boxes</td></tr>
 	<tr><td>FILL_CELL</td><td>Fills each grid cell with a color according to the given 'values' and 'palettecolours' vectors</td></tr>
-	<tr><td>LAYER</td><td>Prints three numbers vertically in each grid cell with 
-		colors according to the given 'palettecolours' vectors, where the first 
-		element is colors the middle number, the second element the 
-		bottom number, and the third element the top number.</td></tr>
+	<tr><td>VALUE</td><td>Prints the values of the fields (max 5 fields)</td></tr>
     </table>
     <p>
- 
-The plots are sorted into fieldgroups according to "fieldgroup" given in the plot definition, or vertical/ensemble-axis if no group name is given
+      
+ <b>Plot Options</b><br>
+    In addition to the plot type, plot options may be specified for
+    each plot. These will be used as default plot options when using
+    the plot. The available plot options are numerous, and a complete list is not available.
+<p>
+   
+    The three different plot options describing line values are connected as described below.
+    <ul>
+      <li>
+        <code>line.interval</code> Specifies the interval for plot
+        types <code>contour</code> and <code>fill_cell</code>.
+      </li>
+      <li>
+        <code>line.values</code> Specifies a comma-separated list of
+        levels for plot types <code>contour</code>
+        and <code>fill_cell</code>.
+
+        <b>Note:</b> The value list is only used
+        if <code>line.interval</code> is 0 and
+        <code>log.line.values</code> is empty.
+      </li>
+      <li>
+        <code>log.line.values</code> Similar
+        to <code>line.values</code>, but specifies levels which will
+        be repeated with a factor of 10. E.g., <code>1,2.5,5</code>
+        will expand to <code>1,2.5,5,10,25,50,...</code>.
+
+        <b>Note:</b> The value list is only used
+        if <code>line.interval</code> is 0.
+      </li>
+    </ul>
+
+
+  <b>Fieldgroups</b><br>
+The plots are sorted into fieldgroups according to <code>fieldgroup</code> given in the plot definition, or the vertical/ensemble-axis if no group name is given
 <p>
 
 <b>Examples:</b>
@@ -371,6 +404,46 @@ end.field
     </pre>
     <p>
 
+<b> Special case: </b>
+<br>
+One can define two plots with the same name, one with pressure levels,
+and one with some other vertical coordinate. In that case, <b>vc_type</b> must be given.
+  <pre>
+field=T
+      vc_type=pressure
+      plot=CONTOUR(air_temperature_pl)
+end.field
+field=T
+      vc_type=other
+      plot=CONTOUR(air_temperature_ml)
+end.field
+</pre>
+The keyword <b>pressure</b> is recognized, while the other vc_type can be anything.
+<p>
+
+    <a name="FIELD_VERTICAL_COORDINATES"></a><h3>Section FIELD_VERTICAL_COORDINATES</h3>
+    <table border="1" cellpadding="1" cellspacing="0" >
+	<tr><td><b></b></td><td><b>Comment</b></td><td><b>Example</b></td></tr>
+	<tr><td>name</td><td>Name of vertical coordinate</td></tr>
+	<tr><td>vc_type</td><td>defines which functions can be used</td><td>pressure, hybrid, atmospheric, oceandepth</td></tr>
+	<tr><td>levelprefix</td><td></td><td>E</td></tr>
+	<tr><td>levelsuffix</td><td></td><td>hPa</td></tr>
+	<tr><td>index</td><td>Use the index (1,2,3,..), not the value (0.99815, 0.99362,...)</td><td>true</td></tr>
+    </table>
+<b>Examples:</b>
+    <pre>
+       name=atmosphere_hybrid_sigma_pressure_coordinate_1 vc_type=hybrid levelprefix=E.
+       name=atmosphere_sigma_coordinate vc_type=atmospheric
+       name=pressure vc_type=pressure levelsuffix=hPa
+       name=flightlevel vc_type=pressure levelprefix=FL
+       name=depth vc_type=oceandepth levelsuffix=m
+    </pre>
+    <p>
+
+<b> Special case: flightlevel</b>
+<br>
+Pressure levels are translated to flightlevels
+
     <a name="FIELD_GROUPS"></a><h3>Section FIELD_GROUPS</h3>
 
 Translations of the group names, both the automatic generated names and the names given in the plot definitions
@@ -393,13 +466,14 @@ name=pressure_levels(members) group=pressure_ensemble
 	<tr><td>archivefilegroup=</td><td>group name</td><td>Only used
 	in archive mode</td></tr>
 	<tr><td>m=</td><td>name</td><td>Model name</td></td></tr>
-	<tr><td>t=</td><td>fimex, etc.</td><td>Type of field source</td></tr>
-	<tr><td>format=</td><td>felt, netcdf, ncml, grib, etc.</td><td>Used by fimex </td></tr>
+	<tr><td>t=</td><td>netcdf, ncml, grib, etc.</td><td>File format </td></tr>
 	<tr><td>config=</td><td>/usr/share/fimex/cdmGribReaderConfig.xml </td><td>Parameter and axis definitions, used by fimex</td></tr>
 	<tr><td>f=</td><td>filename</td><td>file name, ? and * allowed</td></tr>
 	<tr><td>proj4string=</td><td>"+proj=stere +lat_ts=60 ..."</td><td>This projection overwrites the projection in the datasource</td></tr>
 	<tr><td>turnwavedirection</td><td>true/false</td><td>Different models define wave direction different, possible to turn the direction</td></tr>
+	<tr><td>vectorprojectionlonlat</td><td>true/false</td><td>If "true", assume that vector fields are along lon-lat grid; if not specified or something else than "true", vector fields are assumed to be along the model grid.</td></tr>
 	<tr><td>r</td><td>name of reprojection</td><td>The reprojection should be defined in FIMEX_SETUP section</td></tr>
+	<tr><td>time</td><td>validtime</td><td>Timestamp in filename is validtime, not referencetime</td></tr>
 	<tr><td>CLEAR_FILES</td><td></td><td>Delete all models in current
 	file group</td></tr>
 	<tr><td>CLEAR_FILEGROUP</td><td></td><td>Delete current file group</td></tr>
@@ -408,41 +482,24 @@ name=pressure_levels(members) group=pressure_ensemble
     <br>
 <b>Examples:</b>
     <pre>
-filegroup=HIRLAM8km
-m=HIRLAM.8KM.00 t=fimex format=felt f=/opdata/hirlam8/h8km00.dat config=$(share_diana_dir)/fimex/fimex_atmos.xml
 
-filegroup=NetCDF
-m=ice_sst t=fimex f=/disk1/tmp/iceSST.nc format=netcdf 
-    </pre>
+filegroup=MEPS
+m=MEPS_prob t=netcdf \
+  f=meps_lagged_6_h_prob_2_5km_[yyyymmddTHH]Z.nc
+m=meps_lagged_6_h_his t=grbml \
+  config=AromeEPSGribReaderConfig.xml \
+  f=meps_lagged_6_h_his_2_5km_[yyyymmddTHH]Z.grbml
 
-With reference time in filename:
-    <pre>
-filegroup=AROME-MetCoOp
-m=AROME-MetCoOp.2.5KM    t=fimex format=netcdf f=/opdata/arome2_5/arome_metcoop2_5km_[yyyymmdd_HH].nc
+filegroup=Radar
+  m=radar_yrwms t=netcdf time=validtime \
+  f=yrwms-nordic.mos.pcappi-0-dbz.noclass-clfilter-novpr-clcorr-block.nordiclcc-1000.[yyyymmddTHHMM]00Z.nc
+
     </pre>
-reprojection, LL02_GLDI is the name of the reprojection.
+    <b>Reprojection</b>
     <pre>
 m=LL02_GLDI t=fimex format=grib config=${DIANADIR}/share/fimex/CommonGribReaderConfig.xml f=$(DATA)/24/sam/data/data/S/REDA/Diana/LL02_GLDI_[yyyymmddHH]* r=LL02_GLDI
-	</pre>
-Redefine models:
-    <pre>
-FileGroup=HIRLAM8km
-m=HIRLAM.8KM.00 t=fimex format=felt f=/disk1/h8km00.dat config=/usr/share/diana/3.35/fimex/fimex_atmos.xml
     </pre>
 
-Define new models in existing file group:
-    <pre>
-FileGroup=HIRLAM4km
-CLEAR_FILES
-m=MY_MODEL   t=fimex f=/disk1/myfile.nc format=netcdf 
-
-    </pre>
-Delete file group:
-    <pre>
-FileGroup=HIRLAM8km
-CLEAR_FILEGROUP
-    </pre>
-	
 	<a name="FIMEX_SETUP"></a><h3>Section FIMEX_SETUP</h3>
     Options to fimexreader, for example reprojection of fields.
 	All keys must be defined.
@@ -469,22 +526,54 @@ CLEAR_FILEGROUP
 
       <!-- PAGEBREAK -->
 
+    <a name="OBSERVATION_PLOTTYPES"></a><h3>Section OBSERVATION_PLOTTTYPES</h3>
+    defines the available plottypes.
+
+    <table border="1" cellpadding="1" cellspacing="0" >
+	<tr><td>Key</td><td>Value</td><td>Comment</td></tr>
+	<tr><td>type=</td><td>synop</td><td>Exception: Datatype ascii is not defined in setup, but in the ascii file </td></tr>
+	<tr><td>parameters=</td>
+	  <td>Wind,TTT,TdTdTd</td><td>List of parameters that will appear in the dialog </td>
+	</tr>
+	<tr><td>misc=</td><td>tempPrecision,unit_ms</td>
+	  <td>List of checkboxes that will appear in the dialog</td>
+	</tr>
+	<tr><td>vertical_levels=</td><td>700,850,925,1000</td>
+	  <td>Used for the pressure and ocean plottypes</td>
+	</tr>
+       </tr>
+    </table>
+    <p>
+
+    <br>Example:
+    <pre>
+       type=pressure \
+       parameters=Pos,dd,ff,TTT,TdTdTd,PPPP,Id,Date,Time,HHH,QI,QI_NM,QI_RFF \
+       misc=markerboxVisible,asFieldButton,orientation,parameterName,criteria \
+       vertical_levels=10,30,50,70,100,150,200,250,300,400,500,700,850,925,1000
+    </pre>
+    <p>
+
+  <b> DeltaTime</b> - special parameter showing the difference between nowtime
+  and obstime. When adding DeltaTime to parameters, DeltaTime will be calculated for every replot.
+    <pre>
+       parameters=Pos,dd,ff,TTT,TdTdTd,PPPP,Id,Date,Time,HHH,QI,QI_NM,QI_RFF,DeltaTime
+    </pre>
+    <p>
+
+
     <a name="OBSERVATION_FILES"></a><h3>Section OBSERVATION_FILES</h3>
     defines available observations for plotting.
 
     <table border="1" cellpadding="1" cellspacing="0" >
 	<tr><td>Key</td><td>Value</td><td>Comment</td></tr>
-	<tr><td>PROD=</td><td>data type : name appearing in
-	menu</td><td></td></tr>
-	<tr><td>metnoobs=</td>
-	  <td>filename</td><td>met.no observation format, filename may
-	  include <a href="#TIME.INFO">time information</a></td>
-	</tr>
+	<tr><td>PROD=</td><td>plottype : name appearing in
+	dialog</td><td>Could be several plottypes for each datatype</td></tr>
 	<tr><td>bufr=</td><td>filename</td>
 	  <td>bufr format, filename may include <a href="#TIME.INFO">time
 	    information</a></td>
 	</tr>
-  	</tr>
+	</tr>
 	<tr><td>ascii=</td><td>filename or URL</td>
 	  <td><a href="ug_fileformats.html#OBSERVATION.ASCII.FILES">
 	    ascii format</a>, filename may include <a href="#TIME.INFO">time
@@ -496,6 +585,8 @@ CLEAR_FILEGROUP
 	</tr>
 	<tr><td>timerange=</td><td>min,max</td>
 	  <td>Files include data from time range [time-min,time+max] (minutes)</td></tr>
+	<tr><td>synoptic=</td><td>true/false</td>
+	  <td>For synoptic data types, only one datafile will be read (synop, metar, temp)</td></tr>
 	<tr><td>current=</td><td>scale</td>
 	  <td>Plotting arrow with feathers, not wind. Scale = one
 	  full feather.</td></tr>
@@ -504,7 +595,8 @@ CLEAR_FILEGROUP
 
     <br>Example:
     <pre>
-     PROD=synop:Surf
+     PROD=synop:Synop
+     PROD=list:Synop
      bufr=/opdata/obs_dec/rdb/syno/surf[yyyymmddHH]*.bufr
      timerange=-30,30
     </pre>
@@ -516,11 +608,10 @@ CLEAR_FILEGROUP
 
     <br>Example:
     <pre>
-    export BUFR_TABLES=/usr/local/etc/emos/bufrtables/ 
+    export BUFR_TABLES=/usr/local/etc/emos/bufrtables/
     </pre>
     the path must end with "<code>/</code>".
 
-    
     <a name="OBSERVATION_PRIORITY_LISTS"></a><h3>Section OBSERVATION_PRIORITY_LISTS</h3>
     list of files with priority list for observation plotting.
     Ascii files with one station id per line.
@@ -550,9 +641,9 @@ CLEAR_FILEGROUP
     <pre>
     plottype=Synop
     name=Temperature
-    TTT&gt;0   plot
-    TTT&gt;10 $(0!;(Bred
-    TTT&gt;20 $(0!;(Bred total
+    TTT>0  plot
+    TTT>10 red
+    TTT>20 red total
     </pre>
     <p>
     <table border="1" cellpadding="1" cellspacing="0" >
@@ -568,7 +659,7 @@ CLEAR_FILEGROUP
 <p>
 
       <a name="OBSERVATION_POPUP_SPEC"></a><h3>Section OBSERVATION_POPUP_SPEC</h3>
-    Definitions of the text in the popup window. The popup window can be turned on/off in the <a href="ug_obsdialogue.html">observation dialogue</a>. 
+    Definitions of the text in the popup window. The popup window can be turned on/off in the <a href="ug_obsdialogue.html">observation dialogue</a>.
     If this section has no definition for the selected datatype, the parameters selected in the dialogue will be shown.
 <p>
 	datatype = name of observation type <br>
@@ -577,7 +668,7 @@ CLEAR_FILEGROUP
     <br>Example:
     <pre>
     datatype=Lightning
-    Lat $Lat Lon $Lon 
+    Lat $Lat Lon $Lon
     Maximum current $Pk
     $Ci 0=Cloud-Ground:1=Cloud-Cloud
     </pre>
@@ -701,25 +792,23 @@ The different types available are:
     where the product-specification is like this:
     <table border="1" cellpadding="1" cellspacing="0" >
 	<tr><td>Key(s)</td><td>Value</td></tr>
-	<tr><td>drawtools=</td><td>comma separated list of drawing tools [Analyse,Sigkart]</td></tr>
-	<tr><td>save_dir=</td><td>where to save product locally [./work]</td></tr>
+	<tr><td>local_save_dir=</td><td>where to save product locally [~/.diana/work]</td></tr>
+	<tr><td>prod_save_dir=</td><td>where to save sendable products </td></tr>
 	<tr><td>input_dir=</td><td>where to fetch stored components</td></tr>
 	<tr><td>combine_input_dir=</td><td>where to fetch stored components when combining products</td></tr>
-	<tr><td>input_products=</td><td>other products to pick components from</td></tr>
-	<tr><td>field=</td><td>Field-Nametag, fieldname, met.no-field-specification</td></tr>
+	<tr><td>input_field_config=</td><td>XML file needed to read the input file</td></tr>
+	<tr><td>template_file=</td><td>NetCDF file used to make the output file</td></tr>
+	<tr><td>field=</td><td>filenamepart:"Nametag", plot:"name_of_plot", unit:"unit",
+vcoord:"vertical_coordinate", vlevel:"vertical_level", tool:"standard+classes+numbers"</td></tr>
 	<tr><td>objects=</td><td>Objects-Nametag</td></tr>
 	<tr><td>comments=</td><td>Comments-Nametag</td></tr>
 	<tr><td>local_idents=</td><td>identies to choose from when
 	editing locally [comma separated list]</td></tr>
-	<tr><td>database_idents=</td><td>identies to choose from when editing in product database [comma separated list]</td></tr>
+	<tr><td>prod_idents=</td><td>identies to choose from when editing sendable products [comma separated list]</td></tr>
 	<tr><td>combine_ident=</td><td>Final-ID, ID1, ID2, .. final combine-identity with list of identies to combine. You may have several of these.</td></tr>
 	<tr><td>combine_borders=</td><td>name of file containing borderlines used when combining</td></tr>
-	<tr><td>database=</td><td>"mysqlservername databasename portnumber"</td></tr>
-	<tr><td>name_in_database=</td><td>which productname to use in database</td></tr>
 	<tr><td>time_start_early=</td><td>show warning if production starts before specified time, limit given as hour:minute (-=before,+=after product) [+00:00]</td></tr>
 	<tr><td>time_start_late=</td><td>show warning if production starts after specified time, limit given as hour:minute (-=before,+=after product) [+03:00]</td></tr>
-	<tr><td>grid=</td><td>for field editing, specify field grid [producer,grid,nx,ny,gridtype,gridspec[6]]</td></tr>
-	<tr><td>grid.minimize</td><td>possibly minimize grid to remove undefined values along border</td></tr>
 	<tr><td>commandfile=</td><td>annotations to show when editing</td></tr>
 	<tr><td>standard_symbolsize=</td><td>normal size of met. objects in this product [30]</td></tr>
 	<tr><td>complex_symbolsize=</td><td>normal size of sigkart
@@ -728,6 +817,15 @@ The different types available are:
 	<tr><td>arealinewidth=</td><td>line width of areas in this product [4]</td></tr>
     </table>
 
+    <pre>
+    <br>Example:
+  product="Z"
+  local_save_dir= ${HOME}/.diana/work
+  template_file=z_template.nc
+  field=    filenamepart:geopotential_height_pl, plot:Z, vcoord:pressure, vlevel:700
+  local_idents= TEST
+end.product
+    </pre>
 
     <p>
 
@@ -739,17 +837,21 @@ The different types available are:
 
     <br>Example:
     <pre>
-# prognostic data
-m=HIRLAM.20KM.00   f=/opdata/hirlam20/vp20km00.dat
-m=HIRLAM.20KM.12   f=/opdata/hirlam20/vp20km12.dat
 # observations
-#bufr.temp=  /opdata/obs_dec/rdb/temp/temp[yyyymmddHH].rdb
-#bufr.pilot=  /opdata/obs_dec/rdb/pilo/pilo[yyyymmddHH].rdb
-metnoobs.temp=  /opdata/obs_dec/temp??.dat*
-metnoobs.amdar= /opdata/obs_dec/amte??.dat*
-metnoobs.pilot= /opdata/obs_dec/pilo??.dat*
+bufr.temp= $(OPDATA5)/obs_dec/rdb/temp/temp_[yyyymmddHH].bufr
+#models
+m=MEPS_det_vc     t=netcdf \
+  f=$(OPDATA4)/meps/meps_det_vc_2_5km_[yyyymmddTHH]Z.nc
+m=ICON          t=netcdf f=$(OPDATA4)/icon/icon_[yyyymmddTHH]Z.nc \
+  s=$(share_diana_dir)/products/vprof-ec.txt 
     </pre>
     <p>
+
+    <a name="VERTICAL_PROFILE_COMPUTATIONS"></a><h3>Section VERTICAL_PROFILE_COMPUTATIONS</h3>
+    <pre>
+tdk=tdk_from_tk_rh(air_temperature_pl,relative_humidity_pl)
+vp_air_temperature_celsius=convert_unit(air_temperature_pl,celsius)
+    </pre>
 
     <a name="VERTICAL_CROSSECTION_FILES"></a><h3>Section VERTICAL_CROSSECTION_FILES</h3>
     list of sources for vertical cross sections.
@@ -757,23 +859,10 @@ metnoobs.pilot= /opdata/obs_dec/pilo??.dat*
 
     <br>Example:
     <pre>
-m=HIRLAM.20KM.00  f=/opdata/hirlam20/vc20km00.dat
-m=HIRLAM.20KM.12  f=/opdata/hirlam20/vc20km12.dat
-    </pre>
-    <p>
-
-    <a name="VERTICAL_CROSSECTION_PARAMETERS"></a><h3>Section VERTICAL_CROSSECTION_PARAMETERS</h3>
-    available parameter definitions for vertical cross sections.
-    <p>
-
-    <br>Example:
-    <pre>
-# atmospheric model parameters
-u=2 v=3 tk=4 q=9 rh=10 omega=13 th=18 etadot=11 w=12 turbulence=94
-# ocean model parameters
-ucurr=302 vcurr=303 salt=307 seatemp=308
-# possibly computed in program vcdata (horizontal computations in fields)
-vorticity=-1 divergence=-2 ug=-3 vg=-4 pv=-5
+m=MEPS_det_vc     t=netcdf \
+  f=$(OPDATA4)/meps/meps_det_vc_2_5km_[yyyymmddTHH]Z.nc
+m=ICON          t=netcdf f=$(OPDATA4)/icon/icon_[yyyymmddTHH]Z.nc \
+  predefined_cs=$(share_diana_dir)/products/vcdata.hirlam8.kml
     </pre>
     <p>
 
@@ -786,11 +875,9 @@ vorticity=-1 divergence=-2 ug=-3 vg=-4 pv=-5
 
     <br>Example:
     <pre>
-tc=TC_FROM_TH(th)
-rh=RH_FROM_TH_Q(th,q)
-q=Q_FROM_TK_RH(tk,rh)
-ff_tangent=FF_TANGENTIAL(u,v)
-ff_normal=FF_NORMAL(u,v)
+rh            = rh_from_th_q(air_potential_temperature_ml,specific_humidity_ml)
+ff_normal     = normal(x_wind_ml, y_wind_ml)
+q             =identity(specific_humidity_ml)
     </pre>
     <p>
 
@@ -800,10 +887,9 @@ ff_normal=FF_NORMAL(u,v)
 
     <br>Example:
     <pre>
-name=TH        plot=CONTOUR(th) colour=blue line.interval=4.
-name=Temp(C)   plot=CONTOUR(tc) colour=red  line.interval=4.
-name=Vind_NSEW plot=WIND(ff_east_west,ff_north_south) colour=black
-name=VT+OMEGA  plot=VT+OMEGA(ff_tangent,omega)   colour=darkgreen vector.unit=1.
+name=Vind       plot=WIND(ff_tangential,ff_normal)         colour=blue
+name=VindNSEW   plot=WIND(x_wind,y_wind)                   colour=green
+name=Temp(C)    plot=CONTOUR(tc)  colour=red  line.interval=1.
     </pre>
     <p>
 
@@ -813,22 +899,11 @@ name=VT+OMEGA  plot=VT+OMEGA(ff_tangent,omega)   colour=darkgreen vector.unit=1.
 
     <br>Example:
     <pre>
-m=WAM.50KM.00  f=/opdata/wave/wamspec00.dat
-m=WAM.50KM.12  f=/opdata/wave/wamspec12.dat
+m=MyWave_wam4_SPC    f=$(OPDATA4)/MyWavewam_4km/MyWave_wam4_SPC_[yyyymmddTHHZ].nc t=netcdf
     </pre>
     <p>
 
 
-    <a name="UFFDA"></a><h3>Section UFFDA</h3>
-    met.no specific: Menu specification for interactive collocation of AVHRR training data.<br>
-    Contains lines of this type:
-
-    <table border="1" cellpadding="1" cellspacing="0" >
-	<tr><td>Key(s)</td><td>Value</td></tr>
-	<tr><td>mailto=</td><td>mailing address for sending UFFDA messages</td></tr>
-	<tr><td>class=X desc=Y</td><td>X="name of UFFDA class", Y="description of class"</td></tr>
-    </table>
-    <p>
 
 
 <table border="0" cellpadding="3" cellspacing="0" width="100%" >

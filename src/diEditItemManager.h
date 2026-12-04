@@ -54,7 +54,7 @@ class EditItemManager : public DrawingManager
 
 public:
   enum Action {
-    SelectAll, Cut, Copy, Paste, EditProperties, EditStyle, Undo, Redo, Select,
+    SelectAll, Cut, Copy, Paste, EditProperties, Undo, Redo, Select,
     CreatePolyLine, CreateSymbol, CreateText, CreateComposite
   };
 
@@ -64,38 +64,35 @@ public:
   virtual ~EditItemManager();
 
   QHash<Action, QAction*> actions();
-  virtual bool parseSetup();
-  void plot(DiGLPainter* gl, bool under, bool over);
-  bool processInput(const std::vector<std::string>& inp);
+  bool parseSetup() override;
+  void plot(DiGLPainter* gl, bool under, bool over) override;
+  bool processInput(const PlotCommand_cpv& inp) override;
 
-  void sendMouseEvent(QMouseEvent* event, EventResult& res);
-  void sendKeyboardEvent(QKeyEvent* event, EventResult& res);
+  void sendMouseEvent(QMouseEvent* event, EventResult& res) override;
+  void sendKeyboardEvent(QKeyEvent* event, EventResult& res) override;
   void getViewportDisplacement(int &w, int &h, float &dx, float &dy);
 
-  virtual void setEditing(bool enable);
+  void setEditing(bool enable) override;
 
   void addItem(DrawingItemBase *, bool = false, bool = false);
   void editItem(DrawingItemBase *item);
   virtual void removeItem(DrawingItemBase *item);
   void updateItem(DrawingItemBase *item, const QVariantMap &props);
 
-  virtual QList<DrawingItemBase *> allItems() const;
+  QList<DrawingItemBase *> allItems() const override;
   QList<DrawingItemBase *> selectedItems() const;
 
-  virtual DrawingItemBase *createItem(const QString &type);
-  virtual DrawingItemBase *createItemFromVarMap(const QVariantMap &vmap, QString &error);
-  virtual QString loadDrawing(const QString &name, const QString &fileName);
+  DrawingItemBase *createItem(const QString &type) override;
+  QString loadDrawing(const QString &name, const QString &fileName) override;
 
-  QUndoStack *undoStack();
-  QUndoView *getUndoView();
   void pushUndoCommands();
-  bool canRedo() const;
   bool canUndo() const;
   bool hasIncompleteItem() const;
   bool needsRepaint() const;
 
-  QList<DrawingItemBase *> findHitItems(
-      const QPointF &pos, QList<DrawingItemBase *> &missedItems) const;
+  QList<DrawingItemBase *> findHitItems(const QPointF &pos,
+    QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > &hitItemTypes,
+    QList<DrawingItemBase *> &missedItems) const;
 
   void replaceItemStates(const QHash<int, QVariantMap> &states,
                          QList<DrawingItemBase *> removeItems,
@@ -104,9 +101,7 @@ public:
   void enableItemChangeNotification(bool = true);
   void emitItemChanged() const;
 
-  void setItemsVisibilityForced(bool);
-
-  virtual QString plotElementTag() const;
+  QString plotElementTag() const override;
 
   void updateJoins(bool = false);
 
@@ -119,9 +114,9 @@ public slots:
   void deselectItem(DrawingItemBase *, bool = true);
   void deselectAllItems(bool = true);
   void editProperties();
-  void editStyle();
   void setStyleType();
   void keyPress(QKeyEvent *);
+  void lowerSelectedItems();
   void mouseDoubleClick(QMouseEvent *);
   void mouseMove(QMouseEvent *);
   void mousePress(QMouseEvent *);
@@ -130,6 +125,7 @@ public slots:
   void joinSelectedItems();
   void unjoinSelectedItems();
   void toggleReversedForSelectedItems();
+  void raiseSelectedItems();
   void redo();
   void repaint();
   void reset();
@@ -137,6 +133,7 @@ public slots:
   void selectItem(DrawingItemBase *, bool = false, bool = true);
   void selectAllItems();
   void setSelectMode();
+  void showToolTipText(int priority, const QString &text = QString());
   void startStopEditing(bool start);
   void undo();
 
@@ -148,10 +145,10 @@ private slots:
   void setCreateTextMode();
   void setCreateCompositeMode();
   void handleSelectionChange();
+  void showItemInformation(const QList<DrawingItemBase *> &items);
 
 signals:
   void selectionChanged();
-  void repaintNeeded();
   void canUndoChanged(bool);
   void canRedoChanged(bool);
   void incompleteEditing(bool);
@@ -159,7 +156,6 @@ signals:
   void itemChanged(const QVariantMap &) const;
   void itemRemoved(int) const;
   void itemStatesReplaced();
-  void timesUpdated();
   void setWorkAreaCursor(const QCursor &);
   void unsetWorkAreaCursor();
   void editing(bool);
@@ -167,8 +163,13 @@ signals:
   void saveRequested();
 
 private:
-  DrawingItemBase *hitItem_; // current hit item
+  void openContextMenu(const QPoint &pos, const QPoint &globalPos);
+  DrawingItemBase* hitItem() const
+    { return !hitItems_.empty() ? hitItems_.first() : 0; }
+
+private:
   QList<DrawingItemBase *> hitItems_;
+  QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > hitItemTypes_;
   DrawingItemBase *incompleteItem_; // item in the process of being completed (e.g. having its control points manually placed)
   QHash<int, QVariantMap> oldStates_;
   QHash<int, DrawingItemBase *> removedItems_;
@@ -179,17 +180,25 @@ private:
   quint32 hitOffset_;
   QPoint lastHoverPos_;
   QUndoStack undoStack_;
-  UndoView *undoView_;
+
+  struct ToolTip {
+    int priority;
+    QString text;
+    } tooltip_; // hold the current tooltip and its role
+  QSet<QString> tooltipDrawingProperties;
+  QSet<QString> tooltipEditingProperties;
+  QHash<QString, QStringList> tooltipMergeRules;
 
   QAction* selectAllAction_;
   QAction* copyAction_;
   QAction* cutAction_;
   QAction* pasteAction_;
+  QAction* lowerAction_;
+  QAction* raiseAction_;
   QAction* joinAction_;
   QAction* unjoinAction_;
   QAction* toggleReversedAction_;
   QAction* editPropertiesAction_;
-  QAction* editStyleAction_;
   QAction* undoAction_;
   QAction* redoAction_;
   QAction* selectAction_;
@@ -215,8 +224,6 @@ private:
   void updateActionsAndTimes();
 
   bool itemChangeNotificationEnabled_;
-  bool itemsVisibilityForced_;
-  bool itemPropsDirectlyEditable_;
 
   bool cycleHitOrder(QKeyEvent *);
 
@@ -238,7 +245,6 @@ public:
   virtual ~ModifyItemsCommand();
 
   virtual int id() const;
-  virtual bool mergeWith(const QUndoCommand *command);
 
 private:
   QHash<int, QVariantMap> oldItemStates_;

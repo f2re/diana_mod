@@ -12,19 +12,17 @@ struct SelectedPlot {
   ResolvedPlot_cp resolved;
 
   ModelReftime model;
-  string_v options;
+  miutil::KeyValue_v options;
   bool visible;
 
   const std::string& name() const
     { return resolved->name(); }
 
-  std::string optionString() const;
-
   SelectedPlot(const ModelReftime& mr)
     : model(mr), visible(true) { }
 };
-typedef boost::shared_ptr<SelectedPlot> SelectedPlot_p;
-typedef boost::shared_ptr<const SelectedPlot> SelectedPlot_cp;
+typedef std::shared_ptr<SelectedPlot> SelectedPlot_p;
+typedef std::shared_ptr<const SelectedPlot> SelectedPlot_cp;
 typedef std::vector<SelectedPlot_p> SelectedPlot_pv;
 typedef std::vector<SelectedPlot> SelectedPlot_v;
 
@@ -73,12 +71,15 @@ public:
     { requireField(model, getResolvedField(model, field_id)); }
   void requireField(const ModelReftime& model, InventoryBase_cp field);
 
-  int selectPlot(const ModelReftime& model, const std::string& plot, const string_v& options);
-  int insertPlot(const ModelReftime& model, const std::string& plot, const string_v& options, int index);
+  int selectPlot(const ModelReftime& model, const std::string& plot, const miutil::KeyValue_v &options);
+  int insertPlot(const ModelReftime& model, const std::string& plot, const miutil::KeyValue_v &options, int index);
   bool removePlot(int index);
 
   //! returns the first model that has a visible SelectedPlot
   ModelReftime getFirstModel() const;
+
+  //! returns true if any SelectedPlot is visible
+  bool hasVisiblePlot() const;
 
 private:
   void requirePlots();
@@ -90,7 +91,7 @@ private:
   model_required_m mModelRequired;
 };
 
-typedef boost::shared_ptr<Collector> Collector_p;
+typedef std::shared_ptr<Collector> Collector_p;
 
 // ########################################################################
 

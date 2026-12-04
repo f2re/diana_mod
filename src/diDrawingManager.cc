@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,20 +27,25 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include <diDrawingManager.h>
-#include <EditItems/drawingcomposite.h>
-#include <EditItems/drawingpolyline.h>
-#include <EditItems/drawingsymbol.h>
-#include <EditItems/drawingtext.h>
-#include <EditItems/itemgroup.h>
-#include <EditItems/kml.h>
-#include <EditItems/drawingstylemanager.h>
-#include "diGLPainter.h"
-#include <diPlotModule.h>
-#include <diLocalSetupParser.h>
+#include "diDrawingManager.h"
 
-#include <puTools/miSetupParser.h>
+#include "EditItems/drawingcomposite.h"
+#include "EditItems/drawingpolyline.h"
+#include "EditItems/drawingstylemanager.h"
+#include "EditItems/drawingsymbol.h"
+#include "EditItems/drawingtext.h"
+#include "EditItems/itemgroup.h"
+#include "EditItems/kml.h"
 #include "diCommonTypes.h"
+#include "diGLPainter.h"
+#include "diGlUtilities.h"
+#include "diKVListPlotCommand.h"
+#include "diLocalSetupParser.h"
+#include "diPlotModule.h"
+#include "diStaticPlot.h"
+#include "miSetupParser.h"
+
+#include <puTools/miStringFunctions.h>
 
 #include <set>
 
@@ -55,7 +60,6 @@
 #define MILOGGER_CATEGORY "diana.DrawingManager"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
 
 DrawingManager *DrawingManager::self_ = 0;
@@ -65,6 +69,7 @@ DrawingManager::DrawingManager()
 {
   setEditRect(PLOTM->getPlotSize());
   styleManager_ = DrawingStyleManager::instance();
+  allItemsVisible_ = false;
 }
 
 DrawingManager::~DrawingManager()
@@ -102,7 +107,7 @@ void DrawingManager::setNextJoinId(int val)
 void DrawingManager::separateJoinIds(const QList<DrawingItemBase *> &items)
 {
   int loAbsJoinId = 0;
-  foreach (DrawingItemBase *item, items) {
+  for (DrawingItemBase* item : items) {
     const int absJoinId = qAbs(item->joinId());
     if (absJoinId > 0)
       loAbsJoinId = (loAbsJoinId ? qMin(loAbsJoinId, absJoinId) : absJoinId);
@@ -110,7 +115,7 @@ void DrawingManager::separateJoinIds(const QList<DrawingItemBase *> &items)
 
   const int add = (DrawingManager::instance()->nextJoinId(false) - loAbsJoinId);
   int hiAbsJoinId = 0;
-  foreach (DrawingItemBase *item, items) {
+  for (DrawingItemBase* item : items) {
     const int joinId = item->joinId();
     if (joinId) {
       const int newAbsJoinId = qAbs(joinId) + add;
@@ -130,7 +135,7 @@ bool DrawingManager::parseSetup()
 #endif
 
   // Store a list of file names in the internal drawing model for use by the dialog.
-  vector<string> section;
+  std::vector<std::string> section;
 
   if (!SetupParser::getSection("DRAWING", section))
     METLIBS_LOG_WARN("No DRAWING section.");
@@ -138,11 +143,11 @@ bool DrawingManager::parseSetup()
   for (unsigned int i = 0; i < section.size(); ++i) {
 
     // Split the line into tokens.
-    vector<string> tokens = miutil::split_protected(section[i], '\"', '\"', " ", true);
+    std::vector<std::string> tokens = miutil::split_protected(section[i], '\"', '\"', " ", true);
     QHash<QString, QString> items;
 
     for (unsigned int j = 0; j < tokens.size(); ++j) {
-      string key, value;
+      std::string key, value;
       SetupParser::splitKeyValue(tokens[j], key, value);
       items[QString::fromStdString(key)] = QString::fromStdString(value);
     }
@@ -155,24 +160,7 @@ bool DrawingManager::parseSetup()
         QString section = items.value("section", "");
 
         // Symbol definitions
-        QFile f(items["file"]);
-        if (f.open(QFile::ReadOnly)) {
-
-          // Store a combination of the section name and the symbol name in
-          // the common symbol map.
-          QString name = items["symbol"];
-
-          if (!section.isEmpty())
-            name = section + "|" + name;
-
-          items["symbol"] = name;
-          symbols_[name] = f.readAll();
-          f.close();
-
-          // Add the internal symbol name to the relevant section.
-          symbolSections_[section].insert(name);
-          styleManager_->addStyle(DrawingItemBase::Symbol, items);
-        } else
+        if (!loadSymbol(items["file"], items.value("section", ""), items["symbol"]))
           METLIBS_LOG_WARN("Failed to load drawing symbol file: " << items["file"].toStdString());
 
       } else {
@@ -218,41 +206,48 @@ bool DrawingManager::parseSetup()
  * Processes the plot commands passed as a vector of strings, creating items
  * as required.
  */
-bool DrawingManager::processInput(const std::vector<std::string>& inp)
+bool DrawingManager::processInput(const PlotCommand_cpv& inp)
 {
   loaded_.clear();
 
   // Compile a list of files to load.
   QStringList toLoad;
 
-  vector<string>::const_iterator it;
-  for (it = inp.begin(); it != inp.end(); ++it) {
-    // Split each input line into a collection of "words".
-    vector<string> pieces = miutil::split_protected(*it, '"', '"');
-    // Skip the first piece ("DRAWING").
-    pieces.erase(pieces.begin());
+  for (PlotCommand_cp pc : inp) {
+    KVListPlotCommand_cp cmd = std::dynamic_pointer_cast<const KVListPlotCommand>(pc);
+    if (!cmd)
+      continue;
 
-    QVariantMap properties;
-    QVariantList points;
-    vector<string>::const_iterator it;
-
-    for (it = pieces.begin(); it != pieces.end(); ++it) {
-
-      QString key, value;
-      if (!parseKeyValue(*it, key, value))
-        continue;
-
+    QString filter_key;
+    for (const miutil::KeyValue& kv : cmd->all()) {
       // Read the specified file, skipping to the next line if successful,
       // but returning false to indicate an error if unsuccessful.
-      if (key == "file" || key == "name")
-        toLoad.append(value);
+      const QString qv = QString::fromStdString(kv.value());
+      if (kv.key() == "file" || kv.key() == "name")
+        toLoad.append(qv);
+      else if (kv.key() == "filter.clear") {
+        if (kv.value().empty())
+          filter_.clear();
+        else {
+          QHash<QString, QStringList>::iterator it = filter_.find(qv);
+          if (it != filter_.end())
+            filter_[qv].clear();
+        }
+      } else if (kv.key() == "filter.key") {
+        filter_key = qv;
+      } else if (kv.key() == "filter.value") {
+        if (!filter_key.isEmpty())
+          filter_[filter_key].append(qv);
+        else
+          METLIBS_LOG_WARN("filter.key must be non-empty to use filter.value");
+      }
     }
   }
 
   QMap<QString, EditItems::ItemGroup *> loaded;
   QMap<QString, EditItems::ItemGroup *>::const_iterator itl;
 
-  foreach (const QString &name, toLoad) {
+  for (const QString& name : toLoad) {
     // If the name corresponds to a key in the list of drawings then look up
     // associated file name.
     QString fileName;
@@ -290,15 +285,15 @@ bool DrawingManager::processInput(const std::vector<std::string>& inp)
 
   // Emit a signal to inform other components that the list of layer groups
   // has been updated.
-  emit updated();
+  Q_EMIT updated();
 
   return true;
 }
 
 std::vector<std::string> DrawingManager::getAnnotations() const
 {
-  vector<string> output;
-  foreach (QString drawing, loaded_.keys())
+  std::vector<std::string> output;
+  for (QString drawing : loaded_.keys())
     output.push_back(drawing.toStdString());
   return output;
 }
@@ -320,8 +315,10 @@ DrawingItemBase *DrawingManager::createItem(const QString &type)
 
 DrawingItemBase *DrawingManager::createItemFromVarMap(const QVariantMap &vmap, QString &error)
 {
-  if (vmap.empty() || !vmap.contains("type") || !vmap.value("type").canConvert(QVariant::String))
+  if (vmap.empty() || !vmap.contains("type") || !vmap.value("type").canConvert(QVariant::String)) {
+    error = "'type' not in properties map, cannot create item";
     return 0;
+  }
 
   QString type = vmap.value("type").toString().split("::").last();
   DrawingItemBase *item = createItem(type);
@@ -329,10 +326,6 @@ DrawingItemBase *DrawingManager::createItemFromVarMap(const QVariantMap &vmap, Q
   if (item) {
     item->setProperties(vmap);
     setFromLatLonPoints(item, item->getLatLonPoints());
-
-    DrawingItem_Composite::Composite *c = dynamic_cast<DrawingItem_Composite::Composite *>(item);
-    if (c)
-      c->createElements();
   }
 
   return item;
@@ -350,6 +343,7 @@ QString DrawingManager::loadDrawing(const QString &name, const QString &fileName
   QList<DrawingItemBase *> items = KML::createFromFile(name, fileName, error);
   if (!error.isEmpty()) {
     METLIBS_LOG_WARN("Failed to open file: " << fileName.toStdString());
+    METLIBS_LOG_WARN("Error: " << error.toStdString());
     return error;
   }
 
@@ -370,7 +364,7 @@ QString DrawingManager::loadDrawing(const QString &name, const QString &fileName
 
   // Record the file name.
   drawings_[name] = fileName;
-  emit drawingLoaded(name);
+  Q_EMIT drawingLoaded(name);
 
   return error;
 }
@@ -382,6 +376,7 @@ QList<QPointF> DrawingManager::getLatLonPoints(const DrawingItemBase *item) cons
 }
 
 inline XY fromQ(const QPointF& p) { return XY(p.x(), p.y()); }
+inline QPointF toQ(const XY& xy) { return QPointF(xy.x(), xy.y()); }
 
 // Returns geographic coordinates converted from screen coordinates.
 QList<QPointF> DrawingManager::PhysToGeo(const QList<QPointF> &points) const
@@ -412,15 +407,16 @@ void DrawingManager::setFromLatLonPoints(DrawingItemBase *item, const QList<QPoi
 // Returns screen coordinates converted from geographic coordinates.
 QList<QPointF> DrawingManager::GeoToPhys(const QList<QPointF> &latLonPoints) const
 {
-  QList<QPointF> points;
+  const StaticPlot* sp = PLOTM->getStaticPlot();
+  const XY dxy = sp->MapToPhys(XY(editRect_.x1, editRect_.y1));
+
   int n = latLonPoints.size();
 
+  QList<QPointF> points;
+  points.reserve(n);
   for (int i = 0; i < n; ++i) {
-    float x, y;
-    PLOTM->GeoToPhys(latLonPoints.at(i).x(),
-                     latLonPoints.at(i).y(),
-                     x, y);
-    points.append(QPointF(x, y));
+    const QPointF& latlon = latLonPoints.at(i);
+    points.append(toQ(sp->GeoToPhys(XY(latlon.y(), latlon.x())) - dxy));
   }
 
   return points;
@@ -429,40 +425,28 @@ QList<QPointF> DrawingManager::GeoToPhys(const QList<QPointF> &latLonPoints) con
 /**
  * Returns a vector containing the times for which the manager has data.
 */
-std::vector<miutil::miTime> DrawingManager::getTimes() const
+plottimes_t DrawingManager::getTimes() const
 {
-  std::vector<miutil::miTime> output;
-  std::set<miutil::miTime> times;
+  plottimes_t times;
 
   // Query the layer groups to find the available times.
   QMap<QString, EditItems::ItemGroup *>::const_iterator it;
   for (it = itemGroups_.begin(); it != itemGroups_.end(); ++it) {
     QSet<QString> groupTimes = it.value()->getTimes();
-    foreach (const QString &time, groupTimes)
+    for (const QString& time : groupTimes)
       times.insert(miutil::miTime(time.toStdString()));
   }
 
-  output.assign(times.begin(), times.end());
-
-  // Sort the times.
-  std::sort(output.begin(), output.end());
-
-  return output;
+  return times;
 }
 
 /**
  * Prepares the manager for display of, and interaction with, items that
  * correspond to the given \a time.
 */
-bool DrawingManager::prepare(const miutil::miTime &time)
+void DrawingManager::changeTime(const miutil::miTime& time)
 {
-  bool found = false;
-
-  // Check the requested time against the available times.
-  std::vector<miutil::miTime>::const_iterator it;
-  std::vector<miutil::miTime> times = getTimes();
-
-  found = find(times.begin(), times.end(), time) != times.end();
+  mapTime_ = time;
 
   QDateTime dateTime;
   if (!time.undef()) {
@@ -503,18 +487,20 @@ bool DrawingManager::prepare(const miutil::miTime &time)
 
     itemGroup->setTime(dateTime, allVisible);
   }
-
-  emit timesUpdated();
-  return found;
 }
 
-bool DrawingManager::changeProjection(const Area& newArea)
+PlotStatus DrawingManager::getStatus()
+{
+  // Check the requested time against the available times.
+  const plottimes_t& times = getTimes();
+  return PlotStatus((times.find(mapTime_) != times.end()) ? P_OK_DATA : P_OK_EMPTY);
+}
+
+void DrawingManager::changeProjection(const Area& /*mapArea*/, const Rectangle& plotSize, const diutil::PointI& /*physSize*/)
 {
   // Record the new plot rectangle and area.
   // Update the edit rectangle so that objects are positioned consistently.
-  const Rectangle& r = PLOTM->getPlotSize();
-  setEditRect(r);
-  return true;
+  setEditRect(plotSize);
 }
 
 void DrawingManager::setCanvas(DiCanvas* canvas)
@@ -531,12 +517,12 @@ void DrawingManager::plot(DiGLPainter* gl, bool under, bool over)
 
   // Apply a transformation so that the items can be plotted with screen coordinates
   // while everything else is plotted in map coordinates.
-  gl->PushMatrix();
+  diutil::GlMatrixPushPop pushpop(gl);
   gl->Translatef(editRect_.x1, editRect_.y1, 0.0);
   gl->Scalef(PLOTM->getStaticPlot()->getPhysToMapScaleX(),
       PLOTM->getStaticPlot()->getPhysToMapScaleY(), 1.0);
 
-  foreach (DrawingItemBase *item, allItems()) {
+  for (DrawingItemBase* item : allItems()) {
 
     if (isItemVisible(item)) {
       applyPlotOptions(gl, item);
@@ -544,17 +530,21 @@ void DrawingManager::plot(DiGLPainter* gl, bool under, bool over)
       item->draw(gl);
     }
   }
-  gl->PopMatrix();
 }
 
-QMap<QString, QString> &DrawingManager::getDrawings()
+const QMap<QString, QString>& DrawingManager::getDrawings() const
 {
   return drawings_;
 }
 
-QMap<QString, QString> &DrawingManager::getLoaded()
+const QMap<QString, QString>& DrawingManager::getLoaded() const
 {
   return loaded_;
+}
+
+const QHash<QString, QStringList>& DrawingManager::getFilter() const
+{
+  return filter_;
 }
 
 QString DrawingManager::getWorkDir() const
@@ -613,6 +603,43 @@ QSize DrawingManager::getSymbolSize(const QString &name) const
   return renderer.defaultSize();
 }
 
+bool DrawingManager::loadSymbol(const QString &fileName, const QString &section, const QString &symbol)
+{
+  QString name;
+  QString sectionName;
+
+  if (!section.isEmpty())
+    sectionName = section;
+  else
+    sectionName = tr("Miscellaneous");
+
+  name = symbol;
+
+  QFile f(fileName);
+  if (f.open(QFile::ReadOnly)) {
+
+    // Store a combination of the section name and the symbol name in
+    // the common symbol map.
+    name = sectionName + "|" + symbol;
+
+    symbols_[name] = f.readAll();
+    f.close();
+
+    // Add the internal symbol name to the relevant section.
+    symbolSections_[sectionName].insert(name);
+
+    QHash<QString, QString> items;
+    items["file"] = fileName;
+    items["symbol"] = name;
+    items["section"] = sectionName;
+
+    styleManager_->addStyle(DrawingItemBase::Symbol, items);
+    return true;
+  }
+
+  return false;
+}
+
 void DrawingManager::applyPlotOptions(DiGLPainter *gl, const DrawingItemBase *item) const
 {
   const bool antialiasing = item->property("antialiasing", true).toBool();
@@ -633,7 +660,7 @@ std::vector<PlotElement> DrawingManager::getPlotElements()
   plotElements_.clear();
 
   int i = 0;
-  foreach (EditItems::ItemGroup *group, itemGroups_) {
+  for (EditItems::ItemGroup* group : itemGroups_) {
     if (group->isActive()) {
       QString str = QString("%1").arg(i);
       pel.push_back(PlotElement(plotElementTag().toStdString(), str.toStdString(),
@@ -651,39 +678,51 @@ QString DrawingManager::plotElementTag() const
   return "DRAWING";
 }
 
-void DrawingManager::enablePlotElement(const PlotElement &pe)
+bool DrawingManager::enablePlotElement(const PlotElement &pe)
 {
   QString str = QString::fromStdString(pe.str);
   if (!plotElements_.contains(str))
-    return;
+    return false;
 
   EditItems::ItemGroup *group = plotElements_.value(str);
-  group->setActive(pe.enabled);
+  if (group->isActive() != pe.enabled) {
+    group->setActive(pe.enabled);
+    return true;
+  } else {
+    return false;
+  }
 }
 
 /**
  * Handles mouse events when used as part of Diana instead of bdiana.
  */
-void DrawingManager::sendMouseEvent(QMouseEvent* event, EventResult& res)
+void DrawingManager::sendMouseEvent(QMouseEvent* event, EventResult&)
 {
   if (event->type() == QEvent::MouseMove && event->buttons() == Qt::NoButton) {
     // Find a list of items at the point passed in the event.
     QList<DrawingItemBase *> missed;
-    QList<DrawingItemBase *> hit = findHitItems(event->pos(), missed);
+    QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > hitItemTypes;
+    QList<DrawingItemBase *> hit = findHitItems(event->pos(), hitItemTypes, missed);
     if (hit.size() > 0)
-      emit itemsHovered(hit);
+      Q_EMIT itemsHovered(hit);
   }
 }
 
-QList<DrawingItemBase *> DrawingManager::findHitItems(
-    const QPointF &pos, QList<DrawingItemBase *> &missedItems) const
+void DrawingManager::sendKeyboardEvent(QKeyEvent*, EventResult&)
+{
+}
+
+QList<DrawingItemBase *> DrawingManager::findHitItems(const QPointF &pos,
+    QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > &hitItemTypes,
+    QList<DrawingItemBase *> &missedItems) const
 {
   QList<DrawingItemBase *> hitItems;
+  hitItemTypes.clear();
 
   QMap<QString, EditItems::ItemGroup *>::const_iterator it;
   for (it = itemGroups_.begin(); it != itemGroups_.end(); ++it) {
-    foreach (DrawingItemBase *item, it.value()->items()) {
-      if (item->hit(pos, false))
+    for (DrawingItemBase* item : it.value()->items()) {
+      if (item->hit(pos, false) != DrawingItemBase::None)
         hitItems.append(item);
       else
         missedItems.append(item);
@@ -691,34 +730,6 @@ QList<DrawingItemBase *> DrawingManager::findHitItems(
   }
 
   return hitItems;
-}
-
-/**
- * Returns a vector containing triples of IDs, labels and coordinates for
- * polylines in the KML file with the given \a fileName.
- */
-vector<PolyLineInfo> DrawingManager::loadCoordsFromKML(const string &fileName)
-{
-  vector<PolyLineInfo> info;
-
-  QString error;
-  QString fname = QString::fromStdString(fileName);
-  QList<DrawingItemBase *> items = KML::createFromFile(fname, fname, error);
-
-  if (error.isEmpty()) {
-    foreach (DrawingItemBase *item, items) {
-      DrawingItem_PolyLine::PolyLine *polyLine = dynamic_cast<DrawingItem_PolyLine::PolyLine *>(item);
-      if (polyLine) {
-        vector<LonLat> coords;
-        foreach (QPointF p, polyLine->getLatLonPoints())
-          coords.push_back(LonLat::fromDegrees(p.y(), p.x()));
-
-        info.push_back(PolyLineInfo(polyLine->id(), polyLine->property("Placemark:name").toString().toStdString(), coords));
-      }
-    }
-  }
-
-  return info;
 }
 
 bool DrawingManager::isEmpty() const
@@ -763,12 +774,14 @@ bool DrawingManager::isItemVisible(DrawingItemBase *item) const
  */
 bool DrawingManager::matchesFilter(DrawingItemBase *item) const
 {
-  // Each item is visible only if it contains all of the properties contained
+  // Each item is visible if all of its filterable properties are enabled
   // in the filter with values from those provided by the filter.
+  // If it is missing properties that are found in the filter then it
+  // automatically passes for those properties.
 
-  foreach (const QString &property, filter_.keys()) {
+  for (const QString& property : filter_.keys()) {
     QVariant value = item->property(property);
-    if (!value.isValid() || !filter_.value(property).contains(value.toString()))
+    if (value.isValid() && !filter_.value(property).contains(value.toString()))
       return false;
   }
 
@@ -783,24 +796,4 @@ void DrawingManager::setFilter(const QHash<QString, QStringList> &filter)
 void DrawingManager::setAllItemsVisible(bool enable)
 {
   allItemsVisible_ = enable;
-}
-
-/**
- * Returns the layer group identified by the given name.
- */
-EditItems::ItemGroup *DrawingManager::itemGroup(const QString &name)
-{
-  if (itemGroups_.contains(name))
-    return itemGroups_.value(name);
-  else
-    return 0;
-}
-
-/**
- * Removes the layer group with the given name. The items held within are not deleted.
- */
-void DrawingManager::removeItemGroup(const QString &name)
-{
-  itemGroups_.remove(name);
-  emit updated();
 }

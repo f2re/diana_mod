@@ -1,9 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- $Id: diPlotOptions.h 369 2007-11-02 08:55:24Z lisbethb $
-
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -31,12 +29,22 @@
 #ifndef diFieldPlotManager_h
 #define diFieldPlotManager_h
 
-#include <diField/diCommonFieldTypes.h>
-#include <diField/diFieldManager.h>
+#include "diField/GridInventoryTypes.h"
+#include "diField/diCommonFieldTypes.h"
+#include "diField/diFieldFwd.h"
+#include "diFieldPlotCommand.h"
+#include "diPlotOptions.h"
+#include "diTimeTypes.h"
 
 #include <set>
 #include <string>
 #include <vector>
+
+class FieldPlot;
+class FieldManager;
+typedef std::shared_ptr<FieldManager> FieldManager_p;
+
+struct FieldPlotManagerPlotField;
 
 /**
  \brief FieldPlotManager
@@ -44,48 +52,42 @@
 class FieldPlotManager {
 
 public:
-  struct PlotField {
-    std::string name; ///< the field name in dialog etc.
-    std::string fieldgroup; ///< special fieldgroup name (to separate some fields)
-    //miutil::std::string text;            ///< not used, yet...
-    std::string plot; ///< the plot type, for debugging only
-    std::vector<std::string> input; ///< the input fields, read or computed
-    std::set< std::string > vcoord;
-  };
+  FieldPlotManager();
+  FieldPlotManager(FieldManager_p fm);
+  ~FieldPlotManager();
 
-  FieldPlotManager(FieldManager* fm);
+  void applySetupOptionsToCommand(FieldPlotCommand_cp& pc);
+  void applySetupOptionsToCommand(const std::string& pn, FieldPlotCommand_cp& pc);
 
-  void getAllFieldNames(std::vector<std::string>& fieldNames);
-
-  /// return lists of inputfields
-  std::vector<std::string> getFields();
+  FieldPlot* createPlot(const PlotCommand_cp& cmd);
 
   /// read setup section for field plots
   bool parseSetup();
-  bool parseFieldPlotSetup();
-  bool parseFieldGroupSetup();
 
-  bool makeDifferenceField(const std::string& fspec1,
-      const std::string& fspec2, const miutil::miTime& ptime,
-      std::vector<Field*>& fv);
+  bool makeFields(FieldPlotCommand_cp cmd, const miutil::miTime& ptime, Field_pv& vfout);
 
-  bool makeFields(const std::string& pin, const miutil::miTime& ptime,
-      std::vector<Field*>& vfout);
+  bool updateFieldFileSetup(const std::vector<std::string>& lines, std::vector<std::string>& errors);
 
-  bool addGridCollection(const std::string fileType,
-      const std::string& modelName,
-      const std::vector<std::string>& filenames,
-      const std::vector<std::string>& format,
-      std::vector<std::string> config,
-      const std::vector<std::string>& option);
+  bool addGridCollection(const std::string& modelname, const std::string& filename, bool writeable);
 
-  /// return available times for the requested models and fields
-  void makeFieldText(Field* fout, const std::string& plotName, bool flightlevel=false);
+  FieldModelGroupInfo_v getFieldModelGroups();
+  void updateFieldReferenceTimes(const std::string& model);
+  std::set<std::string> getFieldReferenceTimes(const std::string& model);
 
-  std::vector<miutil::miTime> getFieldTime(std::vector<FieldRequest>& request, bool updateSources=false);
+  void getSetupFieldOptions(std::map<std::string, miutil::KeyValue_v>& fieldoptions) const;
+
+  /** fill a field's PlotOptions from static map, and substitute values
+      from a string containing plotoptions */
+  void getFieldPlotOptions(const std::string& name, PlotOptions& po, miutil::KeyValue_v& fdo) const;
+
+  std::map<std::string, std::string> getFieldGlobalAttributes(const std::string& modelName, const std::string& refTime);
+
+  int getFieldPlotDimension(const std::vector<std::string>& plotOrParamNames, bool predefinedPlot);
+
+  plottimes_t getFieldTime(std::vector<FieldRequest>& request);
 
   /// return all field groups for one model/file (to FieldDialog)
-  void getFieldGroups(const std::string& modelName, std::string refTime, bool plotdefienitions, std::vector<FieldGroupInfo>& vfgi);
+  void getFieldPlotGroups(const std::string& modelName, const std::string& refTime, bool predefinedPlots, FieldPlotGroupInfo_v& vfgi);
 
   ///return referencetime given by refoffset and refhour or last referencetime for given model
   std::string getBestFieldReferenceTime(const std::string& model, int refOffset, int refHour);
@@ -94,44 +96,48 @@ public:
   gridinventory::Grid getFieldGrid(const std::string& model);
 
   /// Returns the available times for the selected models and fields.
-  std::vector<miutil::miTime> getFieldTime(const std::vector<std::string>& pinfos,
-      bool updateSources=false);
+  plottimes_t getFieldTime(const std::vector<FieldPlotCommand_cp>& pinfos);
 
-  miutil::miTime getFieldReferenceTime(const std::string& pinfo);
+  miutil::miTime getFieldReferenceTime(FieldPlotCommand_cp cmd);
 
   /// Returns the union or intersection of plot times from all pinfos.
-  void getCapabilitiesTime(std::vector<miutil::miTime>& normalTimes,
-      int& timediff, const std::string& pinfo,
-      bool updateSources=false);
+  void getCapabilitiesTime(plottimes_t& normalTimes, int& timediff, const PlotCommand_cp& pc);
 
   ///return levels
-  std::vector<std::string> getFieldLevels(const std::string& pinfo);
+  std::vector<std::string> getFieldLevels(FieldPlotCommand_cp cmd);
 
   /// Parse plotInfo string into FieldReqests and plotName
-  bool parsePin(std::string& pin, std::vector<FieldRequest>& fieldrequest, std::string& plotName);
+  void parsePin(FieldPlotCommand_cp cmd, const FieldPlotCommand::FieldSpec& fs, std::vector<FieldRequest>& fieldrequest, std::string& plotName);
 
   /// Write field to file
-  bool writeField(FieldRequest fieldrequest, const Field* field);
-
-  void freeFields(const std::vector<Field*>& fields);
+  bool writeField(const FieldRequest& fieldrequest, Field_cp field);
 
 private:
-  std::vector<PlotField> vPlotField;
+  typedef std::shared_ptr<FieldPlotManagerPlotField> PlotField_p;
+  std::vector<PlotField_p> vPlotField;
 
-  std::vector<std::string> splitComStr(const std::string& s, bool splitall);
+  bool parseFieldPlotSetup();
+  bool parseFieldGroupSetup();
+
+  bool makeFields(FieldPlotCommand_cp cmd, const FieldPlotCommand::FieldSpec& fs, const miutil::miTime& ptime, Field_pv& vfout);
+  bool makeDifferenceField(FieldPlotCommand_cp cmd, const miutil::miTime& ptime, Field_pv& fv);
+
+  static std::vector<std::string> splitComStr(const std::string& s, bool splitall);
+
+  /// update static fieldplotoptions
+  bool updateFieldPlotOptions(const std::string& name, const miutil::KeyValue_v& optstr);
 
   std::vector<FieldRequest> getParamNames(const std::string& plotName, FieldRequest fieldrequest);
 
-  bool splitDifferenceCommandString(const std::string& pin, std::string& fspec1, std::string& fspec2);
-
-  void parseString(const std::string& pin, FieldRequest& fieldrequest, std::vector<std::string>& paramNames, std::string& plotName );
-
-  void flightlevel2pressure(FieldRequest& frq);
+  static void parseString(FieldPlotCommand_cp cmd, const FieldPlotCommand::FieldSpec& fs, FieldRequest& fieldrequest, std::vector<std::string>& paramNames,
+                          std::string& plotName);
 
   std::map<std::string, std::string> groupNames;
 
+  std::map<std::string, PlotOptions> fieldPlotOptions;
+  std::map<std::string, miutil::KeyValue_v> fieldDataOptions;
 
-  FieldManager* fieldManager;
+  FieldManager_p fieldManager;
 };
 
 #endif

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -9,7 +9,7 @@
   0313 OSLO
   NORWAY
   email: diana@met.no
-  
+
   This file is part of Diana
 
   Diana is free software; you can redistribute it and/or modify
@@ -21,7 +21,7 @@
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
   GNU General Public License for more details.
-  
+
   You should have received a copy of the GNU General Public License
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
@@ -31,8 +31,9 @@
 
 #include "diAreaBorder.h"
 
-#include <diField/diArea.h>
-#include <diField/diGridConverter.h>
+#include "diPlotCommand.h"
+
+#include "diField/diArea.h"
 
 #include <vector>
 
@@ -42,7 +43,7 @@
 class WeatherObjects {
 public:
   WeatherObjects();
-  virtual ~WeatherObjects(){}
+  virtual ~WeatherObjects();
 
   /// the weather objects to plot
   std::vector<ObjectPlot*> objects;
@@ -53,15 +54,15 @@ public:
   virtual void init(){}
 
   /// returns true of no objects or labels
-  bool empty();
+  bool empty() const;
 
   /// plot all weather objects
-  void plot(DiGLPainter* gl, Plot::PlotOrder porder);
+  void plot(DiGLPainter* gl, PlotOrder porder);
 
- /// check if objectplots are enabled
-  bool isEnabled();
+  /// check if objectplots are enabled
+  bool isEnabled() const;
 
- /// enable/disable objectplots
+  /// enable/disable objectplots
   void enable(const bool b);
 
   /// set prefix for object files
@@ -73,8 +74,7 @@ public:
     { itsTime=t; }
 
   /// gets the object time
-  const miutil::miTime& getTime()
-    {if (itsTime.undef()) return ztime; else return itsTime;}
+  const miutil::miTime& getTime() const;
 
   /// returns number of object plots
   int getSize()
@@ -91,8 +91,14 @@ public:
   /// updates the bound box
   void updateObjects();
 
-  /// change projection to newAreas projection
-  bool changeProjection(const Area& newArea);
+  /// request later reprojection to newArea
+  void changeProjection(const Area& newArea, const Rectangle& plotSize);
+
+  /// force projection to newArea projection
+  bool switchProjection(const Area& newArea);
+
+  bool convertFromProjection(const Area& pointProjection, int n, float* x, float* y);
+  bool convertToProjection(const Area& pointProjection, int n, float* x, float* y);
 
   /// read file with comments
   bool readEditCommentFile(const std::string fn);
@@ -101,20 +107,19 @@ public:
   std::string readComments();
 
   ///return oldLabels from object file
-  std::vector<std::string> getObjectLabels();
+  const PlotCommand_cpv& getObjectLabels();
 
   /// return new edited labels
-  std::vector<std::string> getEditLabels();
+  const PlotCommand_cpv& getEditLabels();
 
   /// read file with weather objects and change projection to newArea
-  bool readEditDrawFile(const std::string& filename,const Area& newArea);
+  bool readEditDrawFile(const std::string& filename);
 
   /// read  string with weather objects and change projection to newArea
-  bool readEditDrawString(const std::string&  inputString,
-      const Area& newArea, bool replace=false);
+  bool readEditDrawString(const std::string& inputString, bool replace = false);
 
   /// read file with area borders (for combining analyses)
-  bool readAreaBorders(const std::string, const Area&);
+  bool readAreaBorders(const std::string& fn);
 
   /// write file with area borders (for combining analyses)
   bool writeAreaBorders(const std::string&);
@@ -123,8 +128,10 @@ public:
   std::string writeEditDrawString(const miutil::miTime&);
 
   /// sets which object types should be plotted
-  void setSelectedObjectTypes(const std::string& t)
-    { useobject = decodeTypeString(t); }
+  void setSelectedObjectTypes(const std::string& t) { useobject = decodeTypeString(t); }
+
+  /// sets which object types should be plotted
+  void setSelectedObjectTypes(const std::vector<std::string>& types) { useobject = decodeTypeString(types); }
 
   /// returns number of object of this type
   int objectCount(int type);
@@ -139,30 +146,28 @@ public:
   std::string filename;
 
   /// decode string with types of objects to plot
-  static std::map <std::string,bool> decodeTypeString(const std::string&);
+  static std::map<std::string, bool> decodeTypeString(const std::string&);
+  static std::map<std::string, bool> decodeTypeString(const std::vector<std::string>& types);
 
   /// x,y for copied objects
   float xcopy,ycopy;
 
+protected:
+  static const Area& getGeoArea();
+
 private:
   std::map<std::string,bool> useobject;
-  static const miutil::miTime ztime;
-  GridConverter gc;              // gridconverter class
   bool enabled;
 
 protected:
   std::string prefix;               //VA,VV,VNN...
   Area itsArea;                  // current object area
-  Area geoArea;
+  Area mapArea;                  // map object area, to be used for next plot
 
   miutil::miTime itsTime;                //plot time
   std::string itsOldComments;       // the comment string to edit
-  std::vector<std::string> itsLabels;            //edited labels
-  std::vector<std::string> itsOldLabels;         //labels read in from object file
-
-  //static members
-  static miutil::miTime timeFromString(const std::string& timeString);
-  static std::string stringFromTime(const miutil::miTime& t, bool addMinutes);
+  PlotCommand_cpv itsLabels;            //edited labels
+  PlotCommand_cpv itsOldLabels;         //labels read in from object file
 };
 
 #endif

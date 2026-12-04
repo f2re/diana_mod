@@ -1,25 +1,22 @@
 #!/usr/bin/make -f
 # -*- makefile -*-
 
-METNO_CONFIG = @METNO_CONFIG@
-METNO_SUFFIX = @METNO_SUFFIX@
+%:
+	dh $@ --parallel
 
-include /usr/share/metno-devscripts/metno_rules.mk
+.PHONY: override_dh_auto_configure
+override_dh_auto_configure:
+	dh_auto_configure -- \
+	    -DENABLE_DIANA_OMP=1 \
+	    -DENABLE_GRPC=1 \
+	    -DENABLE_GEOTIFF=1 \
+	    -DENABLE_OBS_BUFR=1 \
+	    -DENABLE_PERL=1
 
-do-configure: configure-stamp
-	@true
-configure-stamp:
-	./autogen.sh
-	./configure $(confflags) \
-	    --disable-silent-rules \
-	    --with-geotiff \
-            --enable-obs-bufr \
-            --enable-video-export \
-	    --prefix=/usr --sysconfdir=/etc --localstatedir=/var \
-	    --program-suffix=$(METNO_SUFFIX)
-	touch $@
+.PHONY: override_dh_auto_test
+override_dh_auto_test:
+	ctest --output-on-failure
 
 .PHONY: override_dh_strip
 override_dh_strip:
-	@echo "No stripping of debug info for met.no"
-#	dh_strip --dbg-package=diana-@METNO_VERSION@-dbg
+	dh_strip -pdiana-@METNO_VERSION@ --dbg-package=diana-@METNO_VERSION@-dbg

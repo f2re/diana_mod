@@ -1,26 +1,41 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
 
-#include <gtest/gtest.h>
+  Copyright (C) 2015-2020 met.no
 
-//#define DEBUG_MESSAGES
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
 
-#ifdef DEBUG_MESSAGES
-#include <log4cpp/Category.hh>
-// required to tell fimex to use log4cpp
-#include <fimex/Logger.h>
-#endif // DEBUG_MESSAGES
+  This file is part of Diana
 
-#define MILOGGER_CATEGORY "diana.test.main"
-#include <miLogger/miLogging.h>
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+
+#include "testinghelpers.h"
+#include "util/fimex_logging.h"
 
 int main(int argc, char **argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
 
-  milogger::LoggingConfig log4cpp("-.!!=-:");
-#ifdef DEBUG_MESSAGES
-  MetNoFimex::Logger::setClass(MetNoFimex::Logger::LOG4CPP);
-  log4cpp::Category::getRoot().setPriority(log4cpp::Priority::DEBUG);
-#endif
+  FimexLoggingAdapter fla;
+  ditest::setupMemoryLog();
 
   setlocale(LC_NUMERIC, "C");
 

@@ -1,9 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- $Id$
-
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,46 +27,55 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include "diWeatherArea.h"
 #include "diGLPainter.h"
+#include "diGlUtilities.h"
+#include "diStaticPlot.h"
+#include "diWeatherArea.h"
 #include "polyStipMasks.h"
+#include "util/misc_util.h"
+
+#include <mi_fieldcalc/math_util.h>
+
+#include <puTools/miStringFunctions.h>
 
 #include <QPolygonF>
 
-#include <puTools/miStringFunctions.h>
+#include <set>
 
 #define MILOGGER_CATEGORY "diana.WeatherArea"
 #include <miLogger/miLogging.h>
 
 using namespace ::miutil;
-using namespace std;
 
-vector<editToolInfo> WeatherArea::allAreas; //info about areas
-map<std::string, int> WeatherArea::areaTypes; //finds area type number from name
+static const float RAD_TO_DEG = 180 / M_PI;
+
+std::vector<editToolInfo> WeatherArea::allAreas;   // info about areas
+std::map<std::string, int> WeatherArea::areaTypes; // finds area type number from name
 float WeatherArea::defaultLineWidth = 4;
 
-WeatherArea::WeatherArea() :
-  ObjectPlot(wArea), linewidth(defaultLineWidth), fillArea(false), itsFilltype(NULL)
+WeatherArea::WeatherArea()
+    : WeatherArea(0)
 {
-  METLIBS_LOG_SCOPE();
-
-  setType(0);
 }
 
-WeatherArea::WeatherArea(int ty) :
-  ObjectPlot(wArea), linewidth(defaultLineWidth), fillArea(false), itsFilltype(NULL)
+WeatherArea::WeatherArea(int ty)
+    : ObjectPlot(wArea)
+    , linewidth(defaultLineWidth)
+    , fillArea(false)
+    , itsFilltype(nullptr)
+    , xplot(nullptr)
+    , yplot(nullptr)
+    , npoints(0)
+    , first(true)
 {
   METLIBS_LOG_SCOPE();
-
   setType(ty);
 }
 
-WeatherArea::WeatherArea(std::string tystring) :
-  ObjectPlot(wArea), linewidth(defaultLineWidth), fillArea(false), itsFilltype(NULL)
+WeatherArea::WeatherArea(const std::string& tystring)
+    : WeatherArea(0) // bad, area type will be set twice
 {
   METLIBS_LOG_SCOPE();
 
@@ -81,7 +88,40 @@ WeatherArea::~WeatherArea()
 {
 }
 
-void WeatherArea::defineAreas(vector<editToolInfo> areas)
+WeatherArea::WeatherArea(const WeatherArea& rhs)
+    : ObjectPlot(rhs)
+    , linewidth(rhs.linewidth)
+    , fillArea(rhs.fillArea)
+    , itsFilltype(rhs.itsFilltype)
+    , xplot(diutil::copy_array(rhs.xplot.get(), rhs.npoints))
+    , yplot(diutil::copy_array(rhs.yplot.get(), rhs.npoints))
+    , npoints(rhs.npoints)
+    , first(rhs.first) // sigweather drawing
+{
+}
+
+WeatherArea& WeatherArea::operator=(WeatherArea rhs)
+{
+  swap(rhs);
+  return *this;
+}
+
+void WeatherArea::swap(WeatherArea& rhs)
+{
+  ObjectPlot::swap(rhs);
+
+  using std::swap;
+  swap(linewidth, rhs.linewidth);
+  swap(fillArea, rhs.fillArea);
+  swap(itsFilltype, rhs.itsFilltype);
+  swap(npoints, rhs.npoints);
+  swap(first, rhs.first);
+
+  swap(xplot, rhs.xplot);
+  swap(yplot, rhs.yplot);
+}
+
+void WeatherArea::defineAreas(std::vector<editToolInfo> areas)
 {
   WeatherArea::allAreas = areas;
   for (unsigned int i = 0; i < areas.size(); i++)
@@ -179,7 +219,7 @@ void WeatherArea::setState(const state s)
   currentState = s;
 }
 
-void WeatherArea::plot(DiGLPainter* gl, PlotOrder zorder)
+void WeatherArea::plot(DiGLPainter* gl, PlotOrder /*zorder*/)
 {
   if (!isEnabled())
     return;
@@ -329,23 +369,25 @@ void WeatherArea::setType(int ty)
     type = allAreas.size() - 1;
   else
     return;
-  setIndex(allAreas[type].index);
-  setBasisColor(allAreas[type].colour);
-  setObjectBorderColor(allAreas[type].borderColour);
-  setSpline(allAreas[type].spline);
-  setLineType(allAreas[type].linetype);
-  setLineWidth(defaultLineWidth + allAreas[type].sizeIncrement);
-  setFillArea(allAreas[type].filltype);
 
+  const editToolInfo& eti = allAreas[type];
+  setIndex(eti.index);
+  setBasisColor(eti.colour);
+  setObjectBorderColor(eti.borderColour);
+  setSpline(eti.spline);
+  setLineType(eti.linetype);
+  setLineWidth(defaultLineWidth + eti.sizeIncrement);
+  setFillArea(eti.filltype);
 }
 
 bool WeatherArea::setType(const std::string& tystring)
 {
 #ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("WeatherArea::setType(std::string)=" << tystring);
+  METLIBS_LOG_SCOPE(LOGVAL(tystring));
 #endif
-  if (areaTypes.find(tystring) != areaTypes.end()) {
-    type = areaTypes[tystring];
+  const auto it = areaTypes.find(tystring);
+  if (it != areaTypes.end()) {
+    type = it->second;
     setType(type);
     return true;
   }
@@ -393,13 +435,12 @@ void WeatherArea::setSelected(bool s)
   isSelected = s;
   fillArea = s;
   itsFilltype = NULL;
-
 }
 
 
 bool WeatherArea::isInsideArea(float x, float y)
 {
-  multiset<float> xset;
+  std::multiset<float> xset;
   int n;
   float px, py, xc;
 
@@ -432,7 +473,7 @@ bool WeatherArea::isInsideArea(float x, float y)
     return false;
   }
 
-  multiset<float>::iterator p = xset.begin(), pend = xset.end();
+  std::multiset<float>::iterator p = xset.begin(), pend = xset.end();
   int c = 0;
   while (p != pend && *p <= x) {
     c++;
@@ -444,9 +485,9 @@ bool WeatherArea::isInsideArea(float x, float y)
   return false;
 }
 
-string WeatherArea::writeTypeString()
+std::string WeatherArea::writeTypeString()
 {
-  string ret = "Object=Area;\n";
+  std::string ret = "Object=Area;\n";
   ret += "Type=";
   ret += allAreas[type].name;
   ret += ";\n";
@@ -479,11 +520,8 @@ void WeatherArea::drawSigweather(DiGLPainter* gl)
     x_s[i] = xplot[i];
     y_s[i] = yplot[i];
   }
-  if (xplot != 0)
-    delete[] xplot;
-  if (yplot != 0)
-    delete[] yplot;
-  xplot = yplot = 0;
+  xplot.reset(nullptr);
+  yplot.reset(nullptr);
   //smooth once more for better fit...
   first = false;
   if (!smooth())
@@ -498,7 +536,7 @@ void WeatherArea::drawSigweather(DiGLPainter* gl)
     float deltay, deltax;
     deltay = yplot[i + 1] - yplot[i];
     deltax = xplot[i + 1] - xplot[i];
-    float hyp = sqrtf(deltay * deltay + deltax * deltax);
+    float hyp = miutil::absval(deltay, deltax);
     const int nflag = 19;
     float xflag[nflag], yflag[nflag];
     float flagstep = M_PI / (nflag - 1);
@@ -508,20 +546,16 @@ void WeatherArea::drawSigweather(DiGLPainter* gl)
     }
     float xx1 = xplot[i] + deltax / 2;
     float yy1 = yplot[i] + deltay / 2;
-    gl->PushMatrix();
+    diutil::GlMatrixPushPop pushpop(gl);
     gl->Translatef(xx1, yy1, 0.0);
     gl->Rotatef(atan2(deltay, deltax) * RAD_TO_DEG, 0.0, 0.0, 1.0);
     gl->Begin(DiGLPainter::gl_LINE_STRIP);
     for (int j = 0; j < nflag; j++)
       gl->Vertex2f(xflag[j], yflag[j]);
     gl->End();
-    gl->PopMatrix();
   }
-  if (xplot != 0)
-    delete[] xplot;
-  if (yplot != 0)
-    delete[] yplot;
-  xplot = yplot = 0;
+  xplot.reset(nullptr);
+  yplot.reset(nullptr);
   recalculate();
 }
 
@@ -532,7 +566,7 @@ bool WeatherArea::smooth()
   for (int i = 0; i < s_length - 1; i++) {
     float deltay = y_s[i + 1] - y_s[i];
     float deltax = x_s[i + 1] - x_s[i];
-    float hyp = sqrtf(deltay * deltay + deltax * deltax);
+    float hyp = miutil::absval(deltay, deltax);
     totalLength += hyp;
   }
   int nplot;
@@ -545,8 +579,8 @@ bool WeatherArea::smooth()
   } else
     nplot = npoints;
   radius = totalLength / (nplot - 1);
-  xplot = new float[nplot];
-  yplot = new float[nplot];
+  xplot.reset(new float[nplot]);
+  yplot.reset(new float[nplot]);
   xplot[0] = x_s[0];
   yplot[0] = y_s[0];
   int j, i_s = 0;//index of x_s,y_s
@@ -567,7 +601,7 @@ bool WeatherArea::smooth()
       }
       float deltay = y_s[i] - ystart;
       float deltax = x_s[i] - xstart;
-      float hyp = sqrtf(deltay * deltay + deltax * deltax);
+      float hyp = miutil::absval(deltay, deltax);
       dist += hyp;
       //next step
       xstart = x_s[i];
@@ -576,14 +610,14 @@ bool WeatherArea::smooth()
     float deltax, deltay, hyp;
     deltay = ystart - yplot[j - 1];
     deltax = xstart - xplot[j - 1];
-    hyp = sqrtf(deltay * deltay + deltax * deltax);
+    hyp = miutil::absval(deltay, deltax);
     float cosalfa = deltax / hyp;
     float sinalfa = deltay / hyp;
     xplot[j] = xplot[j - 1] + radius * cosalfa;
     yplot[j] = yplot[j - 1] + radius * sinalfa;
     deltay = yplot[j] - yplot[j - 1];
     deltax = xplot[j] - xplot[j - 1];
-    hyp = sqrtf(deltay * deltay + deltax * deltax);
+    hyp = miutil::absval(deltay, deltax);
     totalDist += hyp;
     i_s = i - 1;
   }
@@ -605,4 +639,3 @@ void WeatherArea::flip()
     nodePoints[end - 1 - j].ry() = y;
   }
 }
-

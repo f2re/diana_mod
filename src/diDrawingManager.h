@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,11 +30,12 @@
 #define _diDrawingManager_h
 
 #include "diManager.h"
-#include "EditItems/drawingitembase.h"
 
-#include <diField/diGridConverter.h>
-#include <EditItems/drawingitembase.h>
-#include <EditItems/itemgroup.h>
+#include "EditItems/drawingitembase.h"
+#include "EditItems/itemgroup.h"
+#include "diCommonTypes.h"
+#include "diField/diGridConverter.h"
+
 #include <QHash>
 #include <QList>
 #include <QMap>
@@ -51,7 +52,6 @@ class QKeyEvent;
 class QMouseEvent;
 
 class DrawingStyleManager;
-struct PlotElement;
 
 /**
   \brief Manager for drawing areas and annotations.
@@ -61,33 +61,27 @@ class DrawingManager : public Manager
   Q_OBJECT
 
 public:
-  class itemCompare
-  {
-  public:
-      inline bool operator()(const DrawingItemBase *t1, const DrawingItemBase *t2) const
-      {
-          return (t1 < t2);
-      }
-  };
-
   DrawingManager();
   ~DrawingManager();
 
   // parse DRAWING section of setup file (defines Drawing products)
-  virtual bool parseSetup();
+  virtual bool parseSetup() override;
 
-  virtual bool changeProjection(const Area& newArea);
+  virtual void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
   virtual QString loadDrawing(const QString &name, const QString &fileName);
-  virtual bool prepare(const miutil::miTime &time);
-  virtual void setCanvas(DiCanvas* canvas) /* Q_DECL_OVERRIDE*/;
-  virtual void plot(DiGLPainter* gl, bool under, bool over);
-  virtual bool processInput(const std::vector<std::string>& inp);
-  virtual std::vector<std::string> getAnnotations() const;
+  void changeTime(const miutil::miTime& time) override;
+  PlotStatus getStatus() override;
+  virtual void setCanvas(DiCanvas* canvas) override;
+  virtual void plot(DiGLPainter* gl, bool under, bool over) override;
+  virtual bool processInput(const PlotCommand_cpv& inp) override;
+  std::vector<std::string> getAnnotations() const override;
 
-  virtual void sendMouseEvent(QMouseEvent* event, EventResult& res);
-  virtual void sendKeyboardEvent(QKeyEvent* event, EventResult& res) {}
+  void sendMouseEvent(QMouseEvent* event, EventResult& res) override;
+  void sendKeyboardEvent(QKeyEvent* event, EventResult& res) override;
 
-  QList<DrawingItemBase *> findHitItems(const QPointF &pos, QList<DrawingItemBase *> &missedItems) const;
+  QList<DrawingItemBase *> findHitItems(const QPointF &pos,
+    QHash<DrawingItemBase::HitType, QList<DrawingItemBase *> > &hitItemTypes,
+    QList<DrawingItemBase *> &missedItems) const;
 
   QList<QPointF> getLatLonPoints(const DrawingItemBase *item) const;
   void setFromLatLonPoints(DrawingItemBase *item, const QList<QPointF> &latLonPoints) const;
@@ -105,19 +99,21 @@ public:
   QImage getCachedImage(const QString &, int, int) const;
   QImage getSymbolImage(const QString &, int, int) const;
   QSize getSymbolSize(const QString &) const;
+  bool loadSymbol(const QString &fileName, const QString &section, const QString &symbol = QString());
 
   // Dialog-related methods
-  QMap<QString, QString> &getDrawings();
-  QMap<QString, QString> &getLoaded();
+  const QMap<QString, QString>& getDrawings() const;
+  const QMap<QString, QString>& getLoaded() const;
+  const QHash<QString, QStringList>& getFilter() const;
 
   QString getWorkDir() const;
   void setWorkDir(const QString &dir);
 
   void setEditRect(Rectangle r);
 
-  virtual std::vector<PlotElement> getPlotElements();
-  virtual QString plotElementTag() const;
-  void enablePlotElement(const PlotElement &);
+  virtual std::vector<PlotElement> getPlotElements() override;
+  virtual bool enablePlotElement(const PlotElement &) override;
+  virtual QString plotElementTag() const override;
 
   int nextJoinId(bool = true);
   void separateJoinIds(const QList<DrawingItemBase *> &);
@@ -128,17 +124,13 @@ public:
   bool isItemVisible(DrawingItemBase *item) const;
   void setFilter(const QHash<QString, QStringList> &filter);
 
-  std::vector<PolyLineInfo> loadCoordsFromKML(const std::string &fileName);
-  EditItems::ItemGroup *itemGroup(const QString &name);
-  void removeItemGroup(const QString &name);
+  plottimes_t getTimes() const override;
 
 public slots:
-  std::vector<miutil::miTime> getTimes() const;
   void setAllItemsVisible(bool enable);
 
 signals:
   void drawingLoaded(const QString &name);
-  void itemsClicked(const QList<DrawingItemBase *> &items);
   void itemsHovered(const QList<DrawingItemBase *> &items);
   void updated();
 
@@ -156,8 +148,9 @@ protected:
   QHash<QString, QStringList> filter_;
   bool allItemsVisible_;
 
+  miutil::miTime mapTime_;
+
 private:
-  GridConverter gc_;
   QString workDir_;
 
   QMap<QString, QSet<QString> > symbolSections_;

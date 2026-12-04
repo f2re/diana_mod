@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,19 +29,21 @@
 
 #include "VcrossQtManager.h"
 
-#include "diPlotOptions.h"
-#include "diUtilities.h"
 #include "VcrossComputer.h"
 #include "VcrossOptions.h"
 #include "VcrossQtPlot.h"
+#include "diField/VcrossUtil.h"
+#include "diFieldUtil.h"
+#include "diKVListPlotCommand.h"
+#include "diPlotOptions.h"
+#include "diUtilities.h"
+#include "miSetupParser.h"
+#include "util/diUnitsConverter.h"
+#include "util/string_util.h"
 
-#include <diField/VcrossUtil.h>
+#include <mi_fieldcalc/math_util.h>
 
-#include <puTools/mi_boost_compatibility.hh>
-#include <puTools/miSetupParser.h>
-
-#include <boost/algorithm/string/case_conv.hpp>
-#include <boost/algorithm/string/join.hpp>
+#include <puTools/miStringFunctions.h>
 
 #define MILOGGER_CATEGORY "diana.VcrossManager"
 #include <miLogger/miLogging.h>
@@ -49,11 +51,13 @@
 namespace /* anonymous */ {
 
 const std::string EMPTY_STRING;
+const miutil::KeyValue_v EMPTY_OPTIONS;
 
-struct lt_LocationElement : public std::binary_function<bool, LocationElement, LocationElement>
+struct lt_LocationElement
 {
   bool operator() (const LocationElement& a, const LocationElement& b) const;
 };
+
 bool lt_LocationElement::operator() (const LocationElement& a, const LocationElement& b) const
 {
   if (a.name < b.name)
@@ -67,39 +71,6 @@ bool lt_LocationElement::operator() (const LocationElement& a, const LocationEle
   if (a.ypos < b.ypos)
     return true;
   return false;
-}
-
-miutil::miTime getBestReferenceTime(const std::vector<miutil::miTime>& reftimes,
-    int refOffset, int refHour)
-{
-  // FIXME this is an almost verbatim copy of diField FieldManager::getBestReferenceTime
-
-  if (reftimes.empty())
-    return miutil::miTime();
-
-  //if refime is not a valid time, return string
-  miutil::miTime reftime = reftimes.back();
-  if (reftime.undef()) {
-    return reftime;
-  }
-
-  if (refHour > -1) {
-    miutil::miDate date = reftime.date();
-    miutil::miClock clock(refHour, 0, 0);
-    reftime = miutil::miTime(date, clock);
-  }
-
-  reftime.addDay(refOffset);
-  if (std::find(reftimes.begin(), reftimes.end(), reftime) != reftimes.end())
-    return reftime;
-
-  //referencetime not found. If refHour is given and no refoffset, try yesterday
-  if (refHour > -1 && refOffset == 0) {
-    reftime.addDay(-1);
-    if (std::find(reftimes.begin(), reftimes.end(), reftime) != reftimes.end())
-      return reftime;
-  }
-  return miutil::miTime();
 }
 
 bool operator!=(const LonLat& a, const LonLat& b)
@@ -139,13 +110,15 @@ bool QtManager::CS::operator==(const CS& other) const
 // ########################################################################
 
 QtManager::QtManager()
-  : mCollector(new Collector(miutil::make_shared<Setup>()))
+  : mCollector(new Collector(std::make_shared<Setup>()))
   , mOptions(new VcrossOptions())
   , mPlot(new QtPlot(mOptions))
   , dataChange(0)
   , inFieldChangeGroup(0)
   , mCrossectionCurrent(-1)
   , mPlotTime(-1)
+  , mRealizationCount(1)
+  , mRealization(0)
   , mTimeGraphMode(false)
   , mHasSupportForDynamicCs(false)
   , mHasPredefinedDynamicCs(false)
@@ -184,6 +157,8 @@ void QtManager::cleanupData()
   mCrossectionTimes.clear();
 
   mPlotTime = -1;
+  mRealizationCount = 1;
+  mRealization = 0;
 
   mMarkers.clear();
   mReferencePosition = -1;
@@ -206,8 +181,10 @@ void QtManager::parseSetup(const string_v& sources, const string_v&computations,
 
 void QtManager::updateOptions()
 {
+  Q_EMIT vcrossOptionsChanged();
+
   mCollector->setUpdateRequiredNeeded(); // might (no longer) need to request inflight
-  preparePlot();
+  dataChange |= CHANGED_CS | CHANGED_SEL | CHANGED_TIME;
 }
 
 
@@ -220,8 +197,11 @@ int QtManager::getCrossectionIndex() const
 void QtManager::setCrossectionIndex(int index)
 {
   METLIBS_LOG_SCOPE(LOGVAL(index));
-  if (index != mCrossectionCurrent && isValidCsIndex(index)) {
-    mCrossectionCurrent = index;
+  if (index == mCrossectionCurrent && index >= 0 && mCrossectionCurrent >= 0)
+    return;
+
+  mCrossectionCurrent = index;
+  if (isValidCsIndex(mCrossectionCurrent)) {
     CS& mcs = crossection();
     if (!mcs.hasSourceCS()) {
       const ModelReftime model1 = mCollector->getFirstModel();
@@ -237,17 +217,18 @@ void QtManager::setCrossectionIndex(int index)
         }
       }
     }
-    handleChangedCrossection();
   }
+  handleChangedCrossection();
 }
 
 
 int QtManager::findCrossectionIndex(const QString& label)
 {
   METLIBS_LOG_SCOPE(LOGVAL(label.toStdString()));
-  for (int i=0; i<getCrossectionCount(); ++i) {
-    if (label == getCrossectionLabel(i))
-      return i;
+  if (!label.isEmpty()) {
+    for (int i = 0; i < getCrossectionCount(); ++i)
+      if (label == getCrossectionLabel(i))
+        return i;
   }
   return -1;
 }
@@ -323,42 +304,44 @@ void QtManager::handleChangedCrossectionList(const QString& oldLabel)
   mHasSupportForDynamicCs = false;
   mHasPredefinedDynamicCs = false;
 
-  const ModelReftime model1 = mCollector->getFirstModel();
-  METLIBS_LOG_DEBUG(LOGVAL(model1));
-
   CS_v newCrossections;
   typedef std::map<std::string, size_t> csindex_m;
   csindex_m newCrossectionIndex;
-  if (!model1.model.empty()) {
-    if (Source_p src = mCollector->getSetup()->findSource(model1.model)) {
-      // load predefined cross sections from a file, if given; this
-      // should be done before listing cross sections from the source
-      // in order to keep the order of cross sections from the file
-      if (src->supportsDynamicCrossections(model1.reftime)) {
-        mHasSupportForDynamicCs = true;
-        const std::map<std::string,std::string>& options = mCollector->getSetup()->getModelOptions(model1.model);
-        const std::map<std::string,std::string>::const_iterator it = options.find("predefined_cs");
-        if (it != options.end() && !it->second.empty()) {
-          newCrossections = loadCsFromFile(it->second);
-          for (size_t i=0; i<newCrossections.size(); ++i)
-            newCrossectionIndex[newCrossections[i].label()] = i;
-          mHasPredefinedDynamicCs = !newCrossections.empty();
+
+  if (mCollector->hasVisiblePlot()) {
+    const ModelReftime model1 = mCollector->getFirstModel();
+    METLIBS_LOG_DEBUG(LOGVAL(model1));
+    if (!model1.model.empty()) {
+      if (Source_p src = mCollector->getSetup()->findSource(model1.model)) {
+        // load predefined cross sections from a file, if given; this
+        // should be done before listing cross sections from the source
+        // in order to keep the order of cross sections from the file
+        if (src->supportsDynamicCrossections(model1.reftime)) {
+          mHasSupportForDynamicCs = true;
+          const std::map<std::string,std::string>& options = mCollector->getSetup()->getModelOptions(model1.model);
+          const std::map<std::string,std::string>::const_iterator it = options.find("predefined_cs");
+          if (it != options.end() && !it->second.empty()) {
+            newCrossections = loadCsFromFile(it->second);
+            for (size_t i=0; i<newCrossections.size(); ++i)
+              newCrossectionIndex[newCrossections[i].label()] = i;
+            mHasPredefinedDynamicCs = !newCrossections.empty();
+          }
         }
-      }
-      // first list the cross sections known by the source
-      if (Inventory_cp inv = src->getInventory(model1.reftime)) {
-        for (Crossection_cpv::const_iterator itCS = inv->crossections.begin(); itCS!= inv->crossections.end(); ++itCS) {
-          Crossection_cp scs = *itCS;
-          if (!goodCrossSectionLength(scs->length()))
-            continue;
-          csindex_m::iterator itI = newCrossectionIndex.find(scs->label());
-          if (itI != newCrossectionIndex.end()) {
-            CS& mcs = newCrossections[itI->second];
-            mcs.setSourceCS(scs);
-          } else {
-            const CS mcs(scs);
-            newCrossectionIndex[mcs.label()] = newCrossections.size();
-            newCrossections.push_back(mcs);
+        // first list the cross sections known by the source
+        if (Inventory_cp inv = src->getInventory(model1.reftime)) {
+          for (Crossection_cpv::const_iterator itCS = inv->crossections.begin(); itCS!= inv->crossections.end(); ++itCS) {
+            Crossection_cp scs = *itCS;
+            if (!goodCrossSectionLength(scs->length()))
+              continue;
+            csindex_m::iterator itI = newCrossectionIndex.find(scs->label());
+            if (itI != newCrossectionIndex.end()) {
+              CS& mcs = newCrossections[itI->second];
+              mcs.setSourceCS(scs);
+            } else {
+              const CS mcs(scs);
+              newCrossectionIndex[mcs.label()] = newCrossections.size();
+              newCrossections.push_back(mcs);
+            }
           }
         }
       }
@@ -376,7 +359,7 @@ void QtManager::handleChangedCrossectionList(const QString& oldLabel)
 
     Q_EMIT crossectionListChanged();
     if (getCrossectionCount() > 0)
-      setCrossectionIndex(std::max(0, findCrossectionIndex(oldLabel)));
+      setCrossectionIndex(findCrossectionIndex(oldLabel));
   }
 }
 
@@ -422,8 +405,7 @@ void QtManager::updateLocationData()
   locationData.linetypeSelected =  mOptions->vcSelectedOnMapLinetype;
   locationData.linewidthSelected = mOptions->vcSelectedOnMapLinewidth;
   locationData.elements.clear();
-  for (CS_v::const_iterator itCS = mCrossections.begin(); itCS!= mCrossections.end(); ++itCS) {
-    const CS& cs = *itCS;
+  for (const CS& cs : mCrossections) {
     LocationElement el;
     el.name = cs.label();
     for (size_t i = 0; i<cs.length(); ++i) {
@@ -485,33 +467,47 @@ LonLat_v QtManager::crossectionPointsRequested() const
 
 void QtManager::setTimeIndex(int index)
 {
-  if (index >= 0 && index < getTimeCount())
-    handleChangedTime(index);
+  if (isTimeGraph())
+    return;
+  if (index != mPlotTime) {
+    if (index >= 0 && index < (int)mCrossectionTimes.size())
+      mRequestedTime = getTimeValue(index);
+    else
+      mRequestedTime = miutil::miTime();
+  }
+  handleChangedTime(index);
 }
 
 
 void QtManager::setTimeToBestMatch(const QtManager::vctime_t& time)
 {
-  METLIBS_LOG_SCOPE();
+  METLIBS_LOG_SCOPE(LOGVAL(time));
+  mRequestedTime = time;
+  setTimeIndexToBestMatch();
+}
 
+void QtManager::setTimeIndexToBestMatch()
+{
   int bestTime = -1;
-  if (getTimeCount()>0) {
-    bestTime = 0;
-    if (!time.undef()) {
-      METLIBS_LOG_DEBUG(LOGVAL(time));
-      int bestDiff = std::abs(miutil::miTime::minDiff(getTimeValue(0), time));
-      for (int i=1; i<getTimeCount(); i++) {
-        const int diff = std::abs(miutil::miTime::minDiff(getTimeValue(i), time));
-        if (diff < bestDiff) {
-          bestDiff = diff;
-          bestTime = i;
-        }
+  if (getTimeCount() > 0 && !mRequestedTime.undef()) {
+    int bestDiff = -1;
+    for (int i = 0; i < (int)mCrossectionTimes.size(); i++) {
+      const int diff = std::abs(miutil::miTime::secDiff(mCrossectionTimes[i], mRequestedTime));
+      if (bestDiff < 0 || diff < bestDiff) {
+        bestDiff = diff;
+        bestTime = i;
       }
     }
   }
   handleChangedTime(bestTime);
 }
 
+void QtManager::setRealization(int r)
+{
+  mRealization = std::max(std::min(r, mRealizationCount-1), 0);
+  dataChange |= CHANGED_CS|CHANGED_SEL|CHANGED_TIME;
+  Q_EMIT timeIndexChanged(mPlotTime); // FIXME
+}
 
 int QtManager::getTimeIndex() const
 {
@@ -530,14 +526,14 @@ int QtManager::getTimeCount() const
 
 QtManager::vctime_t QtManager::getTimeValue(int index) const
 {
-  if (!isTimeGraph() && index >= 0 && index < getTimeCount())
-    return mCrossectionTimes.at(index);
+  if (!isTimeGraph() && index >= 0 && index < (int)mCrossectionTimes.size())
+    return mCrossectionTimes[index];
   else
     return vctime_t();
 }
 
 
-void QtManager::handleChangedTimeList(const vctime_t& oldTime)
+void QtManager::handleChangedTimeList()
 {
   METLIBS_LOG_SCOPE();
   const ModelReftime model1 = mCollector->getFirstModel();
@@ -546,8 +542,9 @@ void QtManager::handleChangedTimeList(const vctime_t& oldTime)
   if (!model1.model.empty()) {
     if (Source_p src = mCollector->getSetup()->findSource(model1.model)) {
       if (Inventory_cp inv = src->getInventory(model1.reftime)) {
-        for (Times::timevalue_v::const_iterator itT = inv->times.values.begin(); itT != inv->times.values.end(); ++itT)
-          times.insert(util::to_miTime(inv->times.unit, *itT));
+        for (const auto& tv : inv->times.values)
+          times.insert(util::to_miTime(inv->times.unit, tv));
+        miutil::maximize(mRealizationCount, inv->realizationCount);
       }
     }
   }
@@ -563,24 +560,30 @@ void QtManager::handleChangedTimeList(const vctime_t& oldTime)
 
     dataChange |= CHANGED_TIME;
     Q_EMIT timeListChanged();
-    setTimeToBestMatch(oldTime);
+    setTimeIndexToBestMatch();
   }
 }
 
 
 void QtManager::handleChangedTime(int plotTimeIndex)
 {
-  if (plotTimeIndex != mPlotTime) {
+  if (isTimeGraph())
+    return;
+  if (plotTimeIndex != mPlotTime || plotTimeIndex < 0 || mPlotTime < 0) {
     mPlotTime = plotTimeIndex;
     dataChange |= CHANGED_TIME;
     Q_EMIT timeIndexChanged(mPlotTime);
   }
 }
 
-
-void QtManager::setPlotWindow(int w, int h)
+void QtManager::setPlotWindow(const QSize& size)
 {
-  mPlot->viewSetWindow(w, h);
+  mPlot->viewSetWindow(size);
+}
+
+const QSize& QtManager::plotWindow()
+{
+  return mPlot->viewGetWindow();
 }
 
 void QtManager::movePart(int pxmove, int pymove)
@@ -667,7 +670,7 @@ void QtManager::preparePlot()
   METLIBS_LOG_SCOPE(LOGVAL(mCrossectionCurrent) << LOGVAL(isTimeGraph()));
 
   const ModelReftime model1 = mCollector->getFirstModel();
-  if (!hasValidCsIndex() || model1.model.empty()) {
+  if (!hasValidCsIndex() || (!isTimeGraph() && getTimeIndex() < 0) || model1.model.empty()) {
     mPlot->clear();
     return;
   }
@@ -694,12 +697,12 @@ void QtManager::preparePlot()
   if (!isTimeGraph()) {
     const Time user_time = util::from_miTime(getTimeValue(getTimeIndex()));
     METLIBS_LOG_DEBUG(LOGVAL(user_time.unit) << LOGVAL(user_time.value));
-    model_values = vc_fetch_crossection(mCollector, cs, user_time);
+    model_values = vc_fetch_crossection(mCollector, cs, user_time, mRealization);
     mPlot->setHorizontalCross(cs, getTimeValue(), crossectionPoints(),
         crossectionPointsRequested());
   } else {
     const LonLat& ll = crossection().point(0);
-    model_values = vc_fetch_timegraph(mCollector, ll);
+    model_values = vc_fetch_timegraph(mCollector, ll, mRealization);
     mPlot->setHorizontalTime(ll, mCrossectionTimes);
   }
 
@@ -716,16 +719,14 @@ void QtManager::preparePlot()
   { std::string surface_id, surface_unit;
     if (zType == vcross::Z_TYPE_PRESSURE) {
       surface_id = VC_SURFACE_PRESSURE;
-      surface_unit = "hPa";
     } else if (zType == vcross::Z_TYPE_ALTITUDE) {
       surface_id = VC_SURFACE_ALTITUDE;
-      surface_unit = "m";
     }
+    surface_unit = zAxisUnit(zType);
     if (not surface_id.empty()) {
       if (InventoryBase_cp surface = mCollector->getResolvedField(model1, surface_id)) {
         METLIBS_LOG_DEBUG(LOGVAL(surface->unit()) << LOGVAL(surface_unit));
-        mPlot->setSurface(util::unitConversion(model_values.at(model1).at(surface_id),
-                surface->unit(), surface_unit));
+        mPlot->setSurface(diutil::unitConversion(model_values.at(model1).at(surface_id), surface->unit(), surface_unit));
       }
     }
   }
@@ -734,18 +735,17 @@ void QtManager::preparePlot()
     std::string inflight_id, inflight_unit;
     if (zType == vcross::Z_TYPE_PRESSURE) {
       inflight_id = VC_INFLIGHT_PRESSURE;
-      inflight_unit = "hPa";
     } else if (zType == vcross::Z_TYPE_ALTITUDE) {
       inflight_id = VC_INFLIGHT_ALTITUDE;
-      inflight_unit = "m";
     }
+    inflight_unit = zAxisUnit(zType);
     if (not inflight_id.empty()) {
       if (InventoryBase_cp inflight = mCollector->getResolvedField(model1, inflight_id)) {
         METLIBS_LOG_DEBUG("resolved '" << inflight_id << "'");
-        if (Values_cp linevalues = vc_evaluate_field(model_values, model1, inflight)) {
+        if (auto linevalues = vc_evaluate_field(model_values, model1, inflight)) {
           METLIBS_LOG_DEBUG(LOGVAL(inflight->unit()) << LOGVAL(inflight_unit));
-          mPlot->addLine(util::unitConversion(linevalues, inflight->unit(), inflight_unit),
-              mOptions->inflightColour, mOptions->inflightLinetype, mOptions->inflightLinewidth);
+          mPlot->addLine(diutil::unitConversion(linevalues, inflight->unit(), inflight_unit), mOptions->inflightColour, mOptions->inflightLinetype,
+                         mOptions->inflightLinewidth);
         }
       }
     }
@@ -805,10 +805,10 @@ string_v QtManager::getFieldNames(const std::string& model, const vctime_t& reft
   return plot_names;
 }
 
-std::string QtManager::getPlotOptions(const std::string& field, bool fromSetup) const
+miutil::KeyValue_v QtManager::getPlotOptions(const std::string& field, bool fromSetup) const
 {
   if (!fromSetup) {
-    const string_string_m::const_iterator itU = userFieldOptions.find(field);
+    const string_kv_m::const_iterator itU = userFieldOptions.find(field);
     if (itU != userFieldOptions.end())
       return itU->second;
   }
@@ -876,12 +876,12 @@ QtManager::vctime_t QtManager::getReftimeAt(int position) const
 }
 
 
-std::string QtManager::getOptionsAt(int position) const
+const miutil::KeyValue_v& QtManager::getOptionsAt(int position) const
 {
   if (vcross::SelectedPlot_p sp = getSelectedPlot(position))
-    return sp->optionString();
+    return sp->options;
   else
-    return EMPTY_STRING;
+    return EMPTY_OPTIONS;
 }
 
 
@@ -920,15 +920,15 @@ void QtManager::updateCrossectionsTimes()
   if (dataChange & CHANGED_SEL) {
     // FIXME getCrossectionLabel call is too late, we have to remember the crossection label before changing the crossection list
     handleChangedCrossectionList(getCrossectionLabel());
-    handleChangedTimeList(getTimeValue());
+    handleChangedTimeList();
   }
 }
 
 
-int QtManager::addField(const PlotSpec& ps, const std::string& fieldOpts,
+int QtManager::addField(const PlotSpec& ps, const miutil::KeyValue_v& fieldOpts,
     int idx, bool updateUserFieldOptions)
 {
-  idx = insertField(ps.modelReftime(), ps.field(), miutil::split(fieldOpts), idx);
+  idx = insertField(ps.modelReftime(), ps.field(), fieldOpts, idx);
   if (idx >= 0 && updateUserFieldOptions)
     userFieldOptions[ps.field()] = fieldOpts;
   return idx;
@@ -936,7 +936,7 @@ int QtManager::addField(const PlotSpec& ps, const std::string& fieldOpts,
 
 
 int QtManager::insertField(const ModelReftime& model, const std::string& plot,
-    const string_v& options, int idx)
+    const miutil::KeyValue_v& options, int idx)
 {
   idx = mCollector->insertPlot(model, plot, options, idx);
   if (idx >= 0) {
@@ -954,7 +954,7 @@ int QtManager::insertField(const ModelReftime& model, const std::string& plot,
 }
 
 
-void QtManager::updateField(int idx, const std::string& fieldOpts)
+void QtManager::updateField(int idx, const miutil::KeyValue_v& fieldOpts)
 {
   METLIBS_LOG_SCOPE(LOGVAL(idx));
   if (idx < 0 || idx >= (int)mCollector->getSelectedPlots().size())
@@ -964,11 +964,9 @@ void QtManager::updateField(int idx, const std::string& fieldOpts)
   if (not sp)
     return;
 
-  const string_v nfo = miutil::split(fieldOpts);
   userFieldOptions[sp->name()] = fieldOpts;
-  if (sp->options != nfo) {
-    METLIBS_LOG_DEBUG(LOGVAL(fieldOpts));
-    sp->options = nfo;
+  if (sp->options != fieldOpts) {
+    sp->options = fieldOpts;
 
     dataChange |= CHANGED_SEL;
 
@@ -1047,7 +1045,7 @@ void QtManager::setFieldVisible(int index, bool visible)
 }
 
 
-void QtManager::selectFields(const string_v& to_plot)
+void QtManager::selectFields(const std::vector<miutil::KeyValue_v>& to_plot)
 {
   METLIBS_LOG_SCOPE();
 
@@ -1056,64 +1054,52 @@ void QtManager::selectFields(const string_v& to_plot)
   fieldChangeStart(true);
   removeAllFields();
 
-  for (string_v::const_iterator itL = to_plot.begin(); itL != to_plot.end(); ++itL) {
-    const std::string& line = *itL;
-    if (util::isCommentLine(line))
-      continue;
-    METLIBS_LOG_DEBUG(LOGVAL(line));
-
-    string_v m_p_o = miutil::split_protected(line, '"', '"');
-
-    std::string poptions;
+  for (const miutil::KeyValue_v& m_p_o : to_plot) {
+    miutil::KeyValue_v poptions;
     std::string model, field;
     vctime_t reftime;
     int refhour = -1, refoffset = 0;
 
-    const bool isMarkerLine = miutil::contains(line, "MARKER");
-    const bool isReferenceLine = miutil::contains(line, "REFERENCE");
+    const bool isMarkerLine = (miutil::find(m_p_o, "MARKER") != size_t(-1));
+    const bool isReferenceLine = (miutil::find(m_p_o, "REFERENCE") != size_t(-1));
     std::string markerText, markerColour = "black";
     float markerPosition = -1, markerX = -1, markerY = -1;
 
-    for (string_v::const_iterator itT = m_p_o.begin(); itT != m_p_o.end(); ++itT) {
-      const std::string& token = *itT;
-      string_v //stoken = miutil::split(token,"=");
-      stoken = miutil::split_protected(token, '\"', '\"', "=", true);
-      if (stoken.size() != 2)
+    for (const miutil::KeyValue& kv : m_p_o) {
+      if (!kv.hasValue())
         continue;
-      std::string key = boost::algorithm::to_lower_copy(stoken[0]);
+      const std::string& key = kv.key();
       if (isMarkerLine) {
         if (key == "text") {
-          markerText = stoken[1];
-          if (markerText.size() >= 2 && markerText[0] == '"')
-            markerText = markerText.substr(1, markerText.size() - 2);
+          markerText = kv.value();
         } else if (key == "colour") {
-          markerColour = stoken[1];
+          markerColour = kv.value();
         } else if (key == "position") {
-          markerPosition = miutil::to_float(stoken[1]);
+          markerPosition = kv.toFloat();
         } else if (key == "position.x") {
-          markerX = miutil::to_float(stoken[1]);
+          markerX = kv.toFloat();
         } else if (key == "position.y") {
-          markerY = miutil::to_float(stoken[1]);
+          markerY = kv.toFloat();
         }
       } else if (isReferenceLine) {
         if (key == "position") {
-          mReferencePosition = miutil::to_float(stoken[1]);
+          mReferencePosition = kv.toFloat();
         }
       } else {
         if (key == "model") {
-          model = stoken[1];
+          model = kv.value();
         } else if (key == "field") {
-          field = stoken[1];
+          field = kv.value();
         } else if (key == "reftime") {
-          reftime = vctime_t(stoken[1]);
+          reftime = vctime_t(kv.value());
         } else if (key == "refhour") {
-          refhour = miutil::to_int(stoken[1]);
+          refhour = kv.toInt();
         } else if (key == "refoffset") {
-          refoffset = miutil::to_int(stoken[1]);
+          refoffset = kv.toInt();
+        } else if (key == "elevel") {
+          mRealization = kv.toInt();
         } else {
-          if (!poptions.empty())
-            poptions += " ";
-          poptions += token;
+          poptions.push_back(kv);
         }
       }
     }
@@ -1129,8 +1115,14 @@ void QtManager::selectFields(const string_v& to_plot)
         const vctime_v reftimes = getModelReferenceTimes(model);
         if (reftimes.empty())
           METLIBS_LOG_WARN("empty reference time list for model '" << model << "'");
-        if (refhour != -1)
-          reftime = getBestReferenceTime(reftimes, refoffset, refhour);
+        if (refhour != -1) {
+          std::set<std::string> reftimes_txt;
+          for (const miutil::miTime& rt : reftimes)
+            reftimes_txt.insert(rt.isoTime("T"));
+          const std::string reftime_txt = getBestReferenceTime(reftimes_txt, refoffset, refhour);
+          if (!reftime_txt.empty())
+            reftime = miutil::miTime(reftime_txt);
+        }
         if (reftime.undef() && !reftimes.empty())
           reftime = reftimes.back();
       }
@@ -1172,8 +1164,8 @@ void QtManager::switchTimeGraph(bool on)
   // not actually change; what changes is only the return value of
   // getTimeCount(), which checks isTimeGraph()
   Q_EMIT timeListChanged();
-  if (!mCrossectionTimes.empty())
-    setTimeToBestMatch(mCrossectionTimes[0]);
+  mPlotTime = -1;
+  setTimeIndexToBestMatch();
 
   dataChange |= CHANGED_SEL | CHANGED_TIME;
 }
@@ -1211,14 +1203,21 @@ void QtManager::setTimeGraph(const LonLat& position)
 
 std::vector<std::string> QtManager::writeVcrossOptions()
 {
-  return mOptions->writeOptions();
+  string_v options;
+  for (const miutil::KeyValue_v& o : mOptions->writeOptions())
+    options.push_back(miutil::mergeKeyValue(o));
+  return options;
 }
 
 
 void QtManager::readVcrossOptions(const std::vector<std::string>& log,
     const std::string& thisVersion, const std::string& logVersion)
 {
-  mOptions->readOptions(log);
+  std::vector<miutil::KeyValue_v> options;
+  for (const std::string& line : log)
+    options.push_back(miutil::splitKeyValue(line));
+  mOptions->readOptions(options);
+
   updateOptions();
 }
 
@@ -1232,8 +1231,8 @@ std::vector<std::string> QtManager::writePlotOptions()
 
   // write used field options
 
-  for (string_string_m::const_iterator itO = userFieldOptions.begin(); itO != userFieldOptions.end(); ++itO)
-    loglines.push_back(itO->first + " " + itO->second);
+  for (string_kv_m::const_iterator itO = userFieldOptions.begin(); itO != userFieldOptions.end(); ++itO)
+    loglines.push_back(itO->first + " " + miutil::mergeKeyValue(itO->second));
   loglines.push_back("================");
 
   return loglines;
@@ -1260,7 +1259,7 @@ void QtManager::readPlotOptions(const string_v& loglines,
       continue;
 
     const std::string fieldname = itL->substr(0, firstspace);
-    const std::string options = itL->substr(firstspace+1);
+    const miutil::KeyValue_v options = miutil::splitKeyValue(itL->substr(firstspace+1));
 
     userFieldOptions[fieldname] = options;
   }

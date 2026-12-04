@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: diMItiff.h 1 2007-09-12 08:06:42Z lisbethb $
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -11,7 +9,7 @@
   0313 OSLO
   NORWAY
   email: diana@met.no
-  
+
   This file is part of Diana
 
   Diana is free software; you can redistribute it and/or modify
@@ -31,24 +29,20 @@
 #ifndef diHDF5_h
 #define diHDF5_h
 
-#include <diSat.h>
-#include <miRaster/satimgh5.h>
+#include "diColour.h"
+#include "diSat.h"
 
+#include <vector>
 
 /**
-
   \brief Reading hdf5 files
 
   - read header
   - read data into class Sat
   - calc. solar heigt
-
 */
 
-
 class HDF5 {
-
-
 public:
   HDF5();
 
@@ -57,16 +51,7 @@ public:
   ///read header info (time, channels)
   static bool readHDF5Header(SatFileInfo& file);
   ///read palette info
-  static bool readHDF5Palette(SatFileInfo& file, vector<Colour>& col);
-  ///set channels depending on solar heigt
-  //static bool day_night(const std::string& filename, std::string& channels);
-
-private:
-  //static satimgh5 hdf5api;
+  static bool readHDF5Palette(SatFileInfo& file, std::vector<Colour>& col);
 };
 
 #endif
-
-
-
-

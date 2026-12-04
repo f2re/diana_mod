@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -32,9 +30,7 @@
   Input for adding new choices to menus
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtAddtoDialog.h"
 
@@ -53,7 +49,7 @@ AddtoDialog::AddtoDialog( QWidget* parent, Controller* llctrl)
   : QDialog(parent), m_ctrl(llctrl), m_objm(0)
 {
 #ifdef DEBUGPRINT
-  cout<<"AddtoDialog::AddtoDialog called"<<endl;
+  std::cout << "AddtoDialog::AddtoDialog called" << std::endl;
 #endif
 
   m_objm= m_ctrl->getObjectManager();

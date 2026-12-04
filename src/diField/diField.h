@@ -2,7 +2,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,12 +31,14 @@
 #define diField_h
 
 #include "diArea.h"
-#include "VcrossData.h"
+#include "diFieldFwd.h"
+#include "diValues.h"
+
+#include <mi_fieldcalc/FieldDefined.h>
 
 #include <puTools/miTime.h>
-#include <iosfwd>
 
-const float fieldUndef= 1.e+35;
+class GridConverter;
 
 /**
 
@@ -48,14 +50,19 @@ const float fieldUndef= 1.e+35;
   using more than one scalar field, only the first contains annotation info.
 */
 class Field {
-  friend class FieldCacheEntity;
-  friend class FieldCache;
 public:
   //.................... set when reading: ..........................................
   float *data;
   GridArea area;
 
-  bool allDefined;       // true if none undefined/missing values in the field
+  void checkDefined();
+  void forceDefined(miutil::ValuesDefined d)
+    { defined_ = d; }
+  miutil::ValuesDefined defined() const
+    { return defined_; }
+  bool allDefined() const // true if none undefined/missing values in the field
+    { return defined_ == miutil::ALL_DEFINED; }
+
   int  level;            // vertical level
   int  idnum;            // level2, used for EPS clusters and members
   int  forecastHour;
@@ -66,14 +73,12 @@ public:
   float aHybrid;        // pressure[] = aHybrid + bHybrid * pSurface[]  ("eta levels")
   float bHybrid;        //
   std::string unit;     //unit of field (celsius, kelvin, m, mm, ...?)
-  bool discontinuous;    //data values are discontinuous/classes
-  vcross::Values_p palette; //colour palette from file
+  diutil::Values_p palette; // colour palette from file
   //.................................................................................
 
   int numSmoothed;
-  bool gridChanged;
-  bool difference;
   bool turnWaveDirection; //In some fields wave direction need to be turned
+  bool vectorProjectionLonLat; // in some datasets, vectors are east-north while the grid has a different projection than lonlat
 
   std::string name;
   std::string text;
@@ -86,9 +91,6 @@ public:
   std::string progtext;
   std::string timetext;
 
-  // estimated size in the memory of this field.....
-  long bytesize();
-
   /**
    * Copies all members, but performs a shallow copy on the actual data.
    * @param rhs Field to copy
@@ -99,11 +101,7 @@ private:
   // Copy members
   void memberCopy(const Field& rhs);
 
-  // this member is set by its friends diFieldCache(Entity) and noone else...
-  bool isPartOfCache;
-  // this member is set by its friends diFieldCache(Entity) and noone else...
-  miutil::miTime lastAccessed;
-
+  miutil::ValuesDefined defined_;
 
 public:
   Field();
@@ -112,19 +110,21 @@ public:
   Field(const Field &rhs);
   Field& operator=(const Field &rhs);
 
-  bool isInCache() const { return isPartOfCache;}
-
+private:
   // Equality operator (only checking gridarea)
   bool operator==(const Field &rhs) const;
 
   // Inequality operator (only checking gridarea)
   bool operator!=(const Field &rhs) const;
 
+public:
   /// Delete the data
   void cleanup();
 
   /// Add dataspace for a xdim*ydim field
   void reserve(int xdim, int ydim);
+
+  void fill(float value);
 
   /// Subtract a field
   bool subtract(const Field &rhs);
@@ -165,16 +165,13 @@ public:
       float *fpos, InterpolationType itype) const;
 
   /// interpolate to another grid
-  bool changeGrid(const GridArea& anew, const std::string& demands);
+  bool changeGrid(GridConverter& gc, const GridArea& anew, bool fine_interpolation);
 
   /// Return x,y in proj-coord
   void convertFromGrid(int npos, float* xpos, float* ypos) const;
 
   /// Return x,y in grid-coord
   void convertToGrid(int npos, float* xpos, float* ypos) const;
-
-  // ostream operator
-  friend std::ostream& operator<<(std::ostream& output, const Field& f);
 };
 
 #endif

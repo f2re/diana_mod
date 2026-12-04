@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,17 +27,18 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtAnnotationDialog.h"
+#include "diLabelPlotCommand.h"
+#include "miSetupParser.h"
+#include "util/string_util.h"
+
 #include <puTools/miStringFunctions.h>
-#include <puTools/miSetupParser.h>
+
 #include <QPushButton>
 #include <QComboBox>
 #include <QTextEdit>
-#include "qtUtility.h"
 #include <QHBoxLayout>
 #include <QGridLayout>
 #include <QVBoxLayout>
@@ -45,7 +46,6 @@
 #define MILOGGER_CATEGORY "diana.AnnotationDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 AnnotationDialog::AnnotationDialog( QWidget* parent, Controller* llctrl )
 : QDialog(parent)
@@ -60,7 +60,7 @@ AnnotationDialog::AnnotationDialog( QWidget* parent, Controller* llctrl )
   annoBox->addItems(annoNames);
   connect( annoBox, SIGNAL(activated(int)), SLOT(annoBoxActivated(int)));
 
-  defaultButton = NormalPushButton( tr("Default"), this);
+  defaultButton = new QPushButton(tr("Default"), this);
   connect( defaultButton, SIGNAL(clicked()), SLOT( defaultButtonClicked() ));
 
   textedit = new QTextEdit(this);
@@ -69,9 +69,9 @@ AnnotationDialog::AnnotationDialog( QWidget* parent, Controller* llctrl )
   textedit->setReadOnly(false);
   textedit->setMinimumHeight(150);
 
-  annotationhide = NormalPushButton( tr("Hide"), this);
-  annotationapplyhide = NormalPushButton( tr("Apply + Hide"), this );
-  annotationapply = NormalPushButton( tr("Apply"), this);
+  annotationhide = new QPushButton(tr("Hide"), this);
+  annotationapplyhide = new QPushButton(tr("Apply + Hide"), this);
+  annotationapply = new QPushButton(tr("Apply"), this);
   annotationapply->setDefault( true );
 
   connect( annotationhide, SIGNAL(clicked()), SIGNAL( AnnotationHide() ));
@@ -94,9 +94,6 @@ AnnotationDialog::AnnotationDialog( QWidget* parent, Controller* llctrl )
 
   annoBox->setCurrentIndex(0);
   annoBoxActivated(0);
-
-  this->hide();
-
 }
 
 void AnnotationDialog::annoBoxActivated(int i)
@@ -123,12 +120,12 @@ void AnnotationDialog::parseSetup(){
   const QString defaultName="default";
   const std::string anno_section="ANNOTATIONS";
   const std::string label_section="LABELS";
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
 
   if (miutil::SetupParser::getSection(anno_section,vstr)){
     int nv=0, nvstr=vstr.size();
-    std::string key,error;
-    vector<std::string> values, vsub;
+    std::string key;
+    std::vector<std::string> values;
     bool ok= true;
 
     while (ok && nv<nvstr) {
@@ -192,34 +189,37 @@ void AnnotationDialog::parseSetup(){
 
 
 /*******************************************************/
-vector<string> AnnotationDialog::getOKString()
+PlotCommand_cpv AnnotationDialog::getOKString()
 {
   METLIBS_LOG_SCOPE();
 
   current_annoStrings[annoBox->currentText()] = textedit->toPlainText();
   std::string text = textedit->toPlainText().toStdString();
   METLIBS_LOG_DEBUG(LOGVAL(text));
-  vector<string> str = miutil::split(text, 0, "\n");
-  for ( size_t i=0; i<str.size(); i++ ) {
-    miutil::trim( str[i] );
+  const std::vector<std::string> str = miutil::split(text, 0, "\n");
+  PlotCommand_cpv cmd;
+  cmd.reserve(str.size());
+  for (std::string s : str) {
+    miutil::trim(s);
+    // we only want to create LABEL commands
+    if (diutil::startswith(s, "LABEL "))
+      cmd.push_back(LabelPlotCommand::fromString(s.substr(6))); // split after "LABEL "
   }
-  return str;
+  return cmd;
 }
 
-
-vector<string> AnnotationDialog::writeLog()
+std::vector<std::string> AnnotationDialog::writeLog()
 {
   METLIBS_LOG_SCOPE();
-  return vector<string>(1, "================");
+  return std::vector<std::string>(1, "================");
 }
 
-
-void AnnotationDialog::readLog(const vector<string>&, const string&, const string&)
+void AnnotationDialog::readLog(const std::vector<std::string>&, const std::string&, const std::string&)
 {
   METLIBS_LOG_SCOPE();
 }
 
-void AnnotationDialog::putOKString(const vector<string>& vstr)
+void AnnotationDialog::putOKString(const PlotCommand_cpv& vstr)
 {
   METLIBS_LOG_SCOPE(vstr.size());
   if ( vstr.size() == 0 ) {
@@ -229,9 +229,9 @@ void AnnotationDialog::putOKString(const vector<string>& vstr)
   }
 
   std::string str;
-  for (size_t i=0; i<vstr.size(); i++){
-    str += vstr[i];
-    str+= std::string("\n");
+  for (PlotCommand_cp cmd : vstr) {
+    if (LabelPlotCommand_cp s = std::dynamic_pointer_cast<const LabelPlotCommand>(cmd))
+      str += s->toString() + "\n";
   }
   textedit->setText(QString(str.c_str()));
 }

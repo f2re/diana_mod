@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2015 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -34,21 +34,21 @@
 #include "VcrossQtContour.h"
 #include "VcrossQtPaint.h"
 #include "VcrossQtUtil.h"
-
+#include "diField/VcrossUtil.h"
 #include "diLinetype.h"
 #include "diPoint.h"
+#include "diUtilities.h"
+#include "qtUtility.h"
+#include "util/diUnitsConverter.h"
+#include "util/qstring_util.h"
 
-#include <diField/diMetConstants.h>
-#include <diField/VcrossUtil.h>
+#include <mi_fieldcalc/MetConstants.h>
+#include <mi_fieldcalc/math_util.h>
 
-#include <puTools/mi_boost_compatibility.hh>
 #include <puTools/miStringBuilder.h>
 #include <puTools/miStringFunctions.h>
 
 #include <QtGui/QPainter>
-
-#include <boost/algorithm/string/join.hpp>
-#include <boost/foreach.hpp>
 
 #include <cmath>
 #include <iterator>
@@ -59,34 +59,9 @@
 
 namespace /* anonymous */ {
 
-void writeLonEWLatNS(std::ostream& out, float lonlat, char EN, char WS)
-{
-  out << std::setw(5) << std::setprecision(1) << std::setiosflags(std::ios::fixed)
-      << std::abs(lonlat);
-  if (lonlat >= 0)
-    out << EN;
-  else
-    out << WS;
-}
-
-inline void writeLonEW(std::ostream& out, float lon)
-{
-  writeLonEWLatNS(out, lon, 'E', 'W');
-}
-
-inline void writeLatNS(std::ostream& out, float lat)
-{
-  writeLonEWLatNS(out, lat, 'N', 'S');
-}
-
-inline float square(float x)
-{
-  return x*x;
-}
-
 static const char* horizontal(bool timegraph)
 {
-  return timegraph ? vcross::Values::TIME : vcross::Values::GEO_X;
+  return timegraph ? diutil::Values::TIME : diutil::Values::GEO_X;
 }
 
 bool eq_LonLat(const LonLat& a, const LonLat& b)
@@ -96,66 +71,11 @@ bool eq_LonLat(const LonLat& a, const LonLat& b)
       && EPS > fabs(a.lat() - b.lat());
 }
 
-const int   NFLTABLE = 14;
-const float FLTABLE[NFLTABLE] =  {
-  25, 50, 100, 140, 180, 240, 300, 340, 390, 450, 600, 700, 800, 999
-};
-
 namespace Unit {
 const float m = 1;
 const float nm = 1852 * m; // nautical mile
 const float km = 1000 * m;
 }
-
-// begin utility functions for y ticks
-
-float identity(float x)
-{
-  return x;
-}
-
-float foot_to_meter(float ft)
-{
-  return ft / MetNo::Constants::ft_per_m;
-}
-
-float meter_to_foot(float m)
-{
-  return m * MetNo::Constants::ft_per_m;
-}
-
-float FL_to_hPa(float fl)
-{
-  const double a = MetNo::Constants::geo_altitude_from_FL(fl);
-  return MetNo::Constants::ICAO_pressure_from_geo_altitude(a);
-}
-
-float hPa_to_FL(float hPa)
-{
-  const double a = MetNo::Constants::ICAO_geo_altitude_from_pressure(hPa);
-  return MetNo::Constants::FL_from_geo_altitude(a);
-}
-
-typedef std::vector<float> ticks_t;
-
-ticks_t ticks_table(const float* table, int size)
-{
-  return ticks_t(table, table + size);
-}
-
-ticks_t ticks_auto(float start, float end, float scale, float offset)
-{
-  scale = std::abs(scale);
-  if ((start > end) != (offset < 0))
-    offset *= -1;
-  ticks_t ticks(1, start);
-  while ((offset > 0 && ticks.back() < end)
-      || (offset < 0 && ticks.back() > end))
-    ticks.push_back(ticks.back()*scale + offset);
-  return ticks;
-}
-
-// end utility functions for y ticks
 
 bool isPlotOk(vcross::EvaluatedPlot_cp ep, int npoint, std::string& error, bool timegraph)
 {
@@ -236,7 +156,7 @@ void QtPlot::plotText(QPainter& painter, const std::vector<std::string>& annotat
   const bool tg = isTimeGraph();
 
   float widthModel = 0, widthReftime = 0, widthField = 0;
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
+  for (OptionPlot_cp plot : mPlots) {
     vcross::util::updateMaxStringWidth(painter, widthModel, plot->model());
     vcross::util::updateMaxStringWidth(painter, widthField, plot->name());
 
@@ -260,11 +180,11 @@ void QtPlot::plotText(QPainter& painter, const std::vector<std::string>& annotat
   const float yCSName = yPlot, yStep = mCharSize.height() * LINES_1;
 
   size_t idx_plot = 0;
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
+  for (OptionPlot_cp plot : mPlots) {
     if (plot->poptions.options_1)
-      painter.setPen(util::QC(colourOrContrast(plot->poptions.linecolour)));
+      painter.setPen(diutil::QC(colourOrContrast(plot->poptions.linecolour)));
     else
-      painter.setPen(util::QC(colourOrContrast(mOptions->textColour)));
+      painter.setPen(diutil::QC(colourOrContrast(mOptions->textColour)));
     painter.drawText(QPointF(xModel, yPlot), QString::fromStdString(plot->model()));
     painter.drawText(QPointF(xField, yPlot), QString::fromStdString(plot->name()));
     if (idx_plot < reftimes.size())
@@ -280,14 +200,11 @@ void QtPlot::plotText(QPainter& painter, const std::vector<std::string>& annotat
   if (not isTimeGraph()) { // show cross section name
     label = QString::fromStdString(mCrossectionLabel);
   } else {
-    std::ostringstream oposition;
-    writeLonEW(oposition, mTimeCSPoint.lonDeg());
-    oposition << ' ';
-    writeLatNS(oposition, mTimeCSPoint.latDeg());
-    label = QString::fromStdString(oposition.str());
+    label = diutil::formatLongitude(mTimeCSPoint.lonDeg(), 1, 5)
+        + " " + diutil::formatLatitude(mTimeCSPoint.latDeg(), 1, 5);
   }
   const float label_w = painter.fontMetrics().width(label);
-  painter.setPen(util::QC(colourOrContrast(mOptions->textColour)));
+  painter.setPen(diutil::QC(colourOrContrast(mOptions->textColour)));
   painter.drawText(QPointF(mTotalSize.width() - label_w - mCharSize.width(), yCSName), label);
   if (not isTimeGraph()) { // show cross section time
     const QString time = QString::fromStdString(mCrossectionTime.isoTime());
@@ -300,7 +217,7 @@ void QtPlot::plotLegend(QPainter& painter)
 {
   const bool tg = isTimeGraph();
   const size_t npoint = ( tg ? mTimeDistances : mCrossectionDistances).size();
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
+  for (OptionPlot_cp plot : mPlots) {
     EvaluatedPlot_cp ep = plot->evaluated;
     if (plot->type() == ConfiguredPlot::T_VECTOR) {
       std::string error;
@@ -310,11 +227,11 @@ void QtPlot::plotLegend(QPainter& painter)
   }
 }
 
-void QtPlot::viewSetWindow(int w, int h)
+void QtPlot::viewSetWindow(const QSize& size)
 {
   METLIBS_LOG_SCOPE();
 
-  mTotalSize = QSize(w, h);
+  mTotalSize = size;
   mViewChanged = true;
 }
 
@@ -339,18 +256,18 @@ QString QtPlot::axisPosition(int x, int y)
 
   QString text;
   { // always show y
-    using namespace MetNo::Constants;
+    using namespace miutil::constants;
 
     QString unit = QString::fromStdString(mAxisY->label());
     tick_to_axis_f tta = identity;
 
     if (mAxisY->quantity() == vcross::detail::Axis::PRESSURE) {
       if (unit == "FL") {
-        tta = hPa_to_FL;
+        tta = vcross::util::hPa_to_FL;
         text += unit;
         unit = QString();
       }
-    } else if (mAxisY->quantity() == vcross::detail::Axis::ALTITUDE) {
+    } else if (mAxisY->quantity() == vcross::detail::Axis::ALTITUDE || mAxisY->quantity() == vcross::detail::Axis::HEIGHT) {
       if (unit == "Ft")
         tta = meter_to_foot;
     }
@@ -384,10 +301,7 @@ QString QtPlot::axisPosition(int x, int y)
       if (idx+1 < mCrossectionDistances.size()) {
         const LonLat mouse = mCrossectionPoints.at(idx).stepTo(vx - *itX, mCrossectionPoints.at(idx+1));
         const float lon = mouse.lonDeg(), lat = mouse.latDeg();
-        text += " ";
-        text += QString::number(std::abs(lon), 'f', 1) + QLatin1Char(lon >= 0 ? 'E' : 'W');
-        text += "/";
-        text += QString::number(std::abs(lat), 'f', 1) + QLatin1Char(lat >= 0 ? 'N' : 'S');
+        text += " " + diutil::formatLongitude(lon, 1) + "/" + diutil::formatLatitude(lat, 1);
       }
     }
   } else { // timegraph
@@ -453,6 +367,17 @@ void QtPlot::viewStandard()
     const float range = (yMax - yMin) * 0.01;
     yMin += range * mOptions->minVerticalArea;
     yMax -= range * (100-mOptions->maxVerticalArea);
+  } else {
+    const float STD_MAX_ALTITUDE_VALUE = 16000 /* m */;
+    const float STD_MAX_DEPTH_VALUE = 5000 /* m */;
+    const float STD_MIN_P_VALUE = 100 /* hPa */;
+    if (mAxisY->quantity() == vcross::detail::Axis::ALTITUDE && yMin <= 0.75 * STD_MAX_ALTITUDE_VALUE && yMax > STD_MAX_ALTITUDE_VALUE) {
+      yMax = STD_MAX_ALTITUDE_VALUE;
+    } else if (mAxisY->quantity() == vcross::detail::Axis::DEPTH && yMin <= 0.75 * STD_MAX_DEPTH_VALUE && yMax > STD_MAX_DEPTH_VALUE) {
+      yMax = STD_MAX_DEPTH_VALUE;
+    } else if (mAxisY->quantity() == vcross::detail::Axis::PRESSURE && yMax < STD_MIN_P_VALUE && yMin >= 3 * STD_MIN_P_VALUE) {
+      yMax = STD_MIN_P_VALUE;
+    }
   }
   mAxisY->setValueRange(yMin, yMax);
 
@@ -489,7 +414,7 @@ void QtPlot::clear(bool keepX, bool keepY)
   mTimePoints.clear();
   mTimeDistances.clear();
 
-  mSurface = Values_cp();
+  mSurface = diutil::Values_cp();
   mLines.clear();
   mMarkers.clear();
 
@@ -580,8 +505,8 @@ bool QtPlot::setVerticalAxis()
 QtPlot::OptionPlot::OptionPlot(EvaluatedPlot_cp e)
   : evaluated(e)
 {
-  std::string op_c = boost::algorithm::join(e->selected->resolved->configured->options, " ");
-  std::string op_s = e->selected->optionString();
+  const miutil::KeyValue_v& op_c = e->selected->resolved->configured->options;
+  const miutil::KeyValue_v& op_s = e->selected->options;
 
   PlotOptions::parsePlotOption(op_c, poptions);
   PlotOptions::parsePlotOption(op_s, poptions);
@@ -590,10 +515,10 @@ QtPlot::OptionPlot::OptionPlot(EvaluatedPlot_cp e)
 void QtPlot::addPlot(EvaluatedPlot_cp ep)
 {
   METLIBS_LOG_SCOPE();
-  mPlots.push_back(miutil::make_shared<OptionPlot>(ep));
+  mPlots.push_back(std::make_shared<OptionPlot>(ep));
 }
 
-void QtPlot::addLine(Values_cp linevalues, const std::string& linecolour, const std::string& linetype, float linewidth)
+void QtPlot::addLine(diutil::Values_cp linevalues, const std::string& linecolour, const std::string& linetype, float linewidth)
 {
   METLIBS_LOG_SCOPE();
   mLines.push_back(OptionLine(linevalues, linecolour, linetype, linewidth));
@@ -656,21 +581,22 @@ void QtPlot::prepareYAxisRange()
   bool have_z = false;
   float yax_min = 1e35, yax_max = -1e35;
   const char* H_COORD = horizontal(isTimeGraph());
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
-    Values_cp z_values = plot->evaluated->z_values;
+  for (OptionPlot_cp plot : mPlots) {
+    diutil::Values_cp z_values = plot->evaluated->z_values;
     if (not z_values)
       continue;
-    have_z = true;
-    const int nl = z_values->shape().length(Values::GEO_Z),
-        np = z_values->shape().length(H_COORD);
+    const int nl = z_values->shape().length(diutil::Values::GEO_Z), np = z_values->shape().length(H_COORD);
     METLIBS_LOG_DEBUG("next plot" << LOGVAL(np) << LOGVAL(nl));
-    Values::ShapeIndex idx(z_values->shape());
+    diutil::Values::ShapeIndex idx(z_values->shape());
     for (int l=0; l<nl; ++l) {
-      idx.set(Values::GEO_Z, l);
+      idx.set(diutil::Values::GEO_Z, l);
       for (int p=0; p<np; ++p) {
         idx.set(H_COORD, p);
         const float zax_value = z_values->value(idx);
-        vcross::util::minimaximize(yax_min, yax_max, zax_value);
+        if (!std::isnan(zax_value)) {
+          have_z = true;
+          miutil::minimaximize(yax_min, yax_max, zax_value);
+        }
       }
     }
   }
@@ -708,8 +634,8 @@ void QtPlot::prepareAxesForAspectRatio()
     float ymax = mAxisY->getValueMax(), ymin = mAxisY->getValueMin();
     if (mAxisY->quantity() == vcross::detail::Axis::PRESSURE) {
       // use the ICAO standard atmosphere
-      ymax = MetNo::Constants::ICAO_geo_altitude_from_pressure(ymax);
-      ymin = MetNo::Constants::ICAO_geo_altitude_from_pressure(ymin);
+      ymax = miutil::constants::ICAO_geo_altitude_from_pressure(ymax);
+      ymin = miutil::constants::ICAO_geo_altitude_from_pressure(ymin);
     }
     const float rangeY = std::abs(ymax-ymin);
     if (rangeY > 0) {
@@ -738,13 +664,13 @@ void QtPlot::computeMaxPlotArea(QPainter& painter)
   if (not isTimeGraph()) {
     if (mOptions->pDistance) {
       linesYbot += LINES_1;
-      vcross::util::maximize(charsXleft, CHARS_DISTANCE);
+      miutil::maximize(charsXleft, CHARS_DISTANCE);
       charsXrght = charsXleft;
     }
     if (mOptions->pGeoPos) {
       linesYbot += mOptions->pCompass ? LINES_3 : LINES_2;
-      vcross::util::maximize(charsXleft, CHARS_POS_LEFT);
-      vcross::util::maximize(charsXrght, CHARS_POS_RIGHT);
+      miutil::maximize(charsXleft, CHARS_POS_LEFT);
+      miutil::maximize(charsXrght, CHARS_POS_RIGHT);
     }
     linesLabel = 2; // crossection label and time
   } else /* timeGraph */ {
@@ -753,7 +679,7 @@ void QtPlot::computeMaxPlotArea(QPainter& painter)
       linesYbot += LINES_2;
       // TODO extra line to show forecast hour
       // linesYbot += LINES_1;
-      vcross::util::maximize(charsXleft, CHARS_TIME);
+      miutil::maximize(charsXleft, CHARS_TIME);
       charsXrght = charsXleft;
     }
     linesLabel = 1; // timegraph position
@@ -777,8 +703,8 @@ void QtPlot::computeMaxPlotArea(QPainter& painter)
   const float maxFramePixelsX = mTotalSize.width() * MAX_FRAMETEXT, maxFramePixelsY = mTotalSize.height() * MAX_FRAMETEXT;
   if (framePixelsX > maxFramePixelsX or framePixelsY > maxFramePixelsY) {
     const float bigFramePixelsX = framePixelsX, bigFramePixelsY = framePixelsY;
-    vcross::util::minimize(framePixelsX, maxFramePixelsX);
-    vcross::util::minimize(framePixelsY, maxFramePixelsY);
+    miutil::minimize(framePixelsX, maxFramePixelsX);
+    miutil::minimize(framePixelsY, maxFramePixelsY);
     mFontSize *= std::min(framePixelsX / bigFramePixelsX, framePixelsY / bigFramePixelsY);
     updateCharSize(painter);
     framePixelsX = (charsXleft + charsXrght) * mCharSize.width();
@@ -807,6 +733,7 @@ void QtPlot::calculateContrastColour()
 
 int QtPlot::getNearestPos(int px)
 {
+  using miutil::square;
   METLIBS_LOG_SCOPE();
 
   const float valueX = mAxisX->paint2value(px);
@@ -831,7 +758,7 @@ void QtPlot::plot(QPainter& painter)
   if (mViewChanged)
     prepareView(painter);
 
-  painter.fillRect(QRect(QPoint(0,0), mTotalSize), vcross::util::QC(mBackColour));
+  painter.fillRect(QRect(QPoint(0, 0), mTotalSize), diutil::QC(mBackColour));
   if (mPlots.empty())
     return;
 
@@ -839,7 +766,7 @@ void QtPlot::plot(QPainter& painter)
 
   ticks_t tickValues;
   tick_to_axis_f tta = identity;
-  generateYTicks(tickValues, tta);
+  generateVerticalTicks(mAxisY, tickValues, tta);
 
   plotVerticalGridLines(painter);
   plotHorizontalGridLines(painter, tickValues, tta);
@@ -880,7 +807,7 @@ void QtPlot::plotTitle(QPainter& painter)
     const OptionMarker& m = *im;
 
     QString q_str = QString::fromStdString(m.text);
-    painter.setPen(util::QC(Colour(m.colour)));
+    painter.setPen(diutil::QC(Colour(m.colour)));
 
     float mx = 0, my = y;
     if (m.position >= 0) {
@@ -894,7 +821,7 @@ void QtPlot::plotTitle(QPainter& painter)
       mx -= painter.fontMetrics().width(q_str) / 2;
     } else if (m.x != -1 || m.y != -1) {
       if (m.text.find_first_of("$%") != std::string::npos)
-        q_str = QString::fromStdString(mCrossectionTime.format(m.text, "en"));
+        q_str = QString::fromStdString(mCrossectionTime.format(m.text, "en", true));
       mx = relative2screenx(m.x);
       my = relative2screeny(m.y);
       const float w = painter.fontMetrics().width(q_str), border = 2;
@@ -911,6 +838,9 @@ void QtPlot::plotXLabels(QPainter& painter)
 {
   METLIBS_LOG_SCOPE();
   const float lines_1 = LINES_1*mCharSize.height();
+  const float tickLen = mCharSize.height()/2;
+  const float tickTop = mAxisY->getPaintMax(), tickTopIn = tickTop + tickLen, tickTopOut = tickTop - tickLen/2;
+  const float tickBot = mAxisY->getPaintMin(), tickBotIn = tickBot - tickLen, tickBotOut = tickBot + tickLen/2;
 
   const float referenceDistance = fractionalRequestedDistance(mReferencePosition);
 
@@ -918,7 +848,7 @@ void QtPlot::plotXLabels(QPainter& painter)
     float labelY = mAxisY->getPaintMin() + lines_1;
     // Distance from reference position (default left end)
     if (mOptions->pDistance) {
-      QPen pen(vcross::util::QC(colourOrContrast(mOptions->distanceColour)));
+      QPen pen(diutil::QC(colourOrContrast(mOptions->distanceColour)));
       painter.setPen(pen);
       float unit;
       std::string uname;
@@ -930,8 +860,6 @@ void QtPlot::plotXLabels(QPainter& painter)
         uname = "km";
       }
 
-      const float tickTopEnd = mAxisY->getPaintMax(), tickTopStart = tickTopEnd + 0.5*mCharSize.height();
-      const float tickBotStart = mAxisY->getPaintMin(), tickBotEnd = tickBotStart - 0.5*mCharSize.height();
       float nextLabelX = mAxisX->getPaintMin();
       size_t requestedIndex = 0;
       const int precision = (((mAxisX->getValueMax() - mAxisX->getValueMin()) / unit) > 100) ? 0 : 1;
@@ -973,11 +901,12 @@ void QtPlot::plotXLabels(QPainter& painter)
             }
           }
 
-          // FIXME this makes thick tick marks for if distance is shown, and no ticks if no distance
-          pen.setWidth(tickLineWidth);
-          painter.setPen(pen);
-          painter.drawLine(QLineF(tickX, tickBotStart, tickX, tickBotEnd));
-          painter.drawLine(QLineF(tickX, tickTopStart, tickX, tickTopEnd));
+          if (mOptions->distanceTickmarks) {
+            pen.setWidth(tickLineWidth);
+            painter.setPen(pen);
+            painter.drawLine(QLineF(tickX, tickBot, tickX, tickBotIn));
+            painter.drawLine(QLineF(tickX, tickTop, tickX, tickTopIn));
+          }
         }
 
         // draw vertical line for requested points
@@ -1000,7 +929,7 @@ void QtPlot::plotXLabels(QPainter& painter)
     }
     // latitude,longitude
     if (mOptions->pGeoPos) {
-      painter.setPen(vcross::util::QC(colourOrContrast(mOptions->geoposColour)));
+      painter.setPen(diutil::QC(colourOrContrast(mOptions->geoposColour)));
       float nextLabelX = mAxisX->getPaintMin();
       for (size_t i=0; i<mCrossectionDistances.size(); ++i) {
         const float distance = mCrossectionDistances.at(i);
@@ -1017,18 +946,19 @@ void QtPlot::plotXLabels(QPainter& painter)
               lY += lines_1;
             }
 
-            std::ostringstream xostr, yostr;
-            writeLonEW(xostr, mCrossectionPoints.at(i).lonDeg());
-            writeLatNS(yostr, mCrossectionPoints.at(i).latDeg());
-            const std::string xstr = xostr.str(), ystr = yostr.str();
-            const QString x_str = QString::fromStdString(xstr), y_str = QString::fromStdString(ystr);
+            const QString x_str = diutil::formatLongitude(mCrossectionPoints.at(i).lonDeg(), 1, 5);
+            const QString y_str = diutil::formatLatitude (mCrossectionPoints.at(i).latDeg(), 1, 5);
             const float labelWx=painter.fontMetrics().width(x_str),
                 labelWy = painter.fontMetrics().width(y_str);
-
 
             painter.drawText(tickX - labelWx/2, lY, x_str);
             painter.drawText(tickX - labelWy/2, lY + lines_1, y_str);
             nextLabelX += std::max(labelWx, std::max(labelWy, labelWb)) + mCharSize.width();
+
+            if (mOptions->geoposTickmarks) {
+              painter.drawLine(QLineF(tickX, tickBot, tickX, tickBotOut));
+              painter.drawLine(QLineF(tickX, tickTop, tickX, tickTopOut));
+            }
           }
         }
       }
@@ -1037,7 +967,7 @@ void QtPlot::plotXLabels(QPainter& painter)
   } else { // time graph
     float labelY = mAxisY->getPaintMin() + lines_1;
     if (mOptions->pDistance or mOptions->pGeoPos) {
-      painter.setPen(vcross::util::QC(colourOrContrast(mOptions->distanceColour)));
+      painter.setPen(diutil::QC(colourOrContrast(mOptions->distanceColour)));
       float nextLabelX = mAxisX->getPaintMin();
       for (size_t i=0; i<mTimeDistances.size(); ++i) {
         const float minutes = mTimeDistances.at(i);
@@ -1051,6 +981,15 @@ void QtPlot::plotXLabels(QPainter& painter)
             painter.drawText(tickX - labelWt/2, labelY, t_str);
             painter.drawText(tickX - labelWd/2, labelY + lines_1, d_str);
             nextLabelX += std::min(labelWt, labelWd) + mCharSize.width();
+
+            if (mOptions->distanceTickmarks) {
+              painter.drawLine(QLineF(tickX, tickBot, tickX, tickBotIn));
+              painter.drawLine(QLineF(tickX, tickTop, tickX, tickTopIn));
+            }
+            if (mOptions->geoposTickmarks) {
+              painter.drawLine(QLineF(tickX, tickBot, tickX, tickBotOut));
+              painter.drawLine(QLineF(tickX, tickTop, tickX, tickTopOut));
+            }
           }
         }
       }
@@ -1082,11 +1021,11 @@ void QtPlot::plotSurface(QPainter& painter)
 
   painter.save();
   painter.setPen(Qt::NoPen);
-  painter.setBrush(vcross::util::QC(Colour(mOptions->surfaceColour)));
+  painter.setBrush(diutil::QC(Colour(mOptions->surfaceColour)));
 
   QPolygonF polygon; // TODO set pen etc
   const int nx = mSurface->shape().length(H_COORD);
-  Values::ShapeIndex idx_surface(mSurface->shape());
+  diutil::Values::ShapeIndex idx_surface(mSurface->shape());
   for (int ix=0; ix<nx; ++ix) {
     idx_surface.set(H_COORD, ix);
     const float vx = distances.at(ix), p0 = mSurface->value(idx_surface);
@@ -1125,7 +1064,7 @@ void QtPlot::plotVerticalGridLines(QPainter& painter)
   if (not mOptions->pVerticalGridLines)
     return;
 
-  QPen pen(vcross::util::QC(colourOrContrast(mOptions->vergridColour)), mOptions->vergridLinewidth);
+  QPen pen(diutil::QC(colourOrContrast(mOptions->vergridColour)), mOptions->vergridLinewidth);
   vcross::util::setDash(pen, mOptions->vergridLinetype);
   painter.setPen(pen);
 
@@ -1140,13 +1079,12 @@ void QtPlot::plotVerticalGridLines(QPainter& painter)
   }
 }
 
-void QtPlot::plotHorizontalGridLines(QPainter& painter,
-    const ticks_t& tickValues, tick_to_axis_f& tta)
+void QtPlot::plotHorizontalGridLines(QPainter& painter, const ticks_t& tickValues, vcross::tick_to_axis_f& tta)
 {
   if (not mOptions->pHorizontalGridLines)
     return;
 
-  QPen pen(vcross::util::QC(colourOrContrast(mOptions->horgridColour)), mOptions->horgridLinewidth);
+  QPen pen(diutil::QC(colourOrContrast(mOptions->horgridColour)), mOptions->horgridLinewidth);
   vcross::util::setDash(pen, mOptions->horgridLinetype);
   painter.setPen(pen);
 
@@ -1162,68 +1100,6 @@ void QtPlot::plotHorizontalGridLines(QPainter& painter,
   }
 }
 
-void QtPlot::generateYTicks(ticks_t& tickValues, tick_to_axis_f& tta)
-{
-  using namespace MetNo::Constants;
-
-  tickValues.clear();
-  tta = identity;
-
-  float autotick_offset = 0, autotick_scale = 1;
-
-  if (mAxisY->quantity() == vcross::detail::Axis::PRESSURE) {
-    if (mAxisY->label() == "hPa") {
-      tickValues = ticks_table(pLevelTable, nLevelTable);
-      autotick_offset = -5;
-    } else if (mAxisY->label() == "FL") {
-      tickValues = ticks_table(FLTABLE, NFLTABLE);
-      tta = FL_to_hPa;
-      autotick_offset = 10;
-    } else {
-      METLIBS_LOG_WARN("unknown y axis label '" << mAxisY->label() << "'");
-      return;
-    }
-  } else if (mAxisY->quantity() == vcross::detail::Axis::ALTITUDE) {
-    if (mAxisY->label() == "m") {
-      const int nzsteps = 12;
-      const float zsteps[nzsteps] =
-          { 100., 500., 1000., 2500., 5000., 10000, 15000,
-            20000, 25000, 30000, 35000, 40000 };
-      tickValues = ticks_table(zsteps, nzsteps);
-      autotick_offset = 100;
-    } else if (mAxisY->label() == "Ft") {
-      const int nftsteps = 12;
-      const float ftsteps[nftsteps] =
-          { 0, 100, 1500, 3000, 8000, 15000, 30000, 50000, 60000,
-            70000, 80000, 90000 };
-      tickValues = ticks_table(ftsteps, nftsteps);
-      tta = foot_to_meter;
-      autotick_offset = 500;
-    } else {
-      METLIBS_LOG_WARN("unknown y axis label '" << mAxisY->label() << "'");
-      return;
-    }
-  } else {
-    METLIBS_LOG_WARN("unsupported y axis quantity");
-    return;
-  }
-
-  { int visibleTicks = 0;
-    for (size_t i=0; i<tickValues.size(); ++i) {
-      const float axisValue = tta(tickValues[i]);
-      const float axisY = mAxisY->value2paint(axisValue);
-      if (mAxisY->legalPaint(axisY))
-        visibleTicks += 1;
-    }
-    METLIBS_LOG_DEBUG(LOGVAL(visibleTicks));
-    if (visibleTicks < 6) {
-      tickValues = ticks_auto(tickValues.front(), tickValues.back(),
-          autotick_scale, autotick_offset);
-      METLIBS_LOG_DEBUG(LOGVAL(tickValues.size()));
-    }
-  }
-}
-
 void QtPlot::plotFrame(QPainter& painter,
     const ticks_t& tickValues, tick_to_axis_f& tta)
 {
@@ -1233,8 +1109,7 @@ void QtPlot::plotFrame(QPainter& painter,
     return;
 
   // colour etc. for frame etc.
-  const QPen pen(vcross::util::QC(colourOrContrast(mOptions->frameColour)),
-      mOptions->frameLinewidth);
+  const QPen pen(diutil::QC(colourOrContrast(mOptions->frameColour)), mOptions->frameLinewidth);
 
   if (mOptions->pFrame) {
     // paint frame
@@ -1308,7 +1183,7 @@ std::vector<std::string> QtPlot::plotData(QPainter& painter)
   const size_t npoint = distances.size();
 
   METLIBS_LOG_DEBUG(LOGVAL(npoint));
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
+  for (OptionPlot_cp plot : mPlots) {
     EvaluatedPlot_cp ep = plot->evaluated;
     std::string error;
     if (isPlotOk(ep, npoint, error, tg)) {
@@ -1334,7 +1209,7 @@ std::vector<std::string> QtPlot::plotData(QPainter& painter)
 
   METLIBS_LOG_DEBUG("adding annotations");
   std::vector<std::string> annotations;
-  BOOST_FOREACH(OptionPlot_cp plot, mPlots) {
+  for (OptionPlot_cp plot : mPlots) {
     EvaluatedPlot_cp ep = plot->evaluated;
     std::string annotation, error;
     if (isPlotOk(ep, npoint, error, tg)) {
@@ -1363,6 +1238,8 @@ void QtPlot::plotDataContour(QPainter& painter, OptionPlot_cp plot)
       QPoint(mAxisX->getPaintMax(), mAxisY->getPaintMin()));
 
   DianaLevels_p levels = dianaLevelsForPlotOptions(plot->poptions, detail::UNDEF_VALUE);
+  if (!levels)
+    return;
   const detail::VCAxisPositions positions(mAxisX, mAxisY, distances, plot->evaluated->z_values, isTimeGraph());
   vcross::detail::VCContourField con_field(plot->evaluated->values(0), *levels, positions, isTimeGraph());
   vcross::detail::VCLines con_lines(plot->poptions, *levels, painter, area);
@@ -1370,7 +1247,7 @@ void QtPlot::plotDataContour(QPainter& painter, OptionPlot_cp plot)
     contouring::run(con_field, con_lines);
     con_lines.paint();
   } catch (contouring::too_many_levels& ex) {
-    QPen pen(vcross::util::QC(plot->poptions.linecolour));
+    QPen pen(diutil::QC(plot->poptions.linecolour));
     painter.setPen(pen);
     painter.setBrush(Qt::NoBrush);
     painter.drawText(area.center(), "too many lines");
@@ -1387,8 +1264,8 @@ void QtPlot::plotDataWind(QPainter& painter, OptionPlot_cp plot)
     return;
   }
 
-  Values_cp av0 = util::unitConversion(ep->values(0), ep->argument(0)->unit(), "knot"),
-      av1 = util::unitConversion(ep->values(1), ep->argument(1)->unit(), "knot");
+  diutil::Values_cp av0 = diutil::unitConversion(ep->values(0), ep->argument(0)->unit(), "knot"),
+                    av1 = diutil::unitConversion(ep->values(1), ep->argument(1)->unit(), "knot");
 
   PaintWindArrow pw;
   pw.mWithArrowHead = (plot->poptions.arrowstyle == arrow_wind_arrow);
@@ -1430,7 +1307,7 @@ void QtPlot::plotDataVectorExample(QPainter& painter, OptionPlot_cp plot)
   pv.setThickArrowScale(plot->poptions.vectorthickness);
   plotDataArrow(painter, plot, pv, ep->values(0), ep->values(1));
 
-  const QColor color(vcross::util::QC(plot->poptions.linecolour));
+  const QColor color(diutil::QC(plot->poptions.linecolour));
   painter.setPen(QPen(color, plot->poptions.linewidth));
 
   const int example_length = 50 / pv.size();
@@ -1440,12 +1317,12 @@ void QtPlot::plotDataVectorExample(QPainter& painter, OptionPlot_cp plot)
 
   std::string unit_x = plot->evaluated->argument(0)->unit(),
       unit_y = plot->evaluated->argument(1)->unit();
-  if (vcross::util::unitsConvertible(unit_x, plot->poptions.vector_example_unit_x)) {
-    label_ex = vcross::util::unitConversion(example_x, unit_x, plot->poptions.vector_example_unit_x);
+  if (diutil::unitsConvertible(unit_x, plot->poptions.vector_example_unit_x)) {
+    label_ex = diutil::unitConversion(example_x, unit_x, plot->poptions.vector_example_unit_x);
     unit_x = plot->poptions.vector_example_unit_x;
   }
-  if (vcross::util::unitsConvertible(unit_y, plot->poptions.vector_example_unit_y)) {
-    label_ey = vcross::util::unitConversion(example_y, unit_y, plot->poptions.vector_example_unit_y);
+  if (diutil::unitsConvertible(unit_y, plot->poptions.vector_example_unit_y)) {
+    label_ey = diutil::unitConversion(example_y, unit_y, plot->poptions.vector_example_unit_y);
     unit_y = plot->poptions.vector_example_unit_y;
   }
 
@@ -1472,11 +1349,11 @@ void QtPlot::plotDataVectorExample(QPainter& painter, OptionPlot_cp plot)
   painter.drawText(x, bottom, label_y);
 }
 
-void QtPlot::plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArrow& pa, Values_cp av0, Values_cp av1)
+void QtPlot::plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArrow& pa, diutil::Values_cp av0, diutil::Values_cp av1)
 {
   METLIBS_LOG_SCOPE(LOGVAL(plot->name()));
 
-  const QColor color(vcross::util::QC(plot->poptions.linecolour));
+  const QColor color(diutil::QC(plot->poptions.linecolour));
   painter.setPen(QPen(color, plot->poptions.linewidth));
   painter.setBrush(color);
 
@@ -1485,14 +1362,13 @@ void QtPlot::plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArr
   const int xStep = std::max(density, 1);
   const bool xStepAuto = (density < 1);
 
-  const Values_cp z_values = plot->evaluated->z_values;
+  const diutil::Values_cp z_values = plot->evaluated->z_values;
   const std::vector<float>& distances = isTimeGraph() ? mTimeDistances
       : mCrossectionDistances;
 
   const char* H_COORD = horizontal(isTimeGraph());
-  const int ny = z_values->shape().length(Values::GEO_Z),
-      nx = av0->shape().length(H_COORD);
-  Values::ShapeIndex idx_z(z_values->shape()), idx_av0(av0->shape()), idx_av1(av1->shape());
+  const int ny = z_values->shape().length(diutil::Values::GEO_Z), nx = av0->shape().length(H_COORD);
+  diutil::Values::ShapeIndex idx_z(z_values->shape()), idx_av0(av0->shape()), idx_av1(av1->shape());
   float lastX = - 1;
   bool paintedX = false;
   for (int ix=0; ix<nx; ix += xStep) {
@@ -1510,16 +1386,16 @@ void QtPlot::plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArr
     idx_av0.set(H_COORD, ix);
     idx_av1.set(H_COORD, ix);
     for (int iy=0; iy<ny; iy += 1) {
-      idx_z.set(Values::GEO_Z, iy);
-      idx_av0.set(Values::GEO_Z, iy);
-      idx_av1.set(Values::GEO_Z, iy);
+      idx_z.set(diutil::Values::GEO_Z, iy);
+      idx_av0.set(diutil::Values::GEO_Z, iy);
+      idx_av1.set(diutil::Values::GEO_Z, iy);
       const float vy = z_values->value(idx_z);
       const float py = mAxisY->value2paint(vy);
       const bool paintThisY = mAxisY->legalPaint(py)
           and ((not xStepAuto) or (not paintedY) or (std::abs(py - lastY) >= autofactor*pa.size()));
       if (paintThisY) {
         const float wx = av0->value(idx_av0), wy = av1->value(idx_av1);
-        if (not (isnan(wx) or isnan(wy))) {
+        if (not (std::isnan(wx) or std::isnan(wy))) {
           pa.paint(painter, wx, wy, px, py);
           lastY = py;
           paintedY = true;
@@ -1541,19 +1417,18 @@ float QtPlot::absValue(OptionPlot_cp plot, int ix, int iy, bool timegraph)
   if (n == 0)
     return 0;
   const char* H_COORD = horizontal(timegraph);
-  Values::ShapeIndex idx_v0(plot->evaluated->values(0)->shape());
+  diutil::Values::ShapeIndex idx_v0(plot->evaluated->values(0)->shape());
   idx_v0.set(H_COORD, ix);
-  idx_v0.set(Values::GEO_Z, iy);
+  idx_v0.set(diutil::Values::GEO_Z, iy);
   float v = plot->evaluated->values(0)->value(idx_v0);
   if (n == 1)
     return v;
   v *= v;
   for (size_t i=1; i<n; ++i) {
-    Values::ShapeIndex idx_vi(plot->evaluated->values(i)->shape());
+    diutil::Values::ShapeIndex idx_vi(plot->evaluated->values(i)->shape());
     idx_vi.set(H_COORD, ix);
-    idx_vi.set(Values::GEO_Z, iy);
-    const float vi = plot->evaluated->values(i)->value(idx_vi);
-    v += vi*vi;
+    idx_vi.set(diutil::Values::GEO_Z, iy);
+    v += miutil::square(plot->evaluated->values(i)->value(idx_vi));
   }
   return sqrt(v);
 }
@@ -1563,12 +1438,12 @@ std::string QtPlot::formatExtremeAnnotationValue(float value, float y)
   std::string text = miutil::from_number(value) + " (";
 
   if (mAxisY->quantity() == vcross::detail::Axis::PRESSURE && mAxisY->label() == "FL") {
-    const double a_m = MetNo::Constants::ICAO_geo_altitude_from_pressure(y);
-    const double FL = MetNo::Constants::FL_from_geo_altitude(a_m);
+    const double a_m = miutil::constants::ICAO_geo_altitude_from_pressure(y);
+    const double FL = miutil::constants::FL_from_geo_altitude(a_m);
     text += "FL" + miutil::from_number(FL);
   } else {
-    if (mAxisY->quantity() == vcross::detail::Axis::ALTITUDE && mAxisY->label() == "Ft")
-      y *= MetNo::Constants::ft_per_m;
+    if ((mAxisY->quantity() == vcross::detail::Axis::ALTITUDE || mAxisY->quantity() == vcross::detail::Axis::HEIGHT) && mAxisY->label() == "Ft")
+      y *= miutil::constants::ft_per_m;
     text += miutil::from_number(y) + mAxisY->label();
   }
   return text + ")";
@@ -1578,16 +1453,15 @@ std::string QtPlot::plotDataExtremes(QPainter& painter, OptionPlot_cp plot)
 {
   METLIBS_LOG_SCOPE(LOGVAL(plot->name()));
 
-  const Values_cp z_values = plot->evaluated->z_values;
+  const diutil::Values_cp z_values = plot->evaluated->z_values;
   const std::vector<float>& distances = isTimeGraph() ? mTimeDistances
       : mCrossectionDistances;
   const char* H_COORD = horizontal(isTimeGraph());
 
   // step 1: loop through all values, find minimum / maximum visible value
 
-  const int ny = z_values->shape().length(Values::GEO_Z),
-      nx = z_values->shape().length(H_COORD);
-  Values::ShapeIndex idx_z(z_values->shape());
+  const int ny = z_values->shape().length(diutil::Values::GEO_Z), nx = z_values->shape().length(H_COORD);
+  diutil::Values::ShapeIndex idx_z(z_values->shape());
   bool have_max = false, have_min = false;
   float max_px = -1, max_py = -1, max_vy = 0, min_px = -1, min_py = -1, min_vy = 0;
   float max_v = 0, min_v = 0;
@@ -1600,14 +1474,14 @@ std::string QtPlot::plotDataExtremes(QPainter& painter, OptionPlot_cp plot)
 
     idx_z.set(H_COORD, ix);
     for (int iy=0; iy<ny; iy += 1) {
-      idx_z.set(Values::GEO_Z, iy);
+      idx_z.set(diutil::Values::GEO_Z, iy);
       const float vy = z_values->value(idx_z);
       const float py = mAxisY->value2paint(vy);
       if (not mAxisY->legalPaint(py))
         continue;
 
       const float v = absValue(plot, ix, iy, isTimeGraph());
-      if (isnan(v))
+      if (std::isnan(v))
         continue;
 
       if ((not have_max) or v > max_v) {
@@ -1630,11 +1504,11 @@ std::string QtPlot::plotDataExtremes(QPainter& painter, OptionPlot_cp plot)
   // step 2 draw cross for min, point for max
   std::string annotation;
   if (have_max or have_min) {
-    const QColor color(vcross::util::QC(plot->poptions.linecolour));
+    const QColor color(diutil::QC(plot->poptions.linecolour));
     painter.setPen(QPen(color, plot->poptions.linewidth));
     painter.setBrush(Qt::NoBrush);
-    
-    const float R = 9*plot->poptions.extremeSize, D = R*sqrt(2)/2;
+
+    const float R = 9*plot->poptions.extremeSize, D = R/sqrt(2);
     if (have_min) {
       painter.drawEllipse(QPointF(min_px, min_py), R, R);
       painter.drawLine(QPointF(min_px+D, min_py+D), QPointF(min_px-D, min_py-D));
@@ -1663,7 +1537,7 @@ void QtPlot::plotDataLine(QPainter& painter, const OptionLine& ol)
   }
 
   painter.save();
-  QPen pen(vcross::util::QC(colourOrContrast(ol.linecolour)), ol.linewidth);
+  QPen pen(diutil::QC(colourOrContrast(ol.linecolour)), ol.linewidth);
   vcross::util::setDash(pen, ol.linetype);
   painter.setPen(pen);
 
@@ -1673,7 +1547,7 @@ void QtPlot::plotDataLine(QPainter& painter, const OptionLine& ol)
 
   QPolygonF polyline;
   const int nx = ol.linevalues->shape().length(H_COORD);
-  Values::ShapeIndex ol_idx(ol.linevalues->shape());
+  diutil::Values::ShapeIndex ol_idx(ol.linevalues->shape());
   for (int ix=0; ix<nx; ++ix) {
     ol_idx.set(H_COORD, ix);
     const float vx = distances.at(ix), lv = ol.linevalues->value(ol_idx);

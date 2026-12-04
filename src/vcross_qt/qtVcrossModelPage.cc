@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QStringListModel>
 
-#include "vcross_modelpage.ui.h"
+#include "ui_vcross_modelpage.h"
 
 #define MILOGGER_CATEGORY "diana.VcrossAddPlotDialog"
 #include <miLogger/miLogging.h>
@@ -30,6 +30,10 @@ VcrossModelPage::VcrossModelPage(QWidget* parent)
       this, SLOT(checkComplete()));
   connect(ui->modelList, SIGNAL(activated(const QModelIndex&)),
       this, SLOT(listActivated()));
+}
+
+VcrossModelPage::~VcrossModelPage()
+{
 }
 
 void VcrossModelPage::setManager(vcross::QtManager_p vm)

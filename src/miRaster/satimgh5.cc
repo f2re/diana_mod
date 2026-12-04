@@ -1,7 +1,7 @@
 /*!
  libmiRaster - met.no hdf5 interface
 
- Copyright (C) 2006-2013 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -52,52 +52,34 @@
  * AUTHOR: SMHI, 2008-2009
  */
 
-#if HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "satimgh5.h"
-#include <tiffio.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
-#include <projects.h>
-#include <proj_api.h>
-#include <iostream>
-#include <fstream>
-#include <time.h>
-#include <sys/time.h>
-#include <dirent.h>
-#include <errno.h>
 
-// #define M_TIME 1
+#include "ImageCache.h"
 
-#include <puCtools/stat.h>
+#include <puTools/miStringFunctions.h>
 
-#include <miLogger/logger.h>
-#include <miLogger/LogHandler.h>
+#include <sstream>
 
 using namespace miutil;
-using namespace milogger;
 using namespace satimg;
-using namespace std;
 
-//#define DEBUGPRINT
+// #define DEBUGPRINT
+#define MILOGGER_CATEGORY "metno.satimgh5"
+#include "miLogger/miLogging.h"
 
-map<string, string> metno::satimgh5::hdf5map;
-map<float, int> metno::satimgh5::paletteMap;
-map <string,vector<float> > metno::satimgh5::calibrationTable;
-vector<int> metno::satimgh5::RPalette;
-vector<int> metno::satimgh5::GPalette;
-vector<int> metno::satimgh5::BPalette;
-map <string,string> metno::satimgh5::metadataMap;
-map<int, string> metno::satimgh5::paletteStringMap;
-
+std::map<std::string, std::string> metno::satimgh5::hdf5map;
+std::map<float, int> metno::satimgh5::paletteMap;
+std::map<std::string, std::vector<float>> metno::satimgh5::calibrationTable;
+std::vector<int> metno::satimgh5::RPalette;
+std::vector<int> metno::satimgh5::GPalette;
+std::vector<int> metno::satimgh5::BPalette;
+std::map<std::string, std::string> metno::satimgh5::metadataMap;
+std::map<int, std::string> metno::satimgh5::paletteStringMap;
 
 /*!
  TODO: Should check the metadata string and verify the format.
  */
-bool metno::satimgh5::validateChannelString(string& inputStr)
+bool metno::satimgh5::validateChannelString(std::string& inputStr)
 {
   return 1;
 }
@@ -112,31 +94,26 @@ bool metno::satimgh5::validateChannelString(string& inputStr)
 
  */
 
-herr_t metno::satimgh5::getDataForChannel(string& inputStr, string& data)
+herr_t metno::satimgh5::getDataForChannel(std::string& inputStr, std::string& data)
 {
+  METLIBS_LOG_SCOPE(LOGVAL(inputStr));
 
-#ifdef DEBUGPRINT
-  cerr << "getChannel::inputStr: " << inputStr << endl;
-#endif
-
-  vector<string> channels, channelParts;
+  std::vector<std::string> channels, channelParts;
 
   if (validateChannelString(inputStr)) {
-    if (inputStr.find(",")!= string::npos) {
-      channels = split(inputStr,",", true);
+    if (inputStr.find(",") != std::string::npos) {
+      channels = split(inputStr, ",", true);
     } else {
       channels.push_back(inputStr);
     }
 
     for (unsigned int i = 0; i < channels.size(); i++) {
-#ifdef DEBUGPRINT
-      cerr << "getChannel::channel: " << channels[i] << endl;
-#endif
-      if (channels[i].find("-") != string::npos) {
-        channelParts = split_protected(channels[i],'(', ')', "-", true);
+      METLIBS_LOG_DEBUG(channels[i]);
+      if (channels[i].find("-") != std::string::npos) {
+        channelParts = miutil::split_protected(channels[i], '(', ')', "-", true);
         if (channelParts.size() == 3) {
-          remove(channelParts[1],'(');
-          remove(channelParts[1],')');
+          remove(channelParts[1], '(');
+          remove(channelParts[1], ')');
           data += channelParts[1] + " ";
         }
       }
@@ -166,58 +143,55 @@ herr_t metno::satimgh5::getDataForChannel(string& inputStr, string& data)
 
  */
 
-herr_t metno::satimgh5::getDataForChannel(string inputStr, int chan,
-    string& chpath, string& chname, bool& chinvert, bool& subtract,
-    string& subchpath, string& subchname, bool& subchinvert,
-    bool& ch4co2corr, bool& subch4co2corr)
+herr_t metno::satimgh5::getDataForChannel(std::string inputStr, int chan, std::string& chpath, std::string& chname, bool& chinvert, bool& subtract,
+                                          std::string& subchpath, std::string& subchname, bool& subchinvert, bool& ch4co2corr, bool& subch4co2corr)
 {
 
-  vector<string> channels, channelParts, channelSplit, channelSplitParts,
-  channelNameParts, subChannelNameParts, nameSplit, nameSplitParts,
-  subNameSplitParts;
+  std::vector<std::string> channels, channelParts, channelSplit, channelSplitParts, channelNameParts, subChannelNameParts, nameSplit, nameSplitParts,
+      subNameSplitParts;
 
   chinvert = false;
 
   replace(inputStr, " ", "");
 
-  if (inputStr.find(",") != string::npos) {
+  if (inputStr.find(",") != std::string::npos) {
     channels = split(inputStr, ",", true);
   } else {
     channels.push_back(inputStr);
   }
 
   for (unsigned int i = 0; i < channels.size(); i++) {
-    if (channels[i].find("-") != string::npos) {
-      channelParts = split_protected(channels[i],'(', ')', "-", true);
-      if (to_int(channelParts[0],0) == chan) {
+    if (channels[i].find("-") != std::string::npos) {
+      channelParts = split_protected(channels[i], '(', ')', "-", true);
+      if (to_int(channelParts[0], 0) == chan) {
         // check if subtract
-        if (channelParts[1].find("(") != string::npos && channelParts[1].find(")") != string::npos) {
+        if (channelParts[1].find("(") != std::string::npos && channelParts[1].find(")") != std::string::npos) {
           subtract = true;
-          replace(channelParts[1],"(", "");
-          replace(channelParts[1],")", "");
-          channelSplit = split(channelParts[1],"-", true);
+          replace(channelParts[1], "(", "");
+          replace(channelParts[1], ")", "");
+          channelSplit = split(channelParts[1], "-", true);
 
           // check invert
-          if (channelSplit[0].find("i") != string::npos) {
+          if (channelSplit[0].find("i") != std::string::npos) {
             chinvert = true;
           } else {
             chinvert = false;
           }
 
-          if (channelSplit[1].find("i") != string::npos) {
+          if (channelSplit[1].find("i") != std::string::npos) {
             subchinvert = true;
           } else {
             subchinvert = false;
           }
 
           // Check co2corr
-          if (channelSplit[0].find("4r") != string::npos) {
+          if (channelSplit[0].find("4r") != std::string::npos) {
             ch4co2corr = true;
           } else {
             ch4co2corr = false;
           }
 
-          if (channelSplit[1].find("4r") != string::npos) {
+          if (channelSplit[1].find("4r") != std::string::npos) {
             subch4co2corr = true;
           } else {
             subch4co2corr = false;
@@ -229,14 +203,14 @@ herr_t metno::satimgh5::getDataForChannel(string inputStr, int chan,
           subchinvert = false;
 
           // Check invert
-          if (channelParts[1].find("i") != string::npos) {
+          if (channelParts[1].find("i") != std::string::npos) {
             chinvert = true;
           } else {
             chinvert = false;
           }
 
           // Check co2corr
-          if (channelParts[1].find("4r") != string::npos) {
+          if (channelParts[1].find("4r") != std::string::npos) {
             ch4co2corr = true;
           } else {
             ch4co2corr = false;
@@ -244,38 +218,31 @@ herr_t metno::satimgh5::getDataForChannel(string inputStr, int chan,
         }
 
         // extract path and name
-        if (channelParts[2].find("(") != string::npos && channelParts[2].find(")") != string::npos
-            && subtract == true) {
-          replace(channelParts[2],"(", "");
-          replace(channelParts[2],")", "");
-          nameSplit = split(channelParts[2],"-", true);
+        if (channelParts[2].find("(") != std::string::npos && channelParts[2].find(")") != std::string::npos && subtract == true) {
+          replace(channelParts[2], "(", "");
+          replace(channelParts[2], ")", "");
+          nameSplit = split(channelParts[2], "-", true);
           nameSplitParts = split(nameSplit[0], ":", true);
-          subNameSplitParts = split(nameSplit[1],":", true);
+          subNameSplitParts = split(nameSplit[1], ":", true);
           chpath = nameSplitParts[0];
           chname = nameSplitParts[1];
           subchpath = subNameSplitParts[0];
           subchname = subNameSplitParts[1];
 
-        } else if ((channelParts[2].find(":") != string::npos) && (subtract == false)) {
-          nameSplit = split(channelParts[2],":", true);
-		  // We may have more than one level of groups
-		  // The chpath is construted as <group1>:<group2>:...<groupn>
-		  // the last is the chname
-		  for (int i = 0; i < nameSplit.size(); i++)
-		  {
-			  if (i == nameSplit.size() - 1)
-			  {
-				  chname = nameSplit[i];
-			  }
-			  else if (i == nameSplit.size() - 1)
-			  {
-				  chpath += nameSplit[i];
-			  }
-			  else
-			  {
-				  chpath += nameSplit[i] + ":";
-			  }
-		  } // end for
+        } else if ((channelParts[2].find(":") != std::string::npos) && (subtract == false)) {
+          nameSplit = split(channelParts[2], ":", true);
+          // We may have more than one level of groups
+          // The chpath is construted as <group1>:<group2>:...<groupn>
+          // the last is the chname
+          for (size_t i = 0; i < nameSplit.size(); i++) {
+            if (i == nameSplit.size() - 1) {
+              chname = nameSplit[i];
+            } else if (i == nameSplit.size() - 1) {
+              chpath += nameSplit[i];
+            } else {
+              chpath += nameSplit[i] + ":";
+            }
+          } // end for
 
         } else {
           chpath = "";
@@ -292,22 +259,14 @@ herr_t metno::satimgh5::getDataForChannel(string inputStr, int chan,
 /**
  * Check the type of a dataset
  */
-hid_t metno::satimgh5::checkType(hid_t dataset, string name)
+hid_t metno::satimgh5::checkType(hid_t dataset, std::string name)
 {
-  hid_t dset;
-  hid_t dtype;
-  hid_t dclass;
-  herr_t status;
-  hid_t result;
+  hid_t dset = H5Dopen2(dataset, name.c_str(), H5P_DEFAULT);
+  hid_t dtype = H5Dget_type(dset);
+  hid_t result = H5Tget_class(dtype);
 
-  dset = H5Dopen2(dataset, name.c_str(),H5P_DEFAULT);
-  dtype = H5Dget_type(dset);
-  dclass = H5Tget_class(dtype);
-
-  result = dclass;
-
-  status = H5Tclose(dtype);
-  status = H5Dclose(dset);
+  H5Tclose(dtype);
+  H5Dclose(dset);
 
   return result;
 }
@@ -315,37 +274,26 @@ hid_t metno::satimgh5::checkType(hid_t dataset, string name)
 /**
  * Reads the imagedata of the HDF5 file with the help of metadata read in HDF5_head_diana
  */
-int metno::satimgh5::HDF5_read_diana(const string& infile,
-    unsigned char *image[], float *orgimage[], int nchan, int chan[],
-    dihead &ginfo)
+int metno::satimgh5::HDF5_read_diana(const std::string& infile, unsigned char* image[], float* orgimage[], int nchan, int chan[], dihead& ginfo)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::HDF5_read_diana" << endl;
-#endif
+  METLIBS_LOG_TIME();
 
   int pal = 0;
-  string chpath = "";
-  string chname = "";
+  std::string chpath = "";
+  std::string chname = "";
   bool chinvert = false;
   bool subtract = false;
   bool subch4co2corr = false;
   bool ch4co2corr = false;
-  string subchpath = "";
-  string subchname = "";
+  std::string subchpath = "";
+  std::string subchname = "";
   bool subchinvert = false;
   H5G_stat_t statbuf;
   hid_t group;
   hid_t subgroup;
   hid_t file;
-  herr_t res = 0;
-  herr_t status = 0;
-  float **float_data;
-  float **float_data_sub;
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
+  float** float_data;
+  float** float_data_sub;
 
   // If no channels, return
   if (nchan == 0) {
@@ -366,15 +314,15 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
    * in function main process.
    */
   for (int i = 0; i < nchan; i++) {
-    image[i] = new unsigned char[ginfo.xsize*ginfo.ysize];
-    for (unsigned int j = 0; j < ginfo.xsize*ginfo.ysize; j++) {
+    image[i] = new unsigned char[ginfo.xsize * ginfo.ysize];
+    for (unsigned int j = 0; j < ginfo.xsize * ginfo.ysize; j++) {
       image[i][j] = 0;
     }
   }
 
   for (int i = 0; i < nchan; i++) {
-    orgimage[i] = new float[ginfo.xsize*ginfo.ysize];
-    for (unsigned int j = 0; j < ginfo.xsize*ginfo.ysize; j++) {
+    orgimage[i] = new float[ginfo.xsize * ginfo.ysize];
+    for (unsigned int j = 0; j < ginfo.xsize * ginfo.ysize; j++) {
       orgimage[i][j] = -32000.0;
     }
   }
@@ -384,13 +332,15 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
    * /tmp-cacheFilePath
    * will put temporary files in /tmp
    */
-  string tmpFilePath = "";
+  std::string tmpFilePath = "";
   if (metadataMap.count("cacheFilePath"))
-	tmpFilePath = metadataMap["cacheFilePath"];
-  string filePath = tmpFilePath;
-  // TODO, check if correct!!!
-  string cacheFileName = from_number(nchan) + "_" + from_number(ginfo.hdf5type) +
-    ginfo.channel + infile.substr(infile.rfind("/") + 1,infile.length() - (infile.rfind("/") + 1));
+    tmpFilePath = metadataMap["cacheFilePath"];
+  else {
+    if (getenv("DIANA_TMP") != NULL) {
+      tmpFilePath = getenv("DIANA_TMP");
+    }
+  }
+
   bool haveCachedImage = false;
 
   /* Check if metadata contains
@@ -400,266 +350,120 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
    */
   bool cloudTopTemperature = false;
   if (metadataMap.count("cloudTopTemperature"))
-	cloudTopTemperature = (metadataMap["cloudTopTemperature"] == "true");
+    cloudTopTemperature = (metadataMap["cloudTopTemperature"] == "true");
 
-  tmpFilePath += string("/") + from_number(ginfo.hdf5type) + ginfo.channel
-  + ginfo.time.isoTime();
-  for (int j=0; j<nchan; j++)
-    tmpFilePath += from_number(chan[j]);
-
-  remove(tmpFilePath,' ');
-  remove(tmpFilePath,':');
-  remove(tmpFilePath,'-');
-
-
+  std::string file_name = infile.substr(infile.rfind("/") + 1);
+  // A hdf5 image may have more than one channel
+  std::string channelinfo = ginfo.channelinfo;
+  // Replace : with _
+  miutil::replace(channelinfo, ':', '_');
+  file_name += channelinfo;
   ImageCache* mImageCache = ImageCache::getInstance();
-
-#if 0
-  if (!mImageCache->getFromCache(cacheFileName, (uint8_t*)image)) {
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  cerr << "metno::satimgh5::HDF5_read_diana, Cached image read in: " << s << endl;
-#endif
+  /* TBD: Don't cache if orgimage, problem writing/reading float array to/from diask */
+  if (ginfo.hdf5type == radar || (!cloudTopTemperature)) {
+    if (mImageCache->getFromCache(file_name, (uint8_t*)image[0])) {
       haveCachedImage = true;
       /* Return if the file is a radar file or if we
        * don't need the cloud top temperature
        */
-      if (ginfo.hdf5type == radar || (!cloudTopTemperature))
-        return pal;
-  }
-#endif
-
-#if 1
-  // If cacheFilePath is set, look for a cached copy of the image
-  if (tmpFilePath != "") {
-    /* Remove cached files older than a certain time
-     * specified in metadataMap["cacheFileKeepTime"]
-     */
-    pu_struct_stat st;
-
-    unsigned char isFile =0x8;
-    DIR *dp;
-    struct dirent *dirp;
-    if((dp  = opendir(filePath.c_str())) == NULL) {
-        //cerr << "Cannot open: " << filePath << endl;
-    } else {
-      string fullPath;
-      // Get keeptime, if not found set it to 1 day
-      int keepTime = to_int(metadataMap["cacheFileKeepTime"],3600*24);
-      while ((dirp = readdir(dp)) != NULL) {
-        //cerr << dirp->d_name << endl;
-        if (1) {
-          fullPath = filePath + string("/") + string(dirp->d_name);
-          if (pu_stat(fullPath.c_str(), &st) == 0) {
-            //cerr << fullPath << " atim: " << st.st_atime << " mtime: " << st.st_mtime <<" ctime: " << st.st_ctime<< endl;
-            if(time(NULL) - st.st_atime > keepTime) {
-              cerr << "file: " << fullPath << " is older than "
-              << keepTime << " seconds, removing" << endl;
-              if( remove(fullPath.c_str()) != 0 )
-                cerr << "Error deleting file" << endl;
-            }
-          } else
-            if(errno == EACCES)
-              cerr <<"EACCES"<< endl;
-            else if (errno == EBADF)
-              cerr <<"EBADF"<< endl;
-            else if (errno == EFAULT)
-              cerr <<"EFAULT"<< endl;
-            else if (errno == ENOENT)
-              cerr <<"ENOENT"<< endl;
-            else if (errno == ENOTDIR)
-              cerr <<"ENOTDIR"<< endl;
-            else
-              cerr <<"Unknown"<< endl;
-        }
-      }
-      closedir(dp);
-    }
-
-    /* Add the tmpFileName to the tmpFilePath
-     * Example file name:
-     * /tmp/2329i20090225113009012
-     * Broken down filename:
-     * 2 - hdf5type
-     * 329i - channels in product
-     * 20090225113009 - date
-     * 012 - channels in file
-     */
-    tmpFilePath += string("/") + from_number(ginfo.hdf5type) + string(ginfo.channel)
-    + ginfo.time.isoTime();
-    for (int j=0; j<nchan; j++)
-      tmpFilePath += from_number(chan[j]);
-
-    remove(tmpFilePath,' ');
-    remove(tmpFilePath,':');
-    remove(tmpFilePath,'-');
-
-    ifstream in(tmpFilePath.c_str(), ios::in | ios::binary);
-
-    if (!in) {
-#ifdef DEBUGPRINT
-      cerr << "Cannot open input file: " << tmpFilePath << endl;
-#endif
-    } else {
-#ifdef DEBUGPRINT
-      cerr << "File: " << tmpFilePath << endl;
-#endif
-      try
-      {
-        double num;
-        int length;
-
-        in.seekg(0,ios::end);
-        length = in.tellg();
-        in.seekg(0, ios::beg);
-#ifdef DEBUGPRINT
-        cerr << "length of data in file: " << length << endl;
-#endif
-        for(int i=0;i<nchan;i++)
-          in.read((char*)image[i], length/nchan);
-      }
-      catch (exception& e)
-      {
-        cerr << "exception caught: " << e.what() << endl;
-      }
-      in.close();
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_read_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "Cached image read in: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-      haveCachedImage = true;
-
-      /* Return if the file is a radar file or if we
-       * don't need the cloud top temperature
-       */
-      if (ginfo.hdf5type == radar || (!cloudTopTemperature))
-        return pal;
+      return pal;
     }
   }
-
-#endif
 
   file = H5Fopen(infile.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
 
   // Loop through all channels
   for (int q = 0; q < nchan; q++) {
-    res = getDataForChannel(ginfo.channelinfo, chan[q], chpath, chname,
-        chinvert, subtract, subchpath, subchname, subchinvert, ch4co2corr,
-        subch4co2corr);
+    getDataForChannel(ginfo.channelinfo, chan[q], chpath, chname, chinvert, subtract, subchpath, subchname, subchinvert, ch4co2corr, subch4co2corr);
 
-#ifdef DEBUGPRINT
-    cerr << "metno::satimgh5::HDF5_read_diana: ginfo.channelinfo: " << ginfo.channelinfo << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chan[q]: " << chan[q] << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chpath: " << chpath << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chname: " << chname << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chinvert: " << chinvert << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: subtract: " << subtract << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: subchpath: " << subchpath << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: subchname: " << subchname << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: subchinvert: " << subchinvert << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: ginfo.xsize : " << ginfo.xsize << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: ginfo.ysize : " << ginfo.ysize << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: ch4co2corr : " << ch4co2corr << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: subch4co2corr : " << subch4co2corr << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chpath.c_str()" << chpath << endl;
-    cerr << "metno::satimgh5::HDF5_read_diana: chname.c_str()" << chname << endl;
-#endif
+    METLIBS_LOG_DEBUG("ginfo.channelinfo: " << ginfo.channelinfo);
+    METLIBS_LOG_DEBUG("chan[q]: " << chan[q]);
+    METLIBS_LOG_DEBUG("chpath: " << chpath);
+    METLIBS_LOG_DEBUG("chname: " << chname);
+    METLIBS_LOG_DEBUG("chinvert: " << chinvert);
+    METLIBS_LOG_DEBUG("subtract: " << subtract);
+    METLIBS_LOG_DEBUG("subchpath: " << subchpath);
+    METLIBS_LOG_DEBUG("subchname: " << subchname);
+    METLIBS_LOG_DEBUG("subchinvert: " << subchinvert);
+    METLIBS_LOG_DEBUG("ginfo.xsize : " << ginfo.xsize);
+    METLIBS_LOG_DEBUG("ginfo.ysize : " << ginfo.ysize);
+    METLIBS_LOG_DEBUG("ch4co2corr : " << ch4co2corr);
+    METLIBS_LOG_DEBUG("subch4co2corr : " << subch4co2corr);
+    METLIBS_LOG_DEBUG("chpath.c_str()" << chpath);
+    METLIBS_LOG_DEBUG("chname.c_str()" << chname);
 
     // first, we must check if channel path contains ":"
-	vector<string> chpathSplit;
-	if(chpath.find(":") != string::npos)
-	{
-		chpathSplit = split(chpath,":", true);
-	}
-	else
-	{
-		// One level of groups
-		chpathSplit.push_back(chpath);
-	}
-	if (chpathSplit[0].length() > 0) {
-		H5Gget_objinfo(file, chpathSplit[0].c_str(), FALSE, &statbuf);
-	} else {
-		H5Gget_objinfo(file, chname.c_str(), FALSE, &statbuf);
-	}
+    std::vector<std::string> chpathSplit;
+    if (chpath.find(":") != std::string::npos) {
+      chpathSplit = split(chpath, ":", true);
+    } else {
+      // One level of groups
+      chpathSplit.push_back(chpath);
+    }
+    if (chpathSplit[0].length() > 0) {
+      H5Gget_objinfo(file, chpathSplit[0].c_str(), false, &statbuf);
+    } else {
+      H5Gget_objinfo(file, chname.c_str(), false, &statbuf);
+    }
 
     if (statbuf.type == H5G_GROUP) {
-#ifdef DEBUGPRINT
-      cerr << "READ FOUND GROUP" << endl;
-#endif
-      group = H5Gopen2(file, chpathSplit[0].c_str(),H5P_DEFAULT);
+      METLIBS_LOG_DEBUG("READ FOUND GROUP");
+      group = H5Gopen2(file, chpathSplit[0].c_str(), H5P_DEFAULT);
 
       if (group >= 0) {
-		  // Check if group in groups
-		  if (chpathSplit.size() > 1)
-		  {
-			  // This should be a subgroup
-			  int j = 1;
-			  while ((statbuf.type == H5G_GROUP) && (j < chpathSplit.size()))
-			  {
-				chpath = chpathSplit[j];
-#ifdef DEBUGPRINT
-				cerr << "chpath: " << chpath << endl;
-#endif
-				H5Gget_objinfo(group, chpath.c_str(), FALSE, &statbuf);
-				if (statbuf.type == H5G_GROUP)
-				{
-					subgroup = H5Gopen2(group, chpath.c_str(),H5P_DEFAULT);
-					if (subgroup >= 0) {
-						status = H5Gclose(group);
-						group = subgroup;
-					}
-					j++;
-				}
-			  }
-			  // Here we should have a data set
-			  H5Gget_objinfo(group, chname.c_str(), FALSE, &statbuf);
-#ifdef DEBUGPRINT
-				cerr << "READ FOUND DATASET INSIDE SUBGROUP" << endl;
-#endif
-		  }
-		  else
-		  {
-			  H5Gget_objinfo(group, chname.c_str(), FALSE, &statbuf);
-		  }
+        // Check if group in groups
+        if (chpathSplit.size() > 1) {
+          // This should be a subgroup
+          size_t j = 1;
+          while ((statbuf.type == H5G_GROUP) && (j < chpathSplit.size())) {
+            chpath = chpathSplit[j];
+            METLIBS_LOG_DEBUG("chpath: " << chpath);
+            H5Gget_objinfo(group, chpath.c_str(), false, &statbuf);
+            if (statbuf.type == H5G_GROUP) {
+              subgroup = H5Gopen2(group, chpath.c_str(), H5P_DEFAULT);
+              if (subgroup >= 0) {
+                H5Gclose(group);
+                group = subgroup;
+              }
+              j++;
+            }
+          }
+          // Here we should have a data set
+          H5Gget_objinfo(group, chname.c_str(), false, &statbuf);
+          METLIBS_LOG_DEBUG("READ FOUND DATASET INSIDE SUBGROUP");
+        } else {
+          H5Gget_objinfo(group, chname.c_str(), false, &statbuf);
+        }
 
         if (statbuf.type == H5G_DATASET) {
-#ifdef DEBUGPRINT
-          cerr << "READ FOUND DATASET INSIDE GROUP" << endl;
-#endif
+          METLIBS_LOG_DEBUG("READ FOUND DATASET INSIDE GROUP");
           if (checkType(group, chname) == H5T_INTEGER) {
-#ifdef DEBUGPRINT
-            cerr << "H5T_INTEGER FOUND" << endl;
-            cerr << "READ FOUND DATASET INSIDE GROUP OF TYPE INTEGER" << endl;
-#endif
+            METLIBS_LOG_DEBUG("H5T_INTEGER FOUND");
+            METLIBS_LOG_DEBUG("READ FOUND DATASET INSIDE GROUP OF TYPE INTEGER");
             // Initialize array for data retrieval
             float_data = new float*[ginfo.xsize];
             float_data[0] = new float[ginfo.xsize * ginfo.ysize];
 
-            for (unsigned int i=1; i<ginfo.xsize; i++)
+            for (unsigned int i = 1; i < ginfo.xsize; i++)
               float_data[i] = float_data[0] + i * ginfo.ysize;
 
             // If channel is 4r, then co2 correct it else just read it
             if (ch4co2corr)
               co2corr_bt39(ginfo, group, float_data, chinvert, q);
             else
-              readDataFromDataset(ginfo, group, chpath, chname, chinvert,
-                  float_data, q, orgimage, cloudTopTemperature, haveCachedImage);
+              readDataFromDataset(ginfo, group, chpath, chname, chinvert, float_data, q, orgimage, cloudTopTemperature, haveCachedImage);
 
             /* If the channelinfo contains:
              * 0-(10-9)-(image10:image_data-image9:image_data)
              * 10-9 - will subtract 9 from 10.
              */
             if (subtract) {
-			  int firstmin = 0;
-			  if (hdf5map.count(string("min_") + from_number(q)))
-				firstmin = to_int(hdf5map[string("min_") + from_number(q)]);
-			  int firstmax = 0;
-			  if (hdf5map.count(string("max_") + from_number(q)))
-				firstmax = to_int(hdf5map[string("max_") + from_number(q)]);
+              int firstmin = 0;
+              if (hdf5map.count(std::string("min_") + from_number(q)))
+                firstmin = to_int(hdf5map[std::string("min_") + from_number(q)]);
+              int firstmax = 0;
+              if (hdf5map.count(std::string("max_") + from_number(q)))
+                firstmax = to_int(hdf5map[std::string("max_") + from_number(q)]);
 
               /* Save the channel path as chan_q
                * chan_q is used to extract channel specific settings from
@@ -668,34 +472,31 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
                * channelinfo=0-(10-9)-(image10:image_data-image9:image_data) =>
                * image10_image_data_image9_image_data
                */
-              hdf5map[string("chan_") + from_number(q)] = chpath + string("_") + chname + string("_")
-              + subchpath + string("_") + subchname;
-              status = H5Gclose(group);
-              group = H5Gopen2(file, subchpath.c_str(),H5P_DEFAULT);
+              hdf5map[std::string("chan_") + from_number(q)] = chpath + std::string("_") + chname + std::string("_") + subchpath + std::string("_") + subchname;
+              H5Gclose(group);
+              group = H5Gopen2(file, subchpath.c_str(), H5P_DEFAULT);
               float_data_sub = new float*[ginfo.xsize];
               float_data_sub[0] = new float[ginfo.xsize * ginfo.ysize];
 
               // Initialize array for second channel
-              for (unsigned int i=1; i<ginfo.xsize; i++)
+              for (unsigned int i = 1; i < ginfo.xsize; i++)
                 float_data_sub[i] = float_data_sub[0] + i * ginfo.ysize;
 
               // Same procedure as for the first channel
               if (subch4co2corr)
                 co2corr_bt39(ginfo, group, float_data_sub, subchinvert, q);
               else
-                readDataFromDataset(ginfo, group, subchpath, subchname,
-                    subchinvert, float_data_sub, q, orgimage,
-                    cloudTopTemperature, haveCachedImage);
-			  int secondmin = 0;
-			  if (hdf5map.count(string("min_") + from_number(q)))
-				secondmin = to_int(hdf5map[string("min_") + from_number(q)]);
-			  int secondmax = 0;
-			  if (hdf5map.count(string("max_") + from_number(q)))
-				secondmax = to_int(hdf5map[string("max_") + from_number(q)]);
+                readDataFromDataset(ginfo, group, subchpath, subchname, subchinvert, float_data_sub, q, orgimage, cloudTopTemperature, haveCachedImage);
+              int secondmin = 0;
+              if (hdf5map.count(std::string("min_") + from_number(q)))
+                secondmin = to_int(hdf5map[std::string("min_") + from_number(q)]);
+              int secondmax = 0;
+              if (hdf5map.count(std::string("max_") + from_number(q)))
+                secondmax = to_int(hdf5map[std::string("max_") + from_number(q)]);
 
               // Compute min/max for the subtracted picture
-              hdf5map[string("min_") + from_number(q)] = from_number(firstmin - secondmax);
-              hdf5map[string("max_") + from_number(q)] = from_number(firstmax - secondmin);
+              hdf5map[std::string("min_") + from_number(q)] = from_number(firstmin - secondmax);
+              hdf5map[std::string("max_") + from_number(q)] = from_number(firstmax - secondmin);
 
               // Subtract the channel, the result goes into float_data
               subtractChannels(float_data, float_data_sub);
@@ -708,42 +509,33 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
                * channelinfo=0-1-image1:image_data =>
                * hdf5map[chan_0]=image1_image_data
                */
-              hdf5map[string("chan_") + from_number(q)] = chpath + string("_") + chname;
+              hdf5map[std::string("chan_") + from_number(q)] = chpath + std::string("_") + chname;
             }
 
             // Return the already cached image
             if (haveCachedImage) {
-#ifdef DEBUGPRINT
-              cerr << "Image is already cached" << endl;
-#endif
+              METLIBS_LOG_DEBUG("Image is already cached");
             } else if (ginfo.hdf5type == radar) {
-#ifdef DEBUGPRINT
-              cerr << "RADAR IMAGE" << endl;
-#endif
+              METLIBS_LOG_DEBUG("RADAR IMAGE");
               makeImage(image, float_data);
             } else {
-#ifdef DEBUGPRINT
-              cerr << "SATELLITE IMAGE" << endl;
-#endif
+              METLIBS_LOG_DEBUG("SATELLITE IMAGE");
               makeImage(image, float_data, q);
             }
             delete[] float_data[0];
             delete[] float_data;
 
           } else if (checkType(group, chname) == H5T_FLOAT) {
-#ifdef DEBUGPRINT
-            cerr << "READ FOUND DATASET INSIDE GROUP OF TYPE FLOAT" << endl;
-#endif
+            METLIBS_LOG_DEBUG("READ FOUND DATASET INSIDE GROUP OF TYPE FLOAT");
             // Initialize array
             float_data = new float*[ginfo.xsize];
             float_data[0] = new float[ginfo.xsize * ginfo.ysize];
 
-            for (unsigned int i=1; i<ginfo.xsize; i++)
+            for (unsigned int i = 1; i < ginfo.xsize; i++)
               float_data[i] = float_data[0] + i * ginfo.ysize;
 
             // Read dataset, radar style
-            readDataFromDataset(ginfo, group, chpath, chname, chinvert,
-                float_data, q);
+            readDataFromDataset(ginfo, group, chpath, chname, chinvert, float_data, q);
 
             makeImage(image, float_data);
 
@@ -751,26 +543,20 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
             delete[] float_data;
 
           } else {
-#ifdef DEBUGPRINT
-            cerr << "int metno::satimgh5::HDF5_read_diana UNKNOWN dataset class" << endl;
-#endif
+            METLIBS_LOG_WARN("UNKNOWN dataset class");
           }
-
         }
       }
-      status = H5Gclose(group);
+      H5Gclose(group);
     } else if (statbuf.type == H5G_DATASET) {
-#ifdef DEBUGPRINT
-      cerr << "READ FOUND DATASET" << endl;
-#endif
+      METLIBS_LOG_DEBUG("READ FOUND DATASET");
       float_data = new float*[ginfo.xsize];
       float_data[0] = new float[ginfo.xsize * ginfo.ysize];
 
-      for (unsigned int i=1; i<ginfo.xsize; i++)
+      for (unsigned int i = 1; i < ginfo.xsize; i++)
         float_data[i] = float_data[0] + i * ginfo.ysize;
 
-      readDataFromDataset(ginfo, file, "", chname, chinvert, float_data, q,
-          orgimage, cloudTopTemperature, haveCachedImage);
+      readDataFromDataset(ginfo, file, "", chname, chinvert, float_data, q, orgimage, cloudTopTemperature, haveCachedImage);
 
       // Do not overwrite the image if it was cached
       if (!haveCachedImage)
@@ -781,60 +567,11 @@ int metno::satimgh5::HDF5_read_diana(const string& infile,
     }
   }
 
-  status = H5Fclose(file);
-  // If cacheFilePath is set, save a copy of the image
-
-  // << tmpFilePath << endl;
-  if (!mImageCache->getFromCache(cacheFileName, (uint8_t*)image)) {
-    //cerr << "Faile to put in cache" << endl;
+  H5Fclose(file);
+  /* TBD: Don't cache if orgimage, problem writing/reading float array to/from diask */
+  if (ginfo.hdf5type == radar || (!cloudTopTemperature)) {
+    mImageCache->putInCache(file_name, (uint8_t*)image[0], ginfo.xsize * ginfo.ysize * nchan);
   }
-  //  mImageCache.putInCache(file, (uint8_t*)image[0], ginfo.xsize*ginfo.ysize*nchan);
-#if 1
-if (tmpFilePath != "") {
-    // Set everything created to 0666
-    umask (0);
-    pu_struct_stat st;
-    if(pu_stat(filePath.c_str(),&st) != 0) {
-      // Create the temporary directory if it's not there
-      vector<string> filePathParts = split(filePath,"/",true);
-      string realFilePath;
-      for(unsigned int j=0;j<filePathParts.size();j++) {
-        realFilePath += "/" + filePathParts[j];
-        if(pu_stat(realFilePath.c_str(),&st) != 0) {
-          cerr << "Creating directory: " << realFilePath;
-#ifdef __MINGW32__
-          if(mkdir(realFilePath.c_str()) != 0)
-#else
-          if(mkdir(realFilePath.c_str(), 0777) != 0)
-#endif
-            cerr << " ERROR" << endl;
-          else
-            cerr << " SUCCESS" << endl;
-        }
-      }
-    }
-    ofstream out(tmpFilePath.c_str(), ios::out | ios::binary);
-
-    if (!out) {
-#ifdef DEBUGPRINT
-      cerr << "Cannot open file.\n";
-#endif
-    } else {
-      for (int i=0; i<nchan; i++)
-        for (unsigned int j=0; j<ginfo.xsize*ginfo.ysize; j++)
-          out.put(image[i][j]);
-      out.close();
-    }
-  }
-#endif
-
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_read_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "Image read in: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
   return pal;
 }
 
@@ -842,23 +579,22 @@ if (tmpFilePath != "") {
  * Subtracts all the values from int_data with the values from int_data_sub.
  * The result is placed in float_data
  */
-int metno::satimgh5::subtractChannels(float* float_data[],
-    float* float_data_sub[])
+int metno::satimgh5::subtractChannels(float* float_data[], float* float_data_sub[])
 {
   int xsize = 0;
   if (hdf5map.count("xsize"))
-	  xsize= to_int(hdf5map["xsize"],0);
+    xsize = to_int(hdf5map["xsize"], 0);
   int ysize = 0;
   if (hdf5map.count("ysize"))
-	ysize = to_int(hdf5map["ysize"],0);
+    ysize = to_int(hdf5map["ysize"], 0);
   float nodata = -32000.0;
   if (hdf5map.count("nodata"))
-	  nodata = to_float(hdf5map["nodata"]);
+    nodata = to_float(hdf5map["nodata"]);
   /*float min = 32000.0;
    float max = -32000.0;*/
 
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
+  for (int i = 0; i < xsize; i++) {
+    for (int j = 0; j < ysize; j++) {
       if ((float_data[i][j] == nodata) || (float_data_sub[i][j] == nodata)) {
         float_data[i][j] = -32000.0;
       } else {
@@ -872,10 +608,10 @@ int metno::satimgh5::subtractChannels(float* float_data[],
   }
 
   /*#ifdef DEBUGPRINT
-   cerr << "Submin: " << min << " Submax: " << max << endl;
+   std::cerr << "Submin: " << min << " Submax: " << max << std::endl;
    #endif
-   hdf5map[string("submin")] = string(min);
-   hdf5map[string("submax")] = string(max);*/
+   hdf5map[std::string("submin")] = std::string(min);
+   hdf5map[std::string("submax")] = std::string(max);*/
 
   return 0;
 }
@@ -885,14 +621,11 @@ int metno::satimgh5::subtractChannels(float* float_data[],
  */
 int metno::satimgh5::getPaletteStep(float value)
 {
-  int step=0;
-  for (map<float,int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++) {
+  int step = 0;
+  for (std::map<float, int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++) {
     if (value < p->first) {
       break;
     }
-#ifdef DEBUGPRINT
-//  cerr <<  " step: " << step << endl;
-#endif
     step++;
   }
   return step;
@@ -901,60 +634,57 @@ int metno::satimgh5::getPaletteStep(float value)
 /**
  * Process data from int_data and places it in channel 0 of the image array
  */
-int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[])
+int metno::satimgh5::makeImage(unsigned char* image[], float* float_data[])
 {
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
+  METLIBS_LOG_TIME();
+
   int k = 0;
   //  int intToChar = 65535/255;
   int xsize = 0;
   if (hdf5map.count("xsize"))
-	  xsize = to_int(hdf5map["xsize"],0);
+    xsize = to_int(hdf5map["xsize"], 0);
   int ysize = 0;
   if (hdf5map.count("ysize"))
-	ysize = to_int(hdf5map["ysize"],0);
-  float gain=1.0;
+    ysize = to_int(hdf5map["ysize"], 0);
+  float gain = 1.0;
   if (hdf5map.count("gain"))
-	gain = to_float(hdf5map["gain"]);
-  float offset=0;
+    gain = to_float(hdf5map["gain"]);
+  float offset = 0;
   if (hdf5map.count("offset"))
-	offset = to_float(hdf5map["offset"]);
-  int nodata=255;
+    offset = to_float(hdf5map["offset"]);
+  int nodata = 255;
   if (hdf5map.count("nodata"))
-	nodata = to_int(hdf5map["nodata"],255);
-  int noofcl=255;
+    nodata = to_int(hdf5map["nodata"], 255);
+  int noofcl = 255;
   if (hdf5map.count("noofcl"))
-	noofcl=to_int(hdf5map["noofcl"],255);
-  bool isBorder=false;
+    noofcl = to_int(hdf5map["noofcl"], 255);
+  bool isBorder = false;
   if (hdf5map.count("isBorder"))
-	isBorder = (hdf5map["isBorder"] == "true");
-  bool isPalette=false;
+    isBorder = (hdf5map["isBorder"] == "true");
+  bool isPalette = false;
   if (hdf5map.count("palette"))
-	isPalette = (hdf5map["palette"] == "true");
-  int borderColour=255;
+    isPalette = (hdf5map["palette"] == "true");
+  int borderColour = 255;
   if (hdf5map.count("border"))
-	borderColour=to_int(hdf5map["border"],255);
-#ifdef DEBUGPRINT
-  if(isBorder)
-    cerr << "border with colour " << borderColour << endl;
-  if(isPalette)
-    cerr << "palette" << endl;
-  cerr << "making radar image: ";
-#endif
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
+    borderColour = to_int(hdf5map["border"], 255);
+
+  if (isBorder)
+    METLIBS_LOG_DEBUG("border with colour " << borderColour);
+  if (isPalette)
+    METLIBS_LOG_DEBUG("palette");
+  METLIBS_LOG_DEBUG("making radar image: ");
+
+  for (int i = 0; i < xsize; i++) {
+    for (int j = 0; j < ysize; j++) {
       if (float_data[i][j] == nodata) {
         image[0][k] = noofcl;
       } else {
         // If the picture is a border, set the borderColour
         if (isBorder)
-          image[0][k] = (float_data[i][j]>0) ? borderColour : 0;
+          image[0][k] = (float_data[i][j] > 0) ? borderColour : 0;
         // If it has palette, get the palettestep
         else if (isPalette)
-          image[0][k] = getPaletteStep(((float_data[i][j])*gain)+offset);
+          image[0][k] = getPaletteStep(((float_data[i][j]) * gain) + offset);
         // Else just set the value
         else
           image[0][k] = (int)float_data[i][j];
@@ -962,16 +692,7 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[])
       k++;
     }
   }
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.makeImage");
-  COMMON_LOG::getInstance("common").infoStream() << "Make image took: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-#ifdef DEBUGPRINT
-  cerr << " done!" << endl;
-#endif
+  METLIBS_LOG_DEBUG(" done!");
   return 0;
 }
 
@@ -982,24 +703,23 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[])
  * Rcorr = BT(IR10.8)^4 - (BT(IR10.8)-dt_CO2)^4
  * dt_CO2 = (BT(IR10.8)-BT(IR13.4))/4.0
  */
-int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[],
-    bool chinvert, int chan)
+int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[], bool chinvert, int chan)
 {
   float epsilon = 0.001;
   int xsize = 0;
   if (hdf5map.count("xsize"))
-	xsize = to_int(hdf5map["xsize"],0);
+    xsize = to_int(hdf5map["xsize"], 0);
   int ysize = 0;
   if (hdf5map.count("ysize"))
-	ysize = to_int(hdf5map["ysize"],0);
-  float **dt_co2;
-  float **a;
-  float **b;
-  float **Rcorr;
-  float **x;
-  float **ch4;
-  float **ch9;
-  float **ch11;
+    ysize = to_int(hdf5map["ysize"], 0);
+  float** dt_co2;
+  float** a;
+  float** b;
+  float** Rcorr;
+  float** x;
+  float** ch4;
+  float** ch9;
+  float** ch11;
 
   dt_co2 = new float*[xsize];
   a = new float*[xsize];
@@ -1010,16 +730,16 @@ int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[],
   ch9 = new float*[xsize];
   ch11 = new float*[xsize];
 
-  dt_co2[0] = new float[xsize*ysize];
-  a[0] = new float[xsize*ysize];
-  b[0] = new float[xsize*ysize];
-  Rcorr[0] = new float[xsize*ysize];
-  x[0] = new float[xsize*ysize];
-  ch4[0] = new float[xsize*ysize];
-  ch9[0] = new float[xsize*ysize];
-  ch11[0] = new float[xsize*ysize];
+  dt_co2[0] = new float[xsize * ysize];
+  a[0] = new float[xsize * ysize];
+  b[0] = new float[xsize * ysize];
+  Rcorr[0] = new float[xsize * ysize];
+  x[0] = new float[xsize * ysize];
+  ch4[0] = new float[xsize * ysize];
+  ch9[0] = new float[xsize * ysize];
+  ch11[0] = new float[xsize * ysize];
 
-  for (int i=1; i<xsize; i++) {
+  for (int i = 1; i < xsize; i++) {
     dt_co2[i] = dt_co2[0] + i * ysize;
     a[i] = a[0] + i * ysize;
     b[i] = b[0] + i * ysize;
@@ -1031,26 +751,22 @@ int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[],
   }
 
   // Hardcoded values for the channels, not good but works for now
-  readDataFromDataset(ginfo, source, "image4", "image_data", false, ch4, chan,
-      ch4, false, false);
-  readDataFromDataset(ginfo, source, "image9", "image_data", false, ch9, chan,
-      ch9, false, false);
-  readDataFromDataset(ginfo, source, "image11", "image_data", false, ch11,
-      chan, ch11, false, false);
+  readDataFromDataset(ginfo, source, "image4", "image_data", false, ch4, chan, ch4, false, false);
+  readDataFromDataset(ginfo, source, "image9", "image_data", false, ch9, chan, ch9, false, false);
+  readDataFromDataset(ginfo, source, "image11", "image_data", false, ch11, chan, ch11, false, false);
 
   float min = 32000.0;
   float max = -32000.0;
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
+  for (int i = 0; i < xsize; i++) {
+    for (int j = 0; j < ysize; j++) {
       if (ch9[i][j] > 0.0) {
-        dt_co2[i][j] = (ch9[i][j] - ch11[i][j])/4.0;
-        a[i][j] = ch9[i][j]*ch9[i][j]*ch9[i][j]*ch9[i][j];
-        b[i][j] = (ch9[i][j]-dt_co2[i][j])*(ch9[i][j]-dt_co2[i][j])*(ch9[i][j]
-                                                                            -dt_co2[i][j])*(ch9[i][j]-dt_co2[i][j]);
+        dt_co2[i][j] = (ch9[i][j] - ch11[i][j]) / 4.0;
+        a[i][j] = ch9[i][j] * ch9[i][j] * ch9[i][j] * ch9[i][j];
+        b[i][j] = (ch9[i][j] - dt_co2[i][j]) * (ch9[i][j] - dt_co2[i][j]) * (ch9[i][j] - dt_co2[i][j]) * (ch9[i][j] - dt_co2[i][j]);
         Rcorr[i][j] = a[i][j] - b[i][j];
-        a[i][j] = ch4[i][j]*ch4[i][j]*ch4[i][j]*ch4[i][j];
-        if (a[i][j]+Rcorr[i][j]>0.0)
-          x[i][j] = a[i][j]+Rcorr[i][j];
+        a[i][j] = ch4[i][j] * ch4[i][j] * ch4[i][j] * ch4[i][j];
+        if (a[i][j] + Rcorr[i][j] > 0.0)
+          x[i][j] = a[i][j] + Rcorr[i][j];
         else
           x[i][j] = epsilon;
         ch4r[i][j] = pow(x[i][j], 0.25);
@@ -1065,8 +781,8 @@ int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[],
       }
     }
   }
-  hdf5map[string("max_") + from_number(chan)] = from_number(max);
-  hdf5map[string("min_") + from_number(chan)] = from_number(min);
+  hdf5map[std::string("max_") + from_number(chan)] = from_number(max);
+  hdf5map[std::string("min_") + from_number(chan)] = from_number(min);
 
   return 0;
 }
@@ -1075,93 +791,74 @@ int metno::satimgh5::co2corr_bt39(dihead& ginfo, hid_t source, float* ch4r[],
  * Copies the values from float_data to orgimage
  * If there is a calibrationTable, use it for conversion.
  */
-int metno::satimgh5::makeOrgImage(float* orgimage[], float* float_data[],
-    int chan, string name)
+int metno::satimgh5::makeOrgImage(float* orgimage[], float* float_data[], int chan, std::string name)
 {
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
+  METLIBS_LOG_TIME();
+
   int k = 0;
   int xsize = 0;
   if (hdf5map.count("xsize"))
-	xsize = to_int(hdf5map["xsize"],0);
+    xsize = to_int(hdf5map["xsize"], 0);
   int ysize = 0;
   if (hdf5map.count("ysize"))
-	ysize = to_int(hdf5map["ysize"],0);
+    ysize = to_int(hdf5map["ysize"], 0);
   float nodata = 0.0;
   if (hdf5map.count("nodata"))
-	nodata=to_float(hdf5map["nodata"],0.0);
+    nodata = to_float(hdf5map["nodata"], 0.0);
   float offset = 0;
   if (hdf5map.count("offset_" + name))
-	offset=to_float(hdf5map["offset_" + name],0);
+    offset = to_float(hdf5map["offset_" + name], 0);
   float gain = 1;
   if (hdf5map.count("gain_" + name))
-	gain = to_float(hdf5map["gain_" + name],1);
+    gain = to_float(hdf5map["gain_" + name], 1);
   bool haveCalibrationTable = false;
   if (calibrationTable.count("calibration_table_" + name))
     haveCalibrationTable = (calibrationTable["calibration_table_" + name].size() > 0);
-  vector<float> calibrationVector;
-  string description = "";
+  std::vector<float> calibrationVector;
+  std::string description = "";
   if (hdf5map.count("description"))
-	description = hdf5map["description"];
-  string cloudTopUnit = "";
+    description = hdf5map["description"];
+  std::string cloudTopUnit = "";
   if (metadataMap.count("cloudTopUnit"))
-	cloudTopUnit = metadataMap["cloudTopUnit"];
+    cloudTopUnit = metadataMap["cloudTopUnit"];
 
-#ifdef DEBUGPRINT
-  cerr << "making org image: " << name << endl;
-  cerr << "haveCalibrationTable: " << haveCalibrationTable << endl;
-  cerr << "offset: " << offset << " gain: " << gain << endl;
-  cerr << "description: " << description << endl;
-  cerr << "cloudTopUnit: " << cloudTopUnit << endl;
-#endif
+  METLIBS_LOG_DEBUG("making org image: " << name);
+  METLIBS_LOG_DEBUG("haveCalibrationTable: " << haveCalibrationTable);
+  METLIBS_LOG_DEBUG("offset: " << offset << " gain: " << gain);
+  METLIBS_LOG_DEBUG("description: " << description);
+  METLIBS_LOG_DEBUG("cloudTopUnit: " << cloudTopUnit);
 
-  float add=0.0;
-  float mul=1.0;
+  float add = 0.0;
+  float mul = 1.0;
 
   // Convert if necessary
-  if(description != "" && cloudTopUnit != "") {
-    if (description.empty() || description.find("eight (m)") != string::npos && cloudTopUnit == "ft") {
-      mul=100/30.52;
-    }
-    else if (description.empty() || description.find("eight (m)") != string::npos && cloudTopUnit == "hft") {
-      mul=100/30.52/100.0;
-    }
-    else if (cloudTopUnit == "force_ft") {
-      mul=100/30.52;
-    }
-    else if (cloudTopUnit == "force_hft") {
-      mul=100/30.52/100.0;
-    }
-    else if(description.empty() || description.find("temperature (K)") != string::npos && cloudTopUnit == "C")
-      add=-275.15;
+  if (description != "" && cloudTopUnit != "") {
+    if (description.empty() || (description.find("eight (m)") != std::string::npos && cloudTopUnit == "ft")) {
+      mul = 100 / 30.52;
+    } else if ((description.find("eight (m)") != std::string::npos && cloudTopUnit == "hft")) {
+      mul = 100 / 30.52 / 100.0;
+    } else if (cloudTopUnit == "force_ft") {
+      mul = 100 / 30.52;
+    } else if (cloudTopUnit == "force_hft") {
+      mul = 100 / 30.52 / 100.0;
+    } else if (description.find("temperature (K)") != std::string::npos && cloudTopUnit == "C")
+      add = -275.15;
   }
 
   if (haveCalibrationTable)
     calibrationVector = calibrationTable["calibration_table_" + name];
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
+  for (int i = 0; i < xsize; i++) {
+    for (int j = 0; j < ysize; j++) {
       if (float_data[i][j] == nodata)
         orgimage[chan][k] = -32000.0;
       else if (!haveCalibrationTable)
-        orgimage[chan][k] = mul*(gain*float_data[i][j] + offset)+add;
+        orgimage[chan][k] = mul * (gain * float_data[i][j] + offset) + add;
       else
         orgimage[chan][k] = calibrationVector[(int)float_data[i][j]];
       k++;
     }
   }
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.makeOrgImage");
-  COMMON_LOG::getInstance("common").infoStream() << "Make original image took: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-#ifdef DEBUGPRINT
-  cerr << " done!" << endl;
-#endif
+  METLIBS_LOG_DEBUG(" done!");
 
   return 0;
 }
@@ -1169,42 +866,38 @@ int metno::satimgh5::makeOrgImage(float* orgimage[], float* float_data[],
 /**
  * Process data from int_data and places it in channel chan of float_data
  */
-int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[],
-    int chan)
+int metno::satimgh5::makeImage(unsigned char* image[], float* float_data[], int chan)
 {
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
+  METLIBS_LOG_TIME();
+
   int k = 0;
   int xsize = 0;
   if (hdf5map.count("xsize"))
-	  xsize = to_int(hdf5map["xsize"],0);
+    xsize = to_int(hdf5map["xsize"], 0);
   int ysize = 0;
   if (hdf5map.count("ysize"))
-	  ysize = to_int(hdf5map["ysize"],0);
+    ysize = to_int(hdf5map["ysize"], 0);
   float nodata = -32000.0;
   /*if (hdf5map.count("nodata"))
-	  nodata = to_float(hdf5map["nodata"]);*/
+          nodata = to_float(hdf5map["nodata"]);*/
   bool isPalette = false;
   if (hdf5map.count("palette"))
-	isPalette=(hdf5map["palette"] == "true");
+    isPalette = (hdf5map["palette"] == "true");
   float gain = 1.0;
   if (hdf5map.count("gain"))
-	gain=to_float(hdf5map["gain"]);
+    gain = to_float(hdf5map["gain"]);
   float offset = 0.0;
   if (hdf5map.count("offset"))
-	offset=to_float(hdf5map["offset"]);
+    offset = to_float(hdf5map["offset"]);
   /* Get the channelname from hdf5map
    * This was generated earlier and looks like this:
    * image9_image_data
    * or
    * image5_image_data_image6_image_data
    */
-  string channelName = "";
+  std::string channelName = "";
   if (hdf5map.count("chan_" + from_number(chan)))
-	channelName = hdf5map["chan_" + from_number(chan)];
+    channelName = hdf5map["chan_" + from_number(chan)];
   /**
    * Use the channelname to extract min, max and gamma.
    * Example:
@@ -1217,66 +910,64 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[],
    * maxString = 283
    * gammaValue = 1.6
    */
-  string minString = "";
-  if (metadataMap.count(channelName + string("_min")))
-	minString = metadataMap[channelName + string("_min")];
-  string maxString = "";
-  if (metadataMap.count(channelName + string("_max")))
-	maxString = metadataMap[channelName + string("_max")];
+  std::string minString = "";
+  if (metadataMap.count(channelName + std::string("_min")))
+    minString = metadataMap[channelName + std::string("_min")];
+  std::string maxString = "";
+  if (metadataMap.count(channelName + std::string("_max")))
+    maxString = metadataMap[channelName + std::string("_max")];
   float gammaValue = 1.0;
-  if (metadataMap.count(channelName + string("_gamma")))
-	gammaValue = to_float(metadataMap[channelName + string("_gamma")],1.0);
+  if (metadataMap.count(channelName + std::string("_gamma")))
+    gammaValue = to_float(metadataMap[channelName + std::string("_gamma")], 1.0);
 
   // Replace m with - in {min,max}String.
   replace(minString, "m", "-");
   replace(maxString, "m", "-");
 
   // If min- or maxString contains p then count those values as percent
-  bool minPercent=false;
-  bool maxPercent=false;
-  if (minString.find("p") != string::npos) {
-    minPercent=true;
+  bool minPercent = false;
+  bool maxPercent = false;
+  if (minString.find("p") != std::string::npos) {
+    minPercent = true;
     replace(minString, "p", "");
   }
-  if (maxString.find("p") != string::npos) {
-    maxPercent=true;
+  if (maxString.find("p") != std::string::npos) {
+    maxPercent = true;
     replace(maxString, "p", "");
   }
 
   // Set the lowest and highest values in the channel using
   // values from metadata or values from readDataFromDataset
   float chanMin = 0.0;
-  if (hdf5map.count(string("min_") + from_number(chan)))
-	chanMin = to_float(hdf5map[string("min_") + from_number(chan)]);
-  float rangeMin = to_float(minString,chanMin);
+  if (hdf5map.count(std::string("min_") + from_number(chan)))
+    chanMin = to_float(hdf5map[std::string("min_") + from_number(chan)]);
+  float rangeMin = to_float(minString, chanMin);
   float chanMax = 0.0;
-  if (hdf5map.count(string("max_") + from_number(chan)))
-	chanMax = to_float(hdf5map[string("max_") + from_number(chan)]);
-  float rangeMax = to_float(maxString,chanMax);
+  if (hdf5map.count(std::string("max_") + from_number(chan)))
+    chanMax = to_float(hdf5map[std::string("max_") + from_number(chan)]);
+  float rangeMax = to_float(maxString, chanMax);
   int tmpVal;
 
   // Set upper/lower limit in percent
   if (minPercent)
-    rangeMin = chanMin * (rangeMin*0.01);
+    rangeMin = chanMin * (rangeMin * 0.01);
   if (maxPercent)
-    rangeMax = chanMax * (rangeMax*0.01);
+    rangeMax = chanMax * (rangeMax * 0.01);
 
   // stretch is used to stretch the range to 255
-  float stretch=255.0/(rangeMax-rangeMin);
+  float stretch = 255.0 / (rangeMax - rangeMin);
 
-#ifdef DEBUGPRINT
-  cerr << "Making channel: " << channelName << endl;
-  cerr << "minPercent: " << minPercent << " maxPercent: " << maxPercent << endl;
-  cerr << "chanMin: " << chanMin << " chanMax: " << chanMax << endl;
-  cerr << "rangeMin: " << rangeMin << " rangeMax: " << rangeMax << endl;
-  cerr << "nodata: " << nodata << endl;
-  cerr << "gamma: " << gammaValue << endl;
-  cerr << "stretch: " << stretch << endl;
-#endif
+  METLIBS_LOG_DEBUG("Making channel: " << channelName);
+  METLIBS_LOG_DEBUG("minPercent: " << minPercent << " maxPercent: " << maxPercent);
+  METLIBS_LOG_DEBUG("chanMin: " << chanMin << " chanMax: " << chanMax);
+  METLIBS_LOG_DEBUG("rangeMin: " << rangeMin << " rangeMax: " << rangeMax);
+  METLIBS_LOG_DEBUG("nodata: " << nodata);
+  METLIBS_LOG_DEBUG("gamma: " << gammaValue);
+  METLIBS_LOG_DEBUG("stretch: " << stretch);
 
   // Upper/lower bound in array
-  float arrmin=32000.0;
-  float arrmax=-32000.0;
+  float arrmin = 32000.0;
+  float arrmax = -32000.0;
 
   /* Loop through the array
    * stretch each pixel with this formula:
@@ -1286,62 +977,60 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[],
    * Compute gamma if gammaValue != 1.0
    * Save highest and lowest values in arrmax and arrmin
    */
-  if(!isPalette) {
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
-      if (float_data[i][j] != nodata) {
-        float_data[i][j] = (float_data[i][j]-rangeMin)*stretch;
-        if (float_data[i][j] > 255.0)
-          float_data[i][j] = 1.0;
-        else if (float_data[i][j] <= 0)
-          float_data[i][j] = 0.0001;
-        else
-          float_data[i][j] /= 255.0;
-        if (gammaValue != 1.0)
-          float_data[i][j] = exp(1.0/gammaValue*log(float_data[i][j]));
-        if (float_data[i][j] < arrmin)
-          arrmin = float_data[i][j];
-        else if (float_data[i][j] > arrmax)
-          arrmax = float_data[i][j];
+  if (!isPalette) {
+    for (int i = 0; i < xsize; i++) {
+      for (int j = 0; j < ysize; j++) {
+        if (float_data[i][j] != nodata) {
+          float_data[i][j] = (float_data[i][j] - rangeMin) * stretch;
+          if (float_data[i][j] > 255.0)
+            float_data[i][j] = 1.0;
+          else if (float_data[i][j] <= 0)
+            float_data[i][j] = 0.0001;
+          else
+            float_data[i][j] /= 255.0;
+          if (gammaValue != 1.0)
+            float_data[i][j] = exp(1.0 / gammaValue * log(float_data[i][j]));
+          if (float_data[i][j] < arrmin)
+            arrmin = float_data[i][j];
+          else if (float_data[i][j] > arrmax)
+            arrmax = float_data[i][j];
+        }
       }
     }
-  }
-#ifdef DEBUGPRINT
-  cerr << "Arrmin: " << arrmin << " Arrmax: " << arrmax << endl;
-#endif
-  /*
-   * Loop through the array once more
-   * if pixel == nodata || arrmax-arrmin<=0.0001
-   *  zero out the array
-   * else
-   *  pixel = 255*(pixel-arrmin)/(arrmax-arrmin)
-   *  make sure values are between 1 and 255 (0 is transparent)
-   * put the pixel in image (Dianas picture) at chan
-   */
-  for (int i=0; i < xsize; i++) {
-    for (int j=0; j < ysize; j++) {
-      if (float_data[i][j] == nodata) {
-        tmpVal = 0;
-      } else if (isPalette) {
-        tmpVal = float_data[i][j];
-      } else if (arrmax-arrmin <= 0.001) {
-        tmpVal = 0;
-      } else {
-        float_data[i][j] = (float_data[i][j]-arrmin)/(arrmax-arrmin);
-        float_data[i][j] *= 255.0;
-        tmpVal = (int)float_data[i][j];
-        if (tmpVal > 255)
-          tmpVal = 255;
-        else if (tmpVal < 1)
-          tmpVal = 1;
+    METLIBS_LOG_DEBUG("Arrmin: " << arrmin << " Arrmax: " << arrmax);
+    /*
+     * Loop through the array once more
+     * if pixel == nodata || arrmax-arrmin<=0.0001
+     *  zero out the array
+     * else
+     *  pixel = 255*(pixel-arrmin)/(arrmax-arrmin)
+     *  make sure values are between 1 and 255 (0 is transparent)
+     * put the pixel in image (Dianas picture) at chan
+     */
+    for (int i = 0; i < xsize; i++) {
+      for (int j = 0; j < ysize; j++) {
+        if (float_data[i][j] == nodata) {
+          tmpVal = 0;
+        } else if (isPalette) {
+          tmpVal = float_data[i][j];
+        } else if (arrmax - arrmin <= 0.001) {
+          tmpVal = 0;
+        } else {
+          float_data[i][j] = (float_data[i][j] - arrmin) / (arrmax - arrmin);
+          float_data[i][j] *= 255.0;
+          tmpVal = (int)float_data[i][j];
+          if (tmpVal > 255)
+            tmpVal = 255;
+          else if (tmpVal < 1)
+            tmpVal = 1;
+        }
+        image[chan][k] = tmpVal;
+        k++;
       }
-      image[chan][k] = tmpVal;
-      k++;
     }
-  }
   } else {
-    for (int i=0; i < xsize; i++) {
-      for (int j=0; j < ysize; j++) {
+    for (int i = 0; i < xsize; i++) {
+      for (int j = 0; j < ysize; j++) {
         if (float_data[i][j] == nodata)
           image[chan][k++] = 0;
         else
@@ -1349,16 +1038,7 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[],
       }
     }
   }
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.makeImage");
-  COMMON_LOG::getInstance("common").infoStream() << "Make image took: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-#ifdef DEBUGPRINT
-  cerr << " done!" << endl;
-#endif
+  METLIBS_LOG_DEBUG(" done!");
   return 0;
 }
 
@@ -1367,32 +1047,28 @@ int metno::satimgh5::makeImage(unsigned char *image[], float* float_data[],
  * The data is processed and put in the int_data[] array.
  * orgimage is filled with unprocessed data.
  */
-int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
-    string path, string name, bool invert, float **float_data, int chan,
-    float *orgImage[], bool cloudTopTemperature, bool haveCachedImage)
+int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source, std::string path, std::string name, bool invert, float** float_data, int chan,
+                                         float* orgImage[], bool cloudTopTemperature, bool haveCachedImage)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::readDataFromDataset" << endl;
-#endif
-  int k = 0;
+  METLIBS_LOG_TIME();
+
   float min = -32768.0;
   float max = 32768.0;
 
   hid_t dset;
-  herr_t status;
   int daynight = day_night(ginfo);
-  bool skip = (name.find("1") != string::npos || name.find("2") != string::npos);
-  string pathname;
+  bool skip = (name.find("1") != std::string::npos || name.find("2") != std::string::npos);
+  std::string pathname;
   float nodata = 0.0;
   if (hdf5map.count("nodata"))
-	nodata = to_float(hdf5map["nodata"],0.0);
+    nodata = to_float(hdf5map["nodata"], 0.0);
   // Is this correct...
   float novalue = -32001.0;
   if (hdf5map.count("novalue"))
-	novalue = to_float(hdf5map["novalue"],-32001.0);
+    novalue = to_float(hdf5map["novalue"], -32001.0);
   if (hdf5map.count("undetect"))
-	novalue = to_float(hdf5map["undetect"],-32001.0);
-  
+    novalue = to_float(hdf5map["undetect"], -32001.0);
+
   if (ginfo.hdf5type == radar)
     min = 0;
   if (path == "") {
@@ -1413,7 +1089,7 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
   bool haveCalibrationTable = false;
   if (calibrationTable.count("calibration_table_" + pathname))
     haveCalibrationTable = (calibrationTable["calibration_table_" + pathname].size() > 0);
-  vector<float> calibrationVector;
+  std::vector<float> calibrationVector;
   if (haveCalibrationTable)
     calibrationVector = calibrationTable["calibration_table_" + pathname];
 
@@ -1426,7 +1102,7 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
   bool haveColorRange = false;
   if (calibrationTable.count("color_range_" + pathname))
     haveColorRange = (calibrationTable["color_range_" + pathname].size() > 0);
-  vector<float> color_range;
+  std::vector<float> color_range;
   if (haveColorRange)
     color_range = calibrationTable["color_range_" + pathname];
 
@@ -1436,12 +1112,12 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
    * calibrationTable[color_range_image7]
    * This vectior is used to convert values to rgb values
    */
-  bool havePalette = ((ginfo.metadata.find("RGBPalette-") != string::npos) && (paletteStringMap.size() == 0));
-  vector<int> palette;
-  if(havePalette){
-    if(chan == 0)
+  bool havePalette = ((ginfo.metadata.find("RGBPalette-") != std::string::npos) && (paletteStringMap.size() == 0));
+  std::vector<int> palette;
+  if (havePalette) {
+    if (chan == 0)
       palette = RPalette;
-    else if(chan == 1)
+    else if (chan == 1)
       palette = GPalette;
     else
       palette = BPalette;
@@ -1453,80 +1129,58 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
    * statmax_image9-image9:statistics:stat_max_value
    * MEOS MSG specific
    */
-  if (hdf5map.count(string("statmin_") + pathname))
-  {
-	  if (hdf5map[string("statmin_") + pathname].length() > 0)
-		  if (invert)
-			  max = -1*to_int(hdf5map[string("statmin_") + pathname]);
-		  else
-			  min = to_int(hdf5map[string("statmin_") + pathname]);
+  if (hdf5map.count(std::string("statmin_") + pathname)) {
+    if (hdf5map[std::string("statmin_") + pathname].length() > 0) {
+      if (invert) {
+        max = -1 * to_int(hdf5map[std::string("statmin_") + pathname]);
+      } else {
+        min = to_int(hdf5map[std::string("statmin_") + pathname]);
+      }
+    }
   }
-  if (hdf5map.count(string("statmax_") + pathname))
-  {
-	  if (hdf5map[string("statmax_") + pathname].length() > 0)
-		  if (invert)
-			  min = -1*to_int(hdf5map[string("statmax_") + pathname]);
-		  else
-			  max = to_int(hdf5map[string("statmax_") + pathname]);
+  if (hdf5map.count(std::string("statmax_") + pathname)) {
+    if (hdf5map[std::string("statmax_") + pathname].length() > 0) {
+      if (invert) {
+        min = -1 * to_int(hdf5map[std::string("statmax_") + pathname]);
+      } else {
+        max = to_int(hdf5map[std::string("statmax_") + pathname]);
+      }
+    }
   }
 
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::readDataFromDataset INTEGER" << endl;
-  cerr << "metno::satimgh5::readDataFromDataset ginfo.xsize: " << ginfo.xsize
-  << endl;
-  cerr << "metno::satimgh5::readDataFromDataset ginfo.ysize: " << ginfo.ysize
-  << endl;
-  cerr << "metno::satimgh5::readDataFromDataset map xsize: "
-  << to_int(hdf5map["xsize"],0) << endl;
-  cerr << "metno::satimgh5::readDataFromDataset map ysize: "
-  << to_int(hdf5map["ysize"],0) << endl;
-  cerr << "metno::satimgh5::readDataFromDataset daynight: " << daynight << endl;
-  cerr << "metno::satimgh5::readDataFromDataset skip: " << skip << endl;
-  cerr << "metno::satimgh5::readDataFromDataset name: " << name << endl;
-  cerr << "metno::satimgh5::readDataFromDataset cloudTopTemperature: "
-  << cloudTopTemperature << endl;
-  cerr << "metno::satimgh5::readDataFromDataset pathname: " << pathname << endl;
-  cerr << "metno::satimgh5::readDataFromDataset haveColorRange: "
-  << haveColorRange << endl;
-  cerr << "metno::satimgh5::readDataFromDataset haveCalibrationTable: "
-  << haveCalibrationTable << endl;
-  cerr << "metno::satimgh5::readDataFromDataset havePalette: "
-  << havePalette << endl;
-  cerr << "metno::satimgh5::readDataFromDataset haveCachedImage: "
-  << haveCachedImage << endl;
-  cerr << "max: " << max << endl;
-  cerr << "min: " << min << endl;
-  cerr << "reading array: ";
-#endif
+  METLIBS_LOG_DEBUG("INTEGER");
+  METLIBS_LOG_DEBUG("ginfo.xsize: " << ginfo.xsize);
+  METLIBS_LOG_DEBUG("ginfo.ysize: " << ginfo.ysize);
+  METLIBS_LOG_DEBUG("map xsize: " << to_int(hdf5map["xsize"], 0));
+  METLIBS_LOG_DEBUG("map ysize: " << to_int(hdf5map["ysize"], 0));
+  METLIBS_LOG_DEBUG("daynight: " << daynight);
+  METLIBS_LOG_DEBUG("skip: " << skip);
+  METLIBS_LOG_DEBUG("name: " << name);
+  METLIBS_LOG_DEBUG("cloudTopTemperature: " << cloudTopTemperature);
+  METLIBS_LOG_DEBUG("pathname: " << pathname);
+  METLIBS_LOG_DEBUG("haveColorRange: " << haveColorRange);
+  METLIBS_LOG_DEBUG("haveCalibrationTable: " << haveCalibrationTable);
+  METLIBS_LOG_DEBUG("havePalette: " << havePalette);
+  METLIBS_LOG_DEBUG("haveCachedImage: " << haveCachedImage);
+  METLIBS_LOG_DEBUG("max: " << max);
+  METLIBS_LOG_DEBUG("min: " << min);
+  METLIBS_LOG_DEBUG("reading array: ");
 
   // Open the dataset
-  dset = H5Dopen2(source, name.c_str(),H5P_DEFAULT);
+  dset = H5Dopen2(source, name.c_str(), H5P_DEFAULT);
   int** int_data;
   int_data = new int*[ginfo.xsize];
   int_data[0] = new int[ginfo.xsize * ginfo.ysize];
 
-  for (int i=1; i<ginfo.xsize; i++)
+  for (size_t i = 1; i < ginfo.xsize; i++)
     int_data[i] = int_data[0] + i * ginfo.ysize;
 
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
   // Extract the data from the HDF5 file
-  status = H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-      int_data[0]);
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno::satimgh5::readDataFromDataset");
-  COMMON_LOG::getInstance("common").infoStream() << "H5Dread took: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
+  H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, int_data[0]);
 
   // Move the data to a float array for precision
-  for (int i=0; i<ginfo.xsize; i++) {
-    for (int j=0; j<ginfo.ysize; j++) {
+  for (size_t i = 0; i < ginfo.xsize; i++) {
+    for (size_t j = 0; j < ginfo.ysize; j++) {
       float_data[i][j] = int_data[i][j];
     }
   }
@@ -1540,68 +1194,59 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
 
   // If the image is already cached, return
   if (haveCachedImage) {
-    status = H5Dclose(dset);
+    H5Dclose(dset);
     return 0;
   }
 
-#ifdef DEBUGPRINT
-  cerr << "computing: ";
-#endif
-#ifdef M_TIME
-  gettimeofday(&pre, NULL);
-#endif
+  METLIBS_LOG_DEBUG("computing: ");
 
   /*
    * Fill the holes in the color range to have a complete
    * lookup table to convert value in HDF5 file to the RGB
    * value. This is MEOS MSG specific.
    */
-  vector<float> lookupTable;
-  float *colorRange;
+  std::vector<float> lookupTable;
   if (haveColorRange) {
     float value = color_range[0];
-    float key = 0;
-    for (int i=0; i<color_range.size(); i++) {
+    for (size_t i = 0; i < color_range.size(); i++) {
       if (color_range[i] > 6000)
         break;
-      key=i;
       lookupTable.push_back(color_range[i]);
-      for (; value<color_range[i]; value++)
+      for (; value < color_range[i]; value++)
         lookupTable.push_back(color_range[i]);
     }
     /*for(int i=0;i<lookupTable.size();i++) {
-     cerr << "key: " << i<< " value: " << lookupTable[i] << endl;
+     std::cerr << "key: " << i<< " value: " << lookupTable[i] << std::endl;
      }*/
   }
 
   float msgMax = -32000.0;
   float msgMin = 32000.0;
-  for (int i=0; i<ginfo.xsize; i++) {
-    for (int j=0; j<ginfo.ysize; j++) {
+  for (size_t i = 0; i < ginfo.xsize; i++) {
+    for (size_t j = 0; j < ginfo.ysize; j++) {
       if (max - min < 1.0) {
         float_data[i][j] = -32000.0;
         continue;
       }
-      if ((ginfo.hdf5type != radar) && ((float_data[i][j] == nodata)
-          || (float_data[i][j] == novalue) || ((ginfo.hdf5type == noaa)
-              && (daynight == 1) && skip))) {
+      if ((ginfo.hdf5type != radar) &&
+          ((float_data[i][j] == nodata) || (float_data[i][j] == novalue) || ((ginfo.hdf5type == noaa) && (daynight == 1) && skip))) {
         float_data[i][j] = -32000.0;
         continue;
       } else if (haveColorRange) {
         if (invert)
-          float_data[i][j] = 255-lookupTable[(int)float_data[i][j]];
+          float_data[i][j] = 255 - lookupTable[(int)float_data[i][j]];
         else
           float_data[i][j] = lookupTable[(int)float_data[i][j]];
       } else if (haveCalibrationTable) {
-        float_data[i][j] = calibrationVector[(int)float_data[i][j]]*invertValue;
-      } else if(havePalette) {
-        if(invert)
-          float_data[i][j] = 255-palette[(int)float_data[i][j]];
+        float_data[i][j] = calibrationVector[(int)float_data[i][j]] * invertValue;
+      } else if (havePalette) {
+        if (invert)
+          float_data[i][j] = 255 - palette[(int)float_data[i][j]];
         else
           float_data[i][j] = palette[(int)float_data[i][j]];
-      } else if(ginfo.hdf5type == saf) {
-        if(invert)
-          float_data[i][j] = 255-float_data[i][j];
+      } else if (ginfo.hdf5type == saf) {
+        if (invert)
+          float_data[i][j] = 255 - float_data[i][j];
         else
           float_data[i][j] = float_data[i][j];
       } else if (float_data[i][j] > nodata) {
@@ -1626,10 +1271,10 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
       min = msgMin;
       max = msgMax;
     }
-#ifdef DEBUGPRINT
-    cerr << "msgMax: " << msgMax << endl;
-    cerr << "msgMin: " << msgMin << endl;
-#endif
+
+    METLIBS_LOG_DEBUG("msgMax: " << msgMax);
+    METLIBS_LOG_DEBUG("msgMin: " << msgMin);
+
   } else if (haveColorRange || havePalette || ginfo.hdf5type == saf) {
     min = 0.0;
     max = 255.0;
@@ -1637,43 +1282,29 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
 
   // Put min/max for array in hdf5map.
   // These are used in makeImage
-  hdf5map[string("max_") + from_number(chan)] = from_number(max);
-  hdf5map[string("min_") + from_number(chan)] = from_number(min);
+  hdf5map[std::string("max_") + from_number(chan)] = from_number(max);
+  hdf5map[std::string("min_") + from_number(chan)] = from_number(min);
 
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno::satimgh5::readDataFromDataset");
-  COMMON_LOG::getInstance("common").infoStream() << "channel converted in: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-  status = H5Dclose(dset);
+  H5Dclose(dset);
   return 0;
 }
 
 /**
  * Without original image for radar images
  */
-int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
-    string path, string name, bool invert, float **float_data, int chan)
+int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source, std::string path, std::string name, bool invert, float** float_data, int chan)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::readDataFromDataset(): " << endl;
-#endif
+  METLIBS_LOG_SCOPE();
+
   hid_t dset;
   herr_t status;
 
-  dset = H5Dopen2(source, name.c_str(),H5P_DEFAULT);
-#ifdef DEBUGPRINT
-  cerr << "reading float array: ";
-#endif
+  dset = H5Dopen2(source, name.c_str(), H5P_DEFAULT);
+  METLIBS_LOG_DEBUG("reading float array: ");
 
-  status = H5Dread(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-      float_data[chan]);
+  status = H5Dread(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, float_data[chan]);
 
-#ifdef DEBUGPRINT
-  cerr << "status: " << status << endl;
-#endif
+  METLIBS_LOG_DEBUG("status: " << status);
 
   status = H5Dclose(dset);
   return 0;
@@ -1682,204 +1313,185 @@ int metno::satimgh5::readDataFromDataset(dihead& ginfo, hid_t source,
 /**
  * If an attribute is found in the current block it is written to the internal map structure.
  */
-int metno::satimgh5::getAttributeFromGroup(hid_t &dataset, int index,
-    string path)
+int metno::satimgh5::getAttributeFromGroup(hid_t& dataset, int index, std::string path)
 {
 
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::getAttributeFromGroup path:" << path << endl;
-#endif
+  METLIBS_LOG_SCOPE();
 
-  hid_t native_type,memb_id,space;
-  hsize_t dims[1],adims[2];
+  hid_t native_type, memb_id, space;
+  hsize_t dims[1];
   H5T_class_t memb_cls;
   hid_t memtype;
   size_t size;
-  hid_t stid;
   hid_t palette_type;
-  outval_name *palette;
-  int ndims,i,j,nmembs;
+  outval_name* palette;
+  int nmembs;
   hid_t attr, atype, aspace;
   char memb[1024];
-  hsize_t buf = 1024;
+  // NOTE: sizeof(memb) -1)
+  hsize_t buf = sizeof(memb) - 1;
   herr_t status = 0;
   float* float_array;
   int* int_array;
-  char** char_array;
   size_t npoints = 0;
   herr_t ret = 0;
-  string value = "";
+  std::string value = "";
   H5T_class_t dclass;
-  char string_value[1024];
+  // NOTE: Must be large, H5Aread used and no control of overflow!
+  char string_value[10240];
   char* tmpdataset;
-  vector<string> splitString;
+  std::vector<std::string> splitString;
 
   attr = H5Aopen_idx(dataset, index);
   atype = H5Aget_type(attr);
   aspace = H5Aget_space(attr);
   status = H5Aget_name(attr, buf, memb);
+  METLIBS_LOG_DEBUG("status: " << status);
   dclass = H5Tget_class(atype);
   npoints = H5Sget_simple_extent_npoints(aspace);
 
   if (path != "")
-	  path += ":";
+    path += ":";
 
-  if (!status==0)
-	  switch (dclass) {
-	  case H5T_INTEGER:
-		  int_array = new int[(int)npoints];
-		  ret = H5Aread(attr, H5T_NATIVE_INT, int_array);
+  if (status != 0)
+    switch (dclass) {
+    case H5T_INTEGER:
+      int_array = new int[(int)npoints];
+      ret = H5Aread(attr, H5T_NATIVE_INT, int_array);
 
-		  if (!ret) {
-			  for (int i = 0; i < (int)npoints; i++) {
-				  value += from_number(int_array[i]);
-			  }
-		  } else {
-#ifdef DEBUGPRINT
-			  cerr << "metno::satimgh5::getAttributeFromGroup ret: " << ret << endl;
-#endif
-		  }
-		  delete[] int_array;
-		  break;
+      if (!ret) {
+        for (int i = 0; i < (int)npoints; i++) {
+          value += from_number(int_array[i]);
+        }
+      } else {
+        METLIBS_LOG_DEBUG("ret: " << ret);
+      }
+      delete[] int_array;
+      break;
 
-	  case H5T_STRING:
-		  ret = H5Aread(attr, atype, string_value);
+    case H5T_STRING:
+      ret = H5Aread(attr, atype, string_value);
 
-		  if (!ret) {
-			  value = string(string_value);
-		  }
-		  break;
+      if (!ret) {
+        value = std::string(string_value);
+      }
+      break;
 
-	  case H5T_FLOAT:
-		  float_array = new float[(int)npoints];
-		  ret = H5Aread(attr, H5T_NATIVE_FLOAT, float_array);
+    case H5T_FLOAT:
+      float_array = new float[(int)npoints];
+      ret = H5Aread(attr, H5T_NATIVE_FLOAT, float_array);
 
-		  if (!ret) {
-			  if (npoints > 1) {
-				  for (int i = 0; i < (int)npoints; i++) {
-					  value += from_number(float_array[i]);
-					  insertIntoValueMap(path + string(memb) + "[" + from_number(i) +"]",
-						  from_number(float_array[i]));
-				  }
-			  } else {
-				  value = from_number(float_array[0]);
-			  }
-		  } else {
-#ifdef DEBUGPRINT
-			  cerr << "metno::satimgh5::getAttributeFromGroup ret: " << ret << endl;
-#endif
-		  }
+      if (!ret) {
+        if (npoints > 1) {
+          for (int i = 0; i < (int)npoints; i++) {
+            value += from_number(float_array[i]);
+            insertIntoValueMap(path + std::string(memb) + "[" + from_number(i) + "]", from_number(float_array[i]));
+          }
+        } else {
+          value = from_number(float_array[0]);
+        }
+      } else {
+        METLIBS_LOG_DEBUG("ret: " << ret);
+      }
 
-		  delete[] float_array;
-		  break;
+      delete[] float_array;
+      break;
 
-	  case H5T_ARRAY:
-#ifdef DEBUGPRINT
-		  cerr << "ARRAY FOUND IN GROUP" << endl;
-#endif
-		  break;
+    case H5T_ARRAY:
+      METLIBS_LOG_DEBUG("ARRAY FOUND IN GROUP");
+      break;
 
-	  case H5T_COMPOUND:
-#ifdef DEBUGPRINT
-		  cerr << "COMPOUND FOUND IN GROUP" << endl;
-#endif
-		  status = H5Aget_name(attr, buf, memb);
-		  native_type=H5Tget_native_type(atype, H5T_DIR_DEFAULT);
-		  nmembs = H5Tget_nmembers(native_type);
-		  // Memory leak...
-		  H5Aclose(attr);
-		  attr = H5Aopen_name(dataset, memb);
-		  for (int j = 0; j < nmembs; j++) {
-			  memb_cls = H5Tget_member_class(native_type, j);
-			  tmpdataset = H5Tget_member_name(native_type, j);
-			  memb_id = H5Tget_member_type(native_type, j);
+    case H5T_COMPOUND:
+      METLIBS_LOG_DEBUG("COMPOUND FOUND IN GROUP");
+      status = H5Aget_name(attr, buf, memb);
+      METLIBS_LOG_DEBUG("status: " << status);
+      native_type = H5Tget_native_type(atype, H5T_DIR_DEFAULT);
+      nmembs = H5Tget_nmembers(native_type);
+      // Memory leak...
+      H5Aclose(attr);
+      attr = H5Aopen_name(dataset, memb);
+      for (int j = 0; j < nmembs; j++) {
+        memb_cls = H5Tget_member_class(native_type, j);
+        tmpdataset = H5Tget_member_name(native_type, j);
+        memb_id = H5Tget_member_type(native_type, j);
 
-			  if(memb_cls == H5T_STRING) {
-				  /*
-				  * Get dataspace and allocate memory for read buffer.  This is a
-				  * three dimensional attribute when the array datatype is included
-				  * so the dynamic allocation must be done in steps.
-				  */
-				  size = H5Tget_size(memb_id);
-				  space = H5Aget_space (attr);
-				  ndims = H5Sget_simple_extent_dims (space, dims, NULL);
+        if (memb_cls == H5T_STRING) {
+          /*
+           * Get dataspace and allocate memory for read buffer.  This is a
+           * three dimensional attribute when the array datatype is included
+           * so the dynamic allocation must be done in steps.
+           */
+          size = H5Tget_size(memb_id);
+          space = H5Aget_space(attr);
+          /*ndims=*/H5Sget_simple_extent_dims(space, dims, NULL);
 
-				  size++;                         /* Make room for null terminator */
+          size++; /* Make room for null terminator */
 
-				  /*
-				  * Create the memory datatype.
-				  */
-				  memtype = H5Tcopy (H5T_C_S1);
-				  status = H5Tset_size (memtype, size);
+          /*
+           * Create the memory datatype.
+           */
+          memtype = H5Tcopy(H5T_C_S1);
+          status = H5Tset_size(memtype, size);
 
-				  /*
-				  * Read the data.
-				  */
-				  // We MUST be sure that only the "correct" palette strings is read
-				  //cerr << "path: " << path << endl;
-				  
-				  palette_type = H5Tcreate(H5T_COMPOUND, sizeof(outval_name));
-				  status = H5Tinsert(palette_type, tmpdataset, HOFFSET(outval_name,str), memtype);
+          /*
+           * Read the data.
+           */
+          // We MUST be sure that only the "correct" palette strings is read
+          // cerr << "path: " << path << endl;
 
-				  palette = new outval_name[dims[0]];
+          palette_type = H5Tcreate(H5T_COMPOUND, sizeof(outval_name));
+          status = H5Tinsert(palette_type, tmpdataset, HOFFSET(outval_name, str), memtype);
 
-				  /*for (i=0; i<dims[0]; i++)
-				  for (j=0; j<1024; j++)
-				  palette[i].str[j] = (char)0;*/
+          palette = new outval_name[dims[0]];
 
-				  status = H5Aread(attr, palette_type, palette);
+          /*for (i=0; i<dims[0]; i++)
+          for (j=0; j<1024; j++)
+          palette[i].str[j] = (char)0;*/
 
-				  bool addPalette = false;
-				  for (map <string,string>::iterator p = metadataMap.begin(); p
-					  != metadataMap.end(); p++) {
-						  if (!p->first.empty())
-						  {
-							  if (p->first.find(path) != string::npos)
-							  {
-								addPalette = true;
-							  }
-						  }
-				  }
+          status = H5Aread(attr, palette_type, palette);
 
-				  // If the image contains more than one palette, add only the wanted palette
-				 
-				  if (addPalette)
-				  {
-					  for (i=0; i<dims[0]; i++) {
-						  splitString = split(string(palette[i].str),":",true);
-						  if(splitString.size()==2) {
-							  paletteStringMap[to_int(splitString[0],0)] = splitString[1];
-#ifdef DEBUGPRINT
-							  cerr << "splitString.size()==2 " << "i =  "<< i<< " " << splitString[0] << " " << splitString[1] << endl;
-#endif
-						  } else if(splitString.size()==3){
-							  trim(splitString[1]);
-							  if (paletteStringMap.count(to_int(splitString[1],0)) == 0)
-								  paletteStringMap[to_int(splitString[1],0)] = splitString[2];
-#ifdef DEBUGPRINT
-							  cerr << "splitString.size()==3. " << "i =  "<< i<< " " << splitString[1] << " " << splitString[2] << endl;
-#endif
-						  }
-					  }
-				  }
-				  delete[] palette;
+          bool addPalette = false;
+          for (std::map<std::string, std::string>::iterator p = metadataMap.begin(); p != metadataMap.end(); p++) {
+            if (!p->first.empty()) {
+              if (p->first.find(path) != std::string::npos) {
+                addPalette = true;
+              }
+            }
+          }
 
-			  }
+          // If the image contains more than one palette, add only the wanted palette
 
-			  free(tmpdataset);
-		  }
+          if (addPalette) {
+            for (size_t i = 0; i < dims[0]; i++) {
+              splitString = split(std::string(palette[i].str), ":", true);
+              if (splitString.size() == 2) {
+                paletteStringMap[to_int(splitString[0], 0)] = splitString[1];
+                METLIBS_LOG_DEBUG("splitString.size()==2 "
+                                  << "i =  " << i << " " << splitString[0] << " " << splitString[1]);
+              } else if (splitString.size() == 3) {
+                trim(splitString[1]);
+                if (paletteStringMap.count(to_int(splitString[1], 0)) == 0)
+                  paletteStringMap[to_int(splitString[1], 0)] = splitString[2];
+                METLIBS_LOG_DEBUG("splitString.size()==3. "
+                                  << "i =  " << i << " " << splitString[1] << " " << splitString[2]);
+              }
+            }
+          }
+          delete[] palette;
+        }
 
-		  break;
+        free(tmpdataset);
+      }
 
-	  default:
-#ifdef DEBUGPRINT
-		  cerr << "metno::satimgh5::getAttributeFromGroup UNKNOWN found. " << endl;
-		  cerr << "dclass: " << dclass << endl;
-#endif
-		  break;
-  }
+      break;
 
-  insertIntoValueMap(path + string(memb), value);
+    default:
+      METLIBS_LOG_DEBUG("metno::satimgh5::getAttributeFromGroup UNKNOWN found. ");
+      METLIBS_LOG_DEBUG("dclass: " << dclass);
+      break;
+    }
+
+  insertIntoValueMap(path + std::string(memb), value);
 
   H5Sclose(aspace);
   H5Tclose(atype);
@@ -1890,12 +1502,9 @@ int metno::satimgh5::getAttributeFromGroup(hid_t &dataset, int index,
 /**
  * If a dataset is found the metadata part of the dataset is read. Support for compound datasets is included.
  */
-int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
-    string metadata)
+int metno::satimgh5::openDataset(hid_t root, std::string dataset, std::string path, std::string metadata)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::openDataset dataset: " << dataset << " path: " << path << endl;
-#endif
+  METLIBS_LOG_SCOPE("dataset: " << dataset << " path: " << path);
   hid_t dset;
   hid_t dtype;
   H5T_class_t dclass;
@@ -1912,27 +1521,24 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
   hid_t s3_tid;
   myString s3[1024];
   hid_t stype;
-  myString myStr;
   size_t size;
   hid_t stid;
   hsize_t dims[25];
   hid_t memb_super_id;
   hid_t space;
-  arrFloat *rdata;
+  arrFloat* rdata;
   hid_t floattype;
 
-  dset = H5Dopen2(root, dataset.c_str(),H5P_DEFAULT);
+  dset = H5Dopen2(root, dataset.c_str(), H5P_DEFAULT);
   dtype = H5Dget_type(dset);
-  dclass= H5Tget_class(dtype);
-  native_type=H5Tget_native_type(dtype, H5T_DIR_DEFAULT);
-  vector<string> sPath = split(path,":", true);
-  string dianaPath = metadataMap[path];
+  dclass = H5Tget_class(dtype);
+  native_type = H5Tget_native_type(dtype, H5T_DIR_DEFAULT);
+  std::vector<std::string> sPath = split(path, ":", true);
+  std::string dianaPath = metadataMap[path];
 
   switch (dclass) {
   case H5T_COMPOUND:
-#ifdef DEBUGPRINT
-    cerr << "dataset: " << dataset << " is H5T_COMPOUND" << endl;
-#endif
+    METLIBS_LOG_DEBUG("dataset: " << dataset << " is H5T_COMPOUND");
     if (path != "")
       path += ":";
     nmembs = H5Tget_nmembers(native_type);
@@ -1944,28 +1550,20 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
       switch (memb_cls) {
       case H5T_ARRAY:
         memb_super_id = H5Tget_super(memb_id);
+        METLIBS_LOG_DEBUG("ARRAY FOUND");
 
-#ifdef DEBUGPRINT
-        cerr << "ARRAY FOUND" << endl;
-#endif
-
-        if ((H5Tequal(memb_super_id, H5T_IEEE_F64LE) > 0) || (H5Tequal(
-            memb_super_id, H5T_IEEE_F32LE) > 0)) {
-#ifdef DEBUGPRINT
-          cerr << "FLOAT ARRAY FOUND" << endl;
-#endif
-          //if (H5Tequal(memb_super_id, H5T_FLOAT) > 0) {
+        if ((H5Tequal(memb_super_id, H5T_IEEE_F64LE) > 0) || (H5Tequal(memb_super_id, H5T_IEEE_F32LE) > 0)) {
+          METLIBS_LOG_DEBUG("FLOAT ARRAY FOUND");
+          // if (H5Tequal(memb_super_id, H5T_FLOAT) > 0) {
           floattype = H5Tcreate(H5T_COMPOUND, sizeof(arrFloat));
           status = H5Tinsert(floattype, memb, HOFFSET(arrFloat, f), memb_id);
           space = H5Dget_space(dset);
           rdata = new arrFloat[1024];
-          status = H5Dread(dset, floattype, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-              rdata);
+          status = H5Dread(dset, floattype, H5S_ALL, H5S_ALL, H5P_DEFAULT, rdata);
           H5Tget_array_dims2(memb_id, dims);
 
-          for (int j=0; j<dims[0]; j++) {
-            insertIntoValueMap("compound:" + path + "ARRAY[" + from_number(j)
-                + "]:" + string(memb), from_number(rdata[0].f[j], 20));
+          for (size_t j = 0; j < dims[0]; j++) {
+            insertIntoValueMap("compound:" + path + "ARRAY[" + miutil::from_number(int(j)) + "]:" + std::string(memb), from_number(rdata[0].f[j], 20));
           }
 
           status = H5Dvlen_reclaim(floattype, space, H5P_DEFAULT, rdata);
@@ -1977,15 +1575,12 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
         break;
 
       case H5T_INTEGER:
-#ifdef DEBUGPRINT
-        cerr << "array is H5T_INTEGER" << endl;
-#endif
+        METLIBS_LOG_DEBUG("array is H5T_INTEGER");
         comp = H5Tcreate(H5T_COMPOUND, sizeof(int));
         status = H5Tinsert(comp, memb, 0, H5T_NATIVE_INT);
         status = H5Dread(dset, comp, H5S_ALL, H5S_ALL, H5P_DEFAULT, iary);
         status = H5Tclose(comp);
-        insertIntoValueMap("compound:" + path + string(memb),
-            from_number(iary[0]));
+        insertIntoValueMap("compound:" + path + std::string(memb), from_number(iary[0]));
         break;
 
       case H5T_FLOAT:
@@ -1993,8 +1588,7 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
         status = H5Tinsert(comp, memb, 0, H5T_NATIVE_FLOAT);
         status = H5Dread(dset, comp, H5S_ALL, H5S_ALL, H5P_DEFAULT, fary);
         status = H5Tclose(comp);
-        insertIntoValueMap("compound:" + path + string(memb),
-            from_number(fary[0]));
+        insertIntoValueMap("compound:" + path + std::string(memb), from_number(fary[0]));
         break;
 
       default:
@@ -2011,109 +1605,97 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
         status = H5Tclose(stype);
         status = H5Tclose(stid);
 
-        insertIntoValueMap("compound:" + path + string(memb),
-            string(s3[0].str));
+        insertIntoValueMap("compound:" + path + std::string(memb), std::string(s3[0].str));
         break;
       }
       free(memb);
     }
     break;
 
-  case H5T_FLOAT:
-    {
-      hid_t space = H5Dget_space(dset);
-      int ndims = H5Sget_simple_extent_dims(space, dims, NULL);
-      if (ndims == 2) {
-        float *float_data;
-        float_data = new float[dims[0]*dims[1]];
-        for (int j = 0; j < dims[0]*dims[1]; j++) {
-          float_data[j] = 0;
-        }
-        for (int i=1; i<dims[0]; i++)
-          float_data[i] = float_data[0] + i * dims[1];
-        status = H5Dread(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-            float_data);
-        for (int i=0; i<dims[0]*dims[1]; i=i+2)
-          calibrationTable[dianaPath].push_back(float_data[i+1]);
-        delete[] float_data;
+  case H5T_FLOAT: {
+    hid_t space = H5Dget_space(dset);
+    int ndims = H5Sget_simple_extent_dims(space, dims, NULL);
+    if (ndims == 2) {
+      float* float_data;
+      float_data = new float[dims[0] * dims[1]];
+      for (size_t j = 0; j < dims[0] * dims[1]; j++) {
+        float_data[j] = 0;
       }
-      nrAttrs = H5Aget_num_attrs(dset);
-
-      for (int k = 0; k < nrAttrs; k++) {
-        getAttributeFromGroup(dset, k, path);
-      }
+      for (size_t i = 1; i < dims[0]; i++)
+        float_data[i] = float_data[0] + i * dims[1];
+      status = H5Dread(dset, H5T_NATIVE_FLOAT, H5S_ALL, H5S_ALL, H5P_DEFAULT, float_data);
+      for (size_t i = 0; i < dims[0] * dims[1]; i = i + 2)
+        calibrationTable[dianaPath].push_back(float_data[i + 1]);
+      delete[] float_data;
     }
-    break;
-
-  case H5T_INTEGER:
-    {
-      hid_t space = H5Dget_space(dset);
-      int ndims = H5Sget_simple_extent_dims(space, dims, NULL);
-      if (ndims == 2) {
-        int *int_data;
-        int_data = new int[dims[0]*dims[1]];
-        for (int j = 0; j < dims[0]*dims[1]; j++) {
-          int_data[j] = 0;
-        }
-        for (int i=1; i<dims[0]; i++)
-          int_data[i] = int_data[0] + i * dims[1];
-        status = H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-            int_data);
-        if(dims[1]==2)
-          for (int i=0; i<dims[0]*dims[1]; i=i+2)
-            calibrationTable[dianaPath].push_back((float)int_data[i+1]);
-		else if(dims[1]==3) {
-			// Add only to palette if path in metadata
-			//cerr << "addPalette: " << path << endl;
-			bool addPalette = false;
-			for (map <string,string>::iterator p = metadataMap.begin(); p!= metadataMap.end(); p++) {
-					if (!p->first.empty())
-					{
-						//cerr << "key: " << p->first << " value: " << p-> second << endl;
-						if (p->first.find(path) != string::npos)
-						{
-							if (p->second == "RGBPalette")
-							{
-								addPalette = true;
-							}
-						}
-					}
-			}
-
-			// If the image contains more than one palette, add only the wanted palette
-
-			if (addPalette)
-			{
-				//cerr << "dims[0]: " << dims[0] << " dims[1]: " << dims[1] << endl;
-				for (int i=0; i<dims[0]*dims[1]; i=i+3) {
-					// Put the values in the palettemaps
-					//cerr << int_data[i] << "," << int_data[i+1] << "," << int_data[i+2] << endl;
-					RPalette.push_back(int_data[i]);
-					GPalette.push_back(int_data[i+1]);
-					BPalette.push_back(int_data[i+2]);
-				}
-			}
-		}
-        delete[] int_data;
-      } else if (ndims == 1) {
-        int *int_data;
-        int_data = new int[dims[0]];
-        for (int j = 0; j < dims[0]; j++) {
-          int_data[j] = j;
-        }
-        status = H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT,
-            int_data);
-        for (int i=0; i<dims[0]; i++)
-          calibrationTable[dianaPath].push_back(int_data[i]);
-        delete[] int_data;
-      }
     nrAttrs = H5Aget_num_attrs(dset);
 
-      for (int k = 0; k < nrAttrs; k++) {
-        getAttributeFromGroup(dset, k, path);
-      }
+    for (int k = 0; k < nrAttrs; k++) {
+      getAttributeFromGroup(dset, k, path);
     }
-    break;
+  } break;
+
+  case H5T_INTEGER: {
+    hid_t space = H5Dget_space(dset);
+    int ndims = H5Sget_simple_extent_dims(space, dims, NULL);
+    if (ndims == 2) {
+      int* int_data;
+      int_data = new int[dims[0] * dims[1]];
+      for (size_t j = 0; j < dims[0] * dims[1]; j++) {
+        int_data[j] = 0;
+      }
+      for (size_t i = 1; i < dims[0]; i++)
+        int_data[i] = int_data[0] + i * dims[1];
+      status = H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, int_data);
+      if (dims[1] == 2)
+        for (size_t i = 0; i < dims[0] * dims[1]; i = i + 2)
+          calibrationTable[dianaPath].push_back((float)int_data[i + 1]);
+      else if (dims[1] == 3) {
+        // Add only to palette if path in metadata
+        // cerr << "addPalette: " << path << endl;
+        bool addPalette = false;
+        for (std::map<std::string, std::string>::iterator p = metadataMap.begin(); p != metadataMap.end(); p++) {
+          if (!p->first.empty()) {
+            // cerr << "key: " << p->first << " value: " << p-> second << endl;
+            if (p->first.find(path) != std::string::npos) {
+              if (p->second == "RGBPalette") {
+                addPalette = true;
+              }
+            }
+          }
+        }
+
+        // If the image contains more than one palette, add only the wanted palette
+
+        if (addPalette) {
+          // cerr << "dims[0]: " << dims[0] << " dims[1]: " << dims[1] << endl;
+          for (size_t i = 0; i < dims[0] * dims[1]; i = i + 3) {
+            // Put the values in the palettemaps
+            // cerr << int_data[i] << "," << int_data[i+1] << "," << int_data[i+2] << endl;
+            RPalette.push_back(int_data[i]);
+            GPalette.push_back(int_data[i + 1]);
+            BPalette.push_back(int_data[i + 2]);
+          }
+        }
+      }
+      delete[] int_data;
+    } else if (ndims == 1) {
+      int* int_data;
+      int_data = new int[dims[0]];
+      for (size_t j = 0; j < dims[0]; j++) {
+        int_data[j] = j;
+      }
+      status = H5Dread(dset, H5T_NATIVE_INT, H5S_ALL, H5S_ALL, H5P_DEFAULT, int_data);
+      for (size_t i = 0; i < dims[0]; i++)
+        calibrationTable[dianaPath].push_back(int_data[i]);
+      delete[] int_data;
+    }
+    nrAttrs = H5Aget_num_attrs(dset);
+
+    for (int k = 0; k < nrAttrs; k++) {
+      getAttributeFromGroup(dset, k, path);
+    }
+  } break;
   }
 
   status = H5Tclose(native_type);
@@ -2126,60 +1708,51 @@ int metno::satimgh5::openDataset(hid_t root, string dataset, string path,
  * If a group is found in the current block it is opened by this function that calls itself recursively to traverse subgroups.
  * This is the starting point for traversing a HDF5 file
  */
-int metno::satimgh5::openGroup(hid_t group, string groupname, string path,
-    string metadata)
+int metno::satimgh5::openGroup(hid_t group, std::string groupname, std::string path, std::string metadata)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::openGroup group: " << group << " groupname: " << groupname << " path: " << path << " metadata: " << metadata << endl;
-#endif
+
+  METLIBS_LOG_SCOPE("group: " << group << " groupname: " << groupname << " path: " << path << " metadata: " << metadata);
+
   char tmpdataset[80];
   hsize_t nrObj = 0;
   int nrAttrs = 0;
   int obj_type = 0;
   H5G_stat_t statbuf;
-  string delimiter;
+  std::string delimiter;
 
-  H5Gget_objinfo(group, groupname.c_str(), FALSE, &statbuf);
+  H5Gget_objinfo(group, groupname.c_str(), false, &statbuf);
   if (statbuf.type == H5G_GROUP) {
-#ifdef DEBUGPRINT
-    cerr << "group: " << groupname << " is H5G_GROUP" << endl;
-#endif
-    hid_t root = H5Gopen2(group, groupname.c_str(),H5P_DEFAULT);
+    METLIBS_LOG_DEBUG("group: " << groupname << " is H5G_GROUP");
+    hid_t root = H5Gopen2(group, groupname.c_str(), H5P_DEFAULT);
     H5Gget_num_objs(root, &nrObj);
     nrAttrs = H5Aget_num_attrs(root);
-#ifdef DEBUGPRINT
-    cerr << "group: " << groupname << " nrObj " << nrObj << " nrAttrs " << nrAttrs << endl;
-#endif
-      for (int k = 0; k < nrAttrs; k++) {
-        getAttributeFromGroup(root, k, path);
-      }
+    METLIBS_LOG_DEBUG("group: " << groupname << " nrObj " << nrObj << " nrAttrs " << nrAttrs);
+    for (int k = 0; k < nrAttrs; k++) {
+      getAttributeFromGroup(root, k, path);
+    }
 
     for (int i = 0; i < (int)nrObj; i++) {
-	  obj_type = H5Gget_objtype_by_idx(root, (hsize_t)i);
+      obj_type = H5Gget_objtype_by_idx(root, (hsize_t)i);
       if (obj_type == H5G_GROUP) {
         H5Gget_objname_by_idx(root, (hsize_t)i, tmpdataset, 80);
         if (path.length() > 0)
           delimiter = ":";
         else
           delimiter = "";
-        openGroup(root, tmpdataset, path + delimiter + string(tmpdataset),
-            metadata);
+        openGroup(root, tmpdataset, path + delimiter + std::string(tmpdataset), metadata);
       } else if (obj_type == H5G_DATASET) {
-          H5Gget_objname_by_idx(root, (hsize_t)i, tmpdataset, 80);
-          if (path.length() > 0)
-            delimiter = ":";
-          else
-            delimiter = "";
-		  openDataset(root, tmpdataset, path + delimiter + string(tmpdataset),
-              metadata);
+        H5Gget_objname_by_idx(root, (hsize_t)i, tmpdataset, 80);
+        if (path.length() > 0)
+          delimiter = ":";
+        else
+          delimiter = "";
+        openDataset(root, tmpdataset, path + delimiter + std::string(tmpdataset), metadata);
       }
     }
     H5Gclose(root);
   } else if (statbuf.type == H5G_DATASET) {
-#ifdef DEBUGPRINT
-    cerr << "group: " << groupname << " is H5G_DATASET" << endl;
-#endif
-      openDataset(group, groupname, path, metadata);
+    METLIBS_LOG_DEBUG("group: " << groupname << " is H5G_DATASET");
+    openDataset(group, groupname, path, metadata);
   }
   return 0;
 }
@@ -2187,14 +1760,12 @@ int metno::satimgh5::openGroup(hid_t group, string groupname, string path,
 /**
  * Simple insert to the internal map structure.
  */
-int metno::satimgh5::insertIntoValueMap(string fullpath, string value)
+int metno::satimgh5::insertIntoValueMap(std::string fullpath, std::string value)
 {
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::insertIntoValueMap fullpath: " << fullpath << " value: " << value << endl;
-#endif
+  METLIBS_LOG_SCOPE("fullpath: " << fullpath << " value: " << value);
   // Special case for product
-  if (fullpath.find("product") != string::npos)
-	  replace(value, " ", "_");
+  if (fullpath.find("product") != std::string::npos)
+    replace(value, " ", "_");
   hdf5map[fullpath] = value;
   return 0;
 }
@@ -2204,35 +1775,30 @@ int metno::satimgh5::insertIntoValueMap(string fullpath, string value)
  */
 int metno::satimgh5::getAllValuesFromMap()
 {
-  cerr << "metno:satimgh5::getAllValuesFromMap()" << endl;
-  for (map<string,string>::iterator p = hdf5map.begin(); p != hdf5map.end(); p++) {
-    cerr << "Path: " << p->first << " Value: " << p->second << endl;
+  METLIBS_LOG_SCOPE();
+  for (std::map<std::string, std::string>::iterator p = hdf5map.begin(); p != hdf5map.end(); p++) {
+    METLIBS_LOG_ERROR("Path: " << p->first << " Value: " << p->second);
   }
-  typedef map<float,float> mapType;
-  if (calibrationTable.size() > 0)
-  {
-	  for (map<string,vector<float> >::iterator p = calibrationTable.begin(); p
-		  != calibrationTable.end(); p++) {
-			  if (!p->first.empty())
-			  {
-				  for (int i=0; i<p->second.size() ; i++) {
-					  cerr << "Path: " << p->first << " Value: " << i << " Value: "
-						  << p->second[i] << endl;
-				  }
-			  }
-	  }
+  if (calibrationTable.size() > 0) {
+    for (std::map<std::string, std::vector<float>>::iterator p = calibrationTable.begin(); p != calibrationTable.end(); p++) {
+      if (!p->first.empty()) {
+        for (size_t i = 0; i < p->second.size(); i++) {
+          METLIBS_LOG_ERROR("Path: " << p->first << " Value: " << i << " Value: " << p->second[i]);
+        }
+      }
+    }
   }
-  for (int i=0;i<RPalette.size();i++) {
-    if(RPalette[i]!=0)
-      cerr << "RPalette["<<i<<"]: " << RPalette[i] << endl;
+  for (size_t i = 0; i < RPalette.size(); i++) {
+    if (RPalette[i] != 0)
+      METLIBS_LOG_ERROR("RPalette[" << i << "]: " << RPalette[i]);
   }
-  for (int i=0;i<GPalette.size();i++) {
-    if(GPalette[i]!=0)
-      cerr << "GPalette["<<i<<"]: " << GPalette[i] << endl;
+  for (size_t i = 0; i < GPalette.size(); i++) {
+    if (GPalette[i] != 0)
+      METLIBS_LOG_ERROR("GPalette[" << i << "]: " << GPalette[i]);
   }
-  for (int i=0;i<BPalette.size();i++) {
-    if(BPalette[i]!=0)
-    cerr << "BPalette["<<i<<"]: " << BPalette[i] << endl;
+  for (size_t i = 0; i < BPalette.size(); i++) {
+    if (BPalette[i] != 0)
+      METLIBS_LOG_ERROR("BPalette[" << i << "]: " << BPalette[i]);
   }
   return 0;
 }
@@ -2241,7 +1807,7 @@ int metno::satimgh5::getAllValuesFromMap()
  * Returns true if the metadata in the file is read, false otherwise
  *
  */
-bool metno::satimgh5::checkMetadata(string filename, string metadata)
+bool metno::satimgh5::checkMetadata(std::string filename, std::string metadata)
 {
   if (!(hdf5map["filename"] == filename) || !(hdf5map["metadata"] == metadata)) {
     hdf5map.clear();
@@ -2253,9 +1819,9 @@ bool metno::satimgh5::checkMetadata(string filename, string metadata)
     metadataMap.clear();
     hdf5map["filename"] = filename;
     hdf5map["metadata"] = metadata;
-    vector<string> metadataVector = split(metadata, ",", true);
-    for (int i=0; i<metadataVector.size(); i++) {
-      vector<string> metadataRows = split(metadataVector[i], "-", true);
+    const std::vector<std::string> metadataVector = split(metadata, ",", true);
+    for (size_t i = 0; i < metadataVector.size(); i++) {
+      std::vector<std::string> metadataRows = split(metadataVector[i], "-", true);
       if (metadataRows.size() == 2)
         metadataMap[metadataRows[1]] = metadataRows[0];
     }
@@ -2268,8 +1834,10 @@ bool metno::satimgh5::checkMetadata(string filename, string metadata)
  * Fills the internal structure dihead with metadata from the HDF5 metadata.
  * metadata in diana.setup is used as well
  */
-herr_t metno::satimgh5::fill_head_diana(string inputStr, int chan)
+herr_t metno::satimgh5::fill_head_diana(std::string inputStr, int chan)
 {
+  METLIBS_LOG_SCOPE("inputStr:" << inputStr << " chan: " << chan);
+
   /*
    From configfile:
    diana_xscale-compound:region:xscale,diana_yscale-compound:region:yscale,diana_xsize-compound:region:xsize,diana_ysize-compound:region:ysize
@@ -2281,9 +1849,9 @@ herr_t metno::satimgh5::fill_head_diana(string inputStr, int chan)
    compound:region:ysize 1000
    */
 
-  vector<string> input;
-  vector<string> inputPart;
-  string value;
+  std::vector<std::string> input;
+  std::vector<std::string> inputPart;
+  std::string value;
   /*  bool startDateSet = false;
   bool startTimeSet = false;
   bool endDateSet = false;
@@ -2292,15 +1860,12 @@ herr_t metno::satimgh5::fill_head_diana(string inputStr, int chan)
   bool timeSet = false;
   int ret = 0;
   */
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::fill_head_diana: " << inputStr << endl;
-#endif
 
   // Break metadata into pieces and insert it into hdf5map
   replace(inputStr, " ", "");
   input = split(inputStr, ",", true);
 
-  for (int i = 0; i < input.size(); i++) {
+  for (size_t i = 0; i < input.size(); i++) {
     inputPart = split(input[i], "-", true);
     if (inputPart.size() > 0) {
       hdf5map[inputPart[0]] = hdf5map[inputPart[1]];
@@ -2315,30 +1880,28 @@ herr_t metno::satimgh5::fill_head_diana(string inputStr, int chan)
   } else if (hdf5map["date_alpha_month"].length() > 0) {
     hdf5map["dateTime"] = miTime(convertAlphaDate(hdf5map["date_alpha_month"])).isoTime();
   } else if (hdf5map["filename"].length() > 0) {
-    //hdf5map["dateTime"] = miTime(hdf5map["filename"].split("_",true)[1]).isoTime();
+    // hdf5map["dateTime"] = miTime(hdf5map["filename"].split("_",true)[1]).isoTime();
   }
-#ifdef DEBUGPRINT
-  cerr << __LINE__ << " Datetime: " << hdf5map["dateTime"] << endl;
-#endif
+  METLIBS_LOG_DEBUG(" Datetime: " << hdf5map["dateTime"]);
 
   // extract proj
   if (hdf5map["projdef"].length() > 0) {
-    string projdef = hdf5map["projdef"];
+    std::string projdef = hdf5map["projdef"];
 
-    replace(projdef,"+", "");
-    replace(projdef,",", " ");
+    replace(projdef, "+", "");
+    replace(projdef, ",", " ");
     hdf5map["projdef"] = projdef;
 
-    vector<string> proj = split(projdef, " ", true);
+    std::vector<std::string> proj = split(projdef, " ", true);
 
     for (unsigned int i = 0; i < proj.size(); i++) {
-      vector<string> projParts = split(proj[i], "=", true);
+      std::vector<std::string> projParts = split(proj[i], "=", true);
       hdf5map[projParts[0]] = projParts[1];
     }
   }
 
-  if (!hdf5map["projdef"].find("+") != string::npos) {
-    hdf5map["projdef"] = string("+") + hdf5map["projdef"];
+  if (hdf5map["projdef"].find("+") == std::string::npos) {
+    hdf5map["projdef"] = std::string("+") + hdf5map["projdef"];
     replace(hdf5map["projdef"], " ", " +");
   }
 
@@ -2349,40 +1912,39 @@ herr_t metno::satimgh5::fill_head_diana(string inputStr, int chan)
  * Converts datestrings with alpha months (JAN,FEB,...)
  * this is necessary since MEOS MSG files use JAN instead of 01 etc
  */
-string metno::satimgh5::convertAlphaDate(string date)
+std::string metno::satimgh5::convertAlphaDate(std::string date)
 {
 
-  if (date.find("JAN") != string::npos)
-    replace(date,"JAN", "01");
-  else if (date.find("FEB") != string::npos)
-    replace(date,"FEB", "02");
-  else if (date.find("MAR") != string::npos)
-    replace(date,"MAR", "03");
-  else if (date.find("APR") != string::npos)
-    replace(date,"APR", "04");
-  else if (date.find("MAY") != string::npos)
-    replace(date,"MAY", "05");
-  else if (date.find("JUN") != string::npos)
-    replace(date,"JUN", "06");
-  else if (date.find("JUL") != string::npos)
-    replace(date,"JUL", "07");
-  else if (date.find("AUG") != string::npos)
-    replace(date,"AUG", "08");
-  else if (date.find("SEP") != string::npos)
-    replace(date,"SEP", "09");
-  else if (date.find("OCT") != string::npos)
-    replace(date,"OCT", "10");
-  else if (date.find("NOV") != string::npos)
-    replace(date,"NOV", "11");
-  else if (date.find("DEC") != string::npos)
-    replace(date,"DEC", "12");
+  if (date.find("JAN") != std::string::npos)
+    replace(date, "JAN", "01");
+  else if (date.find("FEB") != std::string::npos)
+    replace(date, "FEB", "02");
+  else if (date.find("MAR") != std::string::npos)
+    replace(date, "MAR", "03");
+  else if (date.find("APR") != std::string::npos)
+    replace(date, "APR", "04");
+  else if (date.find("MAY") != std::string::npos)
+    replace(date, "MAY", "05");
+  else if (date.find("JUN") != std::string::npos)
+    replace(date, "JUN", "06");
+  else if (date.find("JUL") != std::string::npos)
+    replace(date, "JUL", "07");
+  else if (date.find("AUG") != std::string::npos)
+    replace(date, "AUG", "08");
+  else if (date.find("SEP") != std::string::npos)
+    replace(date, "SEP", "09");
+  else if (date.find("OCT") != std::string::npos)
+    replace(date, "OCT", "10");
+  else if (date.find("NOV") != std::string::npos)
+    replace(date, "NOV", "11");
+  else if (date.find("DEC") != std::string::npos)
+    replace(date, "DEC", "12");
 
-  vector<string> tmpdate = split(date, " ", true);
+  std::vector<std::string> tmpdate = split(date, " ", true);
 
   if (tmpdate.size() == 2) {
-    vector<string> tmpdateparts = split(tmpdate[0],"-", true);
-    date = tmpdateparts[2] + "-" + tmpdateparts[1] + "-" + tmpdateparts[0]
-                                                                        + " " + tmpdate[1];
+    std::vector<std::string> tmpdateparts = split(tmpdate[0], "-", true);
+    date = tmpdateparts[2] + "-" + tmpdateparts[1] + "-" + tmpdateparts[0] + " " + tmpdate[1];
   }
 
   return date;
@@ -2391,56 +1953,38 @@ string metno::satimgh5::convertAlphaDate(string date)
 /**
  * Reads the metadata of the HDF5 file and fills the dihead with data
  */
-int metno::satimgh5::HDF5_head_diana(const string& infile, dihead &ginfo)
+int metno::satimgh5::HDF5_head_diana(const std::string& infile, dihead& ginfo)
 {
+  METLIBS_LOG_TIME();
   hid_t file;
   //  char string_value[80];
   //  int npoints = 0;
-  bool havePalette=false;
-  herr_t ret;
-  string channelName;
-#ifdef M_TIME
-  struct timeval pre;
-  struct timeval post;
-  gettimeofday(&pre, NULL);
-#endif
+  bool havePalette = false;
+  std::string channelName;
   // TODO: Fix this
   int chan = 1;
 
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::HDF5_head_diana channel: " << ginfo.channel << endl;
-  cerr << "metno::satimgh5::HDF5_head_diana satellite: " << ginfo.satellite << endl;
-#endif
+  METLIBS_LOG_DEBUG("infile: " << infile);
+  METLIBS_LOG_DEBUG("channel: " << ginfo.channel);
+  METLIBS_LOG_DEBUG("satellite: " << ginfo.satellite);
 
   if (checkMetadata(infile, ginfo.metadata) == false) {
-    file=H5Fopen(infile.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
+    file = H5Fopen(infile.c_str(), H5F_ACC_RDONLY, H5P_DEFAULT);
     openGroup(file, "/", "", ginfo.metadata);
-    if (H5Fclose(file)<0)
-	{
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_head_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "error closing file: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-		return -1;
-	}
+    if (H5Fclose(file) < 0) {
+      return -1;
+    }
   }
 
-  ret = fill_head_diana(ginfo.metadata, chan);
+  fill_head_diana(ginfo.metadata, chan);
   // Check valid dateTime
-  if (hdf5map.count("dateTime"))
-  {
-	  if (hdf5map["dateTime"].find("1970-01-01") != string::npos || hdf5map["dateTime"].length() == 0) {
-		  hdf5map["dateTime"] = "";
-	  }
+  if (hdf5map.count("dateTime")) {
+    if (hdf5map["dateTime"].find("1970-01-01") != std::string::npos || hdf5map["dateTime"].length() == 0) {
+      hdf5map["dateTime"] = "";
+    }
+  } else {
+    hdf5map["dateTime"] = "";
   }
-  else
-  {
-	  hdf5map["dateTime"] = "";
-  }
-
 
 #ifdef DEBUGPRINT
   getAllValuesFromMap();
@@ -2448,416 +1992,304 @@ int metno::satimgh5::HDF5_head_diana(const string& infile, dihead &ginfo)
 
   // Return channel names (ie 1 2 9i) to Diana for display purposes.
   // Is not read from HDF5 file
-  ret = getDataForChannel(ginfo.channelinfo, channelName);
+  getDataForChannel(ginfo.channelinfo, channelName);
 
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::HDF5_head_diana channelinfo: " << ginfo.channelinfo << endl;
-  cerr << "metno::satimgh5::HDF5_head_diana channelName: " << channelName << endl;
-  if (hdf5map.count("product"))
-  {
-	cerr << "hdf5map[product]: " << hdf5map["product"] << endl;
+  METLIBS_LOG_DEBUG("channelinfo: " << ginfo.channelinfo);
+  METLIBS_LOG_DEBUG("channelName: " << channelName);
+  if (hdf5map.count("product")) {
+    METLIBS_LOG_DEBUG("hdf5map[product]: " << hdf5map["product"]);
+    if (hdf5map["product"].length() > 0) {
+      ginfo.channel = hdf5map["product"];
+      ginfo.name = hdf5map["product"];
+    } else {
+      ginfo.channel = channelName;
+      ginfo.name = channelName;
+    }
+  } else {
+    ginfo.channel = channelName;
+    ginfo.name = channelName;
   }
-#endif
-  if (hdf5map.count("product"))
-  {
-	  if (hdf5map["product"].length() > 0) {
-		  ginfo.channel = hdf5map["product"];
-		  ginfo.name = hdf5map["product"];
-	  } else {
-		  ginfo.channel = channelName;
-		  ginfo.name = channelName;
-	  }
-  }
-  else
-  {
-	  ginfo.channel = channelName;
-	  ginfo.name = channelName;
-  }
-  if (hdf5map.count("nodata"))
-  {
-	ginfo.nodata = to_float(hdf5map["nodata"],0.0);
-  }
-  else
-  {
-	ginfo.nodata = 0.0;
+  if (hdf5map.count("nodata")) {
+    ginfo.nodata = to_float(hdf5map["nodata"], 0.0);
+  } else {
+    ginfo.nodata = 0.0;
   }
 
-#ifdef DEBUGPRINT
-  cerr << "ginfo.channel: " << ginfo.channel << endl;
-#endif
+  METLIBS_LOG_DEBUG("ginfo.channel: " << ginfo.channel);
 
-
-  projUV data;
-  int i;
   // Map from gHead to gInfo.
   if (hdf5map.count("place"))
-	ginfo.satellite = hdf5map["place"];
+    ginfo.satellite = hdf5map["place"];
   else
-	ginfo.satellite = "";
+    ginfo.satellite = "";
   // Calibration for sat images
   bool cloudTopTemperature = false;
   if (metadataMap.count("cloudTopTemperature"))
-	  cloudTopTemperature = (metadataMap["cloudTopTemperature"] == "true");
+    cloudTopTemperature = (metadataMap["cloudTopTemperature"] == "true");
   if (cloudTopTemperature && ginfo.hdf5type == msg) {
-	  ginfo.cal_ir = "T=(0)+(1)*C";
-	  ginfo.cal_vis = "T=(0)+(1)*C";
+    ginfo.cal_ir = "T=(0)+(1)*C";
+    ginfo.cal_vis = "T=(0)+(1)*C";
   } else if (cloudTopTemperature && ginfo.hdf5type == noaa) {
-	  ginfo.cal_ir = "T=(0)+(1)*C";
-	  ginfo.cal_vis = "T=(0)+(1)*C";
+    ginfo.cal_ir = "T=(0)+(1)*C";
+    ginfo.cal_vis = "T=(0)+(1)*C";
   } else if (cloudTopTemperature && ginfo.hdf5type == saf) {
-	  if (metadataMap.count("cloudTopUnit"))
-	  {
-		  ginfo.cal_ir = "T=(0)+(1)*" + metadataMap["cloudTopUnit"];
-		  ginfo.cal_vis = "T=(0)+(1)*" + metadataMap["cloudTopUnit"];
-	  }
-	  else
-	  {
-		  ginfo.cal_ir = "T=(0)+(1)*C";
-		  ginfo.cal_vis = "T=(0)+(1)*C";
-	  }
+    if (metadataMap.count("cloudTopUnit")) {
+      ginfo.cal_ir = "T=(0)+(1)*" + metadataMap["cloudTopUnit"];
+      ginfo.cal_vis = "T=(0)+(1)*" + metadataMap["cloudTopUnit"];
+    } else {
+      ginfo.cal_ir = "T=(0)+(1)*C";
+      ginfo.cal_vis = "T=(0)+(1)*C";
+    }
   }
 
-#ifdef DEBUGPRINT
-  cerr << "ginfo.paletteinfo: " << ginfo.paletteinfo << endl;
-#endif
+  METLIBS_LOG_DEBUG("ginfo.paletteinfo: " << ginfo.paletteinfo);
+
   paletteMap.clear();
-  vector<string> paletteInfo = split(ginfo.paletteinfo, ",", true);
-  vector<string> paletteSteps;            //values in palette 
-  vector<string> paletteColorVector;      //steps in colormap for selected colors 
-                                            //This values are defined in paletteinfo from setupfile    
-  vector<string> paletteInfoRow;
+  std::vector<std::string> paletteInfo = split(ginfo.paletteinfo, ",", true);
+  std::vector<std::string> paletteSteps;       // values in palette
+  std::vector<std::string> paletteColorVector; // steps in colormap for selected colors
+                                               // This values are defined in paletteinfo from setupfile
+  std::vector<std::string> paletteInfoRow;
   // True if paletteinfo in setupfile contains value:color
   bool manualColors = false;
-  for (unsigned int ari=0; ari<paletteInfo.size(); ari++){
-     paletteInfoRow=split(paletteInfo[ari], ":",true);
-     for (unsigned int k=0; k<paletteInfoRow.size(); k++){
-          if (k==0) paletteSteps.push_back(paletteInfoRow[k]);
-          if (k==1) {
-              paletteColorVector.push_back(paletteInfoRow[k]);
-              manualColors = true;
-          }
-     }
-     paletteInfoRow.clear();
+  for (unsigned int ari = 0; ari < paletteInfo.size(); ari++) {
+    paletteInfoRow = split(paletteInfo[ari], ":", true);
+    for (unsigned int k = 0; k < paletteInfoRow.size(); k++) {
+      if (k == 0)
+        paletteSteps.push_back(paletteInfoRow[k]);
+      if (k == 1) {
+        paletteColorVector.push_back(paletteInfoRow[k]);
+        manualColors = true;
+      }
+    }
+    paletteInfoRow.clear();
   }
 
 #ifdef DEBUGPRINT
-     cerr << "Checkpoint 5" << endl;
- for (unsigned int i = 0; i < paletteSteps.size(); i++ ) {
-   cerr << "paletteSteps["<<i<< "] = " << paletteSteps[i] << endl;
- }
-     cerr << "Checkpoint 6" << endl;
-
- for(unsigned int i = 0; i < paletteColorVector.size(); i++ ) {
-     cerr << "paletteColorVector["<<i<< "] = " << paletteColorVector[i];
- }
-
-
-
+  for (unsigned int i = 0; i < paletteSteps.size(); i++) {
+    METLIBS_LOG_DEBUG("paletteSteps[" << i << "] = " << paletteSteps[i]);
+  }
+  for (unsigned int i = 0; i < paletteColorVector.size(); i++) {
+    METLIBS_LOG_DEBUG("paletteColorVector[" << i << "] = " << paletteColorVector[i]);
+  }
 #endif
   ginfo.noofcl = 255;
   hdf5map["palette"] = "false";
   hdf5map["isBorder"] = "false";
   if (paletteSteps.size() > 0 || paletteStringMap.size() > 0) {
-    string unit="";
-    if(paletteSteps.size())
+    std::string unit = "";
+    if (paletteSteps.size())
       unit = paletteSteps[0];
     if ((unit == "border") && (paletteSteps.size() == 2)) {
-#ifdef DEBUGPRINT
-      cerr << "Drawing a border with colour: " << paletteSteps[1] << endl;
-#endif
+      METLIBS_LOG_DEBUG("Drawing a border with colour: " << paletteSteps[1]);
       hdf5map["isBorder"] = "true";
       hdf5map["border"] = paletteSteps[1];
     } else {
-      if(paletteStringMap.size() > 0) {
-        ginfo.noofcl=paletteStringMap.size() - 1;
-        for (i=1; i<paletteStringMap.size(); i++) {
+      if (paletteStringMap.size() > 0) {
+        ginfo.noofcl = paletteStringMap.size() - 1;
+        for (size_t i = 1; i < paletteStringMap.size(); i++) {
           paletteMap[i] = i;
-#ifdef DEBUGPRINT
-      cerr << "Getting paletteMap1: " << i << "," << paletteMap[i] << endl;
-#endif
+          METLIBS_LOG_DEBUG("Getting paletteMap1: " << i << "," << paletteMap[i]);
         }
       } else {
-#ifdef DEBUGPRINT
-      cerr << "Getting paletteMap2: "  << endl;
-#endif
-        ginfo.noofcl=paletteSteps.size()-1;
-        for (i=1; i<paletteSteps.size()-1; i++) {
-          paletteMap[to_float(paletteSteps[i])] = i-1;
+        METLIBS_LOG_DEBUG("Getting paletteMap2: ");
+        ginfo.noofcl = paletteSteps.size() - 1;
+        for (size_t i = 1; i < paletteSteps.size() - 1; i++) {
+          paletteMap[to_float(paletteSteps[i])] = i - 1;
         }
       }
 
       hdf5map["palette"] = "true";
-#ifdef DEBUGPRINT
-      cerr << "palette will be made" << endl;
-      cerr << "unit: " << unit << endl;
-      cerr << "ginfo.noofcl: " << ginfo.noofcl << endl;
-#endif
+      METLIBS_LOG_DEBUG("palette will be made");
+      METLIBS_LOG_DEBUG("unit: " << unit);
+      METLIBS_LOG_DEBUG("ginfo.noofcl: " << ginfo.noofcl);
       hdf5map["noofcl"] = from_number(ginfo.noofcl);
 #ifdef DEBUGPRINT
-      for (map<float,int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++)
-        cerr << "paletteMap[" << p->first << "]: "<< p->second << endl;
+      for (std::map<float, int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++)
+        METLIBS_LOG_DEBUG("paletteMap[" << p->first << "]: " << p->second);
 #endif
       int backcolour = 0;
-      if(paletteSteps.size())
-        backcolour = to_int(paletteSteps[paletteSteps.size()-1],255);
-      havePalette=makePalette(ginfo, unit, backcolour,paletteColorVector, manualColors);
+      if (paletteSteps.size())
+        backcolour = to_int(paletteSteps[paletteSteps.size() - 1], 255);
+      havePalette = makePalette(ginfo, unit, backcolour, paletteColorVector, manualColors);
     }
   }
 
-#ifdef DEBUGPRINT
-  cerr << "metno::satimgh5::HDFS_head_diana ginfo.noofcl: " << ginfo.noofcl << endl;
+  METLIBS_LOG_DEBUG("ginfo.noofcl: " << ginfo.noofcl);
   if (hdf5map.count("projdef"))
-	cerr << "metno::satimgh5::hdf5map[\"projdef\"]: " << hdf5map["projdef"] << endl;
-#endif
+    METLIBS_LOG_DEBUG("hdf5map[\"projdef\"]: " << hdf5map["projdef"]);
 
   float denominator = 1.0;
-  if (hdf5map.count("pixelscale"))
-  {
-	  if (!(hdf5map["pixelscale"].find("KM") != string::npos)) {
-		  denominator = 1000.0;
-	  }
-  }else if (ginfo.hdf5type == radar) {
-	  if (hdf5map.count("projdef"))
-	  {
-		if(hdf5map["projdef"].find("+units=m ") != string::npos)
-		{
-			denominator = 1.0;
-		}
-		else
-			denominator = 1000.0;
-	  }
-	  else
-		denominator = 1000.0;
+  if (hdf5map.count("pixelscale")) {
+    if (!(hdf5map["pixelscale"].find("KM") != std::string::npos)) {
+      denominator = 1000.0;
+    }
+  } else if (ginfo.hdf5type == radar) {
+    if (hdf5map.count("projdef")) {
+      if (hdf5map["projdef"].find("+units=m ") != std::string::npos) {
+        denominator = 1.0;
+      } else
+        denominator = 1000.0;
+    } else
+      denominator = 1000.0;
   } else {
-	  denominator = 1000.0;
+    denominator = 1000.0;
   }
   if (hdf5map.count("xscale"))
-	ginfo.Ax = (float)(to_float(hdf5map["xscale"]) / denominator);
+    ginfo.Ax = (float)(to_float(hdf5map["xscale"]) / denominator);
   else
-	ginfo.Ax = 0;
+    ginfo.Ax = 0;
   // TODO: Fix SAF products for MSG, metadata is incorrect
-  if(ginfo.Ax == 0)
+  if (ginfo.Ax == 0)
     ginfo.Ax = 4;
   if (hdf5map.count("yscale"))
-	ginfo.Ay = (float)(to_float(hdf5map["yscale"]) / denominator);
+    ginfo.Ay = (float)(to_float(hdf5map["yscale"]) / denominator);
   else
-	ginfo.Ay = 0;
+    ginfo.Ay = 0;
 
   // TODO: Fix SAF products for MSG, metadata is incorrect
-  if(ginfo.Ay == 0)
-      ginfo.Ay = 4;
+  if (ginfo.Ay == 0)
+    ginfo.Ay = 4;
   if (hdf5map.count("xsize"))
-	ginfo.xsize = to_int(hdf5map["xsize"]);
+    ginfo.xsize = to_int(hdf5map["xsize"]);
   else
-	ginfo.xsize = 0;
+    ginfo.xsize = 0;
   if (hdf5map.count("ysize"))
-	ginfo.ysize = to_int(hdf5map["ysize"]);
+    ginfo.ysize = to_int(hdf5map["ysize"]);
   else
-	ginfo.ysize = 0;
+    ginfo.ysize = 0;
 
-#ifdef DEBUGPRINT
-  if (hdf5map.count("dateTime"))
-	cerr << "Datetime" << hdf5map["dateTime"] << endl;
-#endif
-  if (hdf5map.count("dateTime"))
-  {
-	  if (hdf5map["dateTime"].size() > 0) {
-		  ginfo.time = miTime(miTime(hdf5map["dateTime"]).format("%Y%m%d%H%M00"));
-	  }
+  if (hdf5map.count("dateTime")) {
+    METLIBS_LOG_DEBUG("Datetime" << hdf5map["dateTime"]);
+    if (hdf5map["dateTime"].size() > 0) {
+      ginfo.time = miTime(miTime(hdf5map["dateTime"]).format("%Y%m%d%H%M00", "", true));
+    }
   }
   ginfo.zsize = 0;
   // TODO: defaults correct ?
+  float gridRot = 60, trueLat = 14;
   if (hdf5map.count("lon_0"))
-	ginfo.gridRot = to_float(hdf5map["lon_0"]);
-  else
-	ginfo.gridRot = 14.0;
+    gridRot = to_float(hdf5map["lon_0"]);
   if (hdf5map.count("lat_ts"))
-	ginfo.trueLat = to_float(hdf5map["lat_ts"]);
-  else
-	ginfo.trueLat = 60.0;
-#ifdef DEBUGPRINT
-  if (hdf5map.count("projdef"))
-	cerr << "projdef: " <<  hdf5map["projdef"] << endl;
-#endif
-  if (hdf5map.count("projdef"))
-	ginfo.projection = hdf5map["projdef"];
-  else
-	ginfo.projection = "";
+    trueLat = to_float(hdf5map["lat_ts"]);
 
-  ginfo.proj_string = ginfo.projection;
-
-  if (ginfo.hdf5type == radar) {
-    PJ *ref;
-
-    if ( ! (ref = pj_init_plus(ginfo.projection.c_str()))) {
-    	cerr << "Bad proj string: " << ginfo.projection << endl;
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_head_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "error in projdef: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-      return -1;
-    }
-
-    if (hdf5map.count("LL_lat"))
-		data.v = to_float(hdf5map["LL_lat"]);
-	else
-		data.v = 0;
-	if (hdf5map.count("LL_lon"))
-		data.u = to_float(hdf5map["LL_lon"]);
-	else
-		data.u = 0;
-    data.u *= DEG_TO_RAD;
-    data.v *= DEG_TO_RAD;
-    data = pj_fwd(data, ref);
-
-    if (data.u == HUGE_VAL) {
-      cerr << "data conversion error" << endl;
-    }
-    ginfo.Bx = data.u / denominator;
-    ginfo.By = data.v / denominator + ginfo.ysize * ginfo.Ay;
-
-    pj_free(ref);
-
-  } else if (ginfo.hdf5type == msg) {
-#ifdef DEBUGPRINT
-	if (hdf5map.count("projdef"))
-		cerr << "projdef:" << hdf5map["projdef"] << endl;
-#endif
-    PJ *ref;
-	// Projection must be defined..
-	if (!hdf5map.count("projdef"))
-	  return -1;
-    if ( ! (ref = pj_init_plus(hdf5map["projdef"].c_str()))) {
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_head_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "error in projdef: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
-      return -1;
-    }
-	if (hdf5map.count("center_lon"))
-		data.u = to_float(hdf5map["center_lon"],0.0);
-	else
-		data.u = 0;
-	if (hdf5map.count("center_lat"))
-		data.v = to_float(hdf5map["center_lat"],0.0);
-	else
-		data.v = 0;
-    data.u *= DEG_TO_RAD;
-    data.v *= DEG_TO_RAD;
-    data = pj_fwd(data, ref);
-
-    if (data.u == HUGE_VAL) {
-      cerr << "data conversion error" << endl;
-    }
-    ginfo.Bx = data.u-(ginfo.Ax*ginfo.xsize/2.0);
-    ginfo.By = data.v-(ginfo.Ay*ginfo.ysize/2.0) + ginfo.ysize * ginfo.Ay;
-
-    pj_free(ref);
+  if (hdf5map.count("projdef")) {
+    METLIBS_LOG_DEBUG("projdef: " << hdf5map["projdef"]);
+    ginfo.projection.setProj4Definition(hdf5map["projdef"]);
   } else {
-	if (hdf5map.count("LL_lon"))
-		ginfo.Bx = to_float(hdf5map["LL_lon"]) / denominator;
-	else
-		ginfo.Bx = 0;
-	if (hdf5map.count("LL_lat"))
-		ginfo.By = to_float(hdf5map["LL_lat"]) / denominator + ginfo.ysize * ginfo.Ay;
-	else
-		ginfo.By = 0;
+    // FIXME this does not work, +units=km +x_0=.. +y_0=.. will be
+    // added below to an otherwise empty proj4 string
+    ginfo.projection = Projection();
   }
 
-  ginfo.AVis = 0;
-  ginfo.BVis = 0;
+  if (ginfo.hdf5type == radar) {
+    if (!ginfo.projection.isDefined()) {
+      METLIBS_LOG_ERROR("Bad projection '" << ginfo.projection << "'");
+      return -1;
+    }
+
+    float lon_x = 0;
+    float lat_y = 0;
+    if (hdf5map.count("LL_lat"))
+      lat_y = to_float(hdf5map["LL_lat"]);
+    if (hdf5map.count("LL_lon"))
+      lon_x = to_float(hdf5map["LL_lon"]);
+    if (!ginfo.projection.convertFromGeographic(1, &lon_x, &lat_y)) {
+      METLIBS_LOG_ERROR("data conversion error");
+    }
+    ginfo.Bx = lon_x / denominator;
+    ginfo.By = lat_y / denominator + ginfo.ysize * ginfo.Ay;
+
+  } else if (ginfo.hdf5type == msg) {
+    if (!ginfo.projection.isDefined()) {
+      return -1;
+    }
+    float lon_x = 0;
+    float lat_y = 0;
+    if (hdf5map.count("center_lon"))
+      lon_x = to_float(hdf5map["center_lon"], 0.0);
+    if (hdf5map.count("center_lat"))
+      lat_y = to_float(hdf5map["center_lat"], 0.0);
+    if (!ginfo.projection.convertFromGeographic(1, &lon_x, &lat_y)) {
+      METLIBS_LOG_ERROR("data conversion error");
+    }
+    ginfo.Bx = lon_x - (ginfo.Ax * ginfo.xsize / 2.0);
+    ginfo.By = lat_y - (ginfo.Ay * ginfo.ysize / 2.0) + ginfo.ysize * ginfo.Ay;
+  } else {
+    if (hdf5map.count("LL_lon"))
+      ginfo.Bx = to_float(hdf5map["LL_lon"]) / denominator;
+    else
+      ginfo.Bx = 0;
+    if (hdf5map.count("LL_lat"))
+      ginfo.By = to_float(hdf5map["LL_lat"]) / denominator + ginfo.ysize * ginfo.Ay;
+    else
+      ginfo.By = 0;
+  }
+
   ginfo.AIr = 0;
   ginfo.BIr = 0;
 
   // Dont add x_0 or y_0 if they are already there!
-  if (ginfo.proj_string.find("+x_0=") == string::npos)
-  {
-	  std::stringstream tmp_proj_string;
-	  tmp_proj_string <<  ginfo.proj_string;
-	  if (denominator == 1000.0)
-		tmp_proj_string << " +units=km";
-	  else
-		tmp_proj_string << " +units=m";
-	  tmp_proj_string << " +x_0=" << ginfo.Bx * -denominator;
-	  tmp_proj_string << " +y_0=" << (ginfo.By*-denominator)+(ginfo.Ay*ginfo.ysize*denominator) + 15;
+  if (ginfo.projection.getProj4Definition().find("+x_0=") == std::string::npos) {
+    std::ostringstream tmp_proj_string;
+    tmp_proj_string << ginfo.projection.getProj4Definition();
+    if (denominator == 1000.0)
+      tmp_proj_string << " +units=km";
+    else
+      tmp_proj_string << " +units=m";
+    tmp_proj_string << " +x_0=" << ginfo.Bx * -denominator;
+    tmp_proj_string << " +y_0=" << (ginfo.Ay * ginfo.ysize - ginfo.By) * denominator + 15; // FIXME why add 15 ???
 
-	  ginfo.proj_string=tmp_proj_string.str();
+    ginfo.projection.setProj4Definition(tmp_proj_string.str());
   }
- 
 
-#ifdef DEBUGPRINT
-  cerr << "++ metno::satimgh5::HDF5_head_diana ++ ginfo.Ax: " << ginfo.Ax << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana ++ ginfo.Ay: " << ginfo.Ay << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana ++ ginfo.Bx: " << ginfo.Bx << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana ++ ginfo.By: " << ginfo.By << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana ++ ginfo.trueLat: " << ginfo.trueLat
-  << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana++ ginfo.gridRot: " << ginfo.gridRot
-  << endl;
-  cerr << "++ metno::satimgh5::HDF5_head_diana++ ginfo.proj_string: " << ginfo.proj_string
-  << endl;
-#endif
-#ifdef M_TIME
-  gettimeofday(&post, NULL);
-  double s = (((double)post.tv_sec*1000000.0 + (double)post.tv_usec)-((double)pre.tv_sec*1000000.0 + (double)pre.tv_usec))/1000000.0;
-  LogHandler::getInstance()->setObjectName("metno.satimgh5.HDF5_head_diana");
-  COMMON_LOG::getInstance("common").infoStream() << "HDF5_head_diana took: " << s << " s";
-  COMMON_LOG::getInstance("common").infoStream().flush();
-#endif
+  METLIBS_LOG_DEBUG(LOGVAL(ginfo.Ax) << LOGVAL(ginfo.Ay) << LOGVAL(ginfo.Bx) << LOGVAL(ginfo.By) << LOGVAL(trueLat) << LOGVAL(gridRot)
+                                     << LOGVAL(ginfo.projection.getProj4Definition()));
+
   if (havePalette) // Return color palette
     return 2;
   else
     return 0;
 }
 
-bool metno::satimgh5::makePalette(dihead& ginfo, string unit, int backcolour, vector<string> colorvector,bool manualcolors)
+bool metno::satimgh5::makePalette(dihead& ginfo, std::string unit, int backcolour, std::vector<std::string> colorvector, bool manualcolors)
 {
   /*if (ginfo.noofcl == 255) {
     return false;
   }*/
-  int k=0;
-  string *pal_name = new string[ginfo.noofcl];
-  if(paletteStringMap.size()) {
-	//cerr << "paletteStringMap.size(): " << paletteStringMap.size() << endl;
-	int pSize = paletteStringMap.size();
-    for(int i=1;i<pSize;i++) {
-	  //cerr << "i-1: " << i-1 << " i: " << i << " " << paletteStringMap[i] << endl;
-      pal_name[i-1] = paletteStringMap[i];
+  int k = 0;
+  std::string* pal_name = new std::string[ginfo.noofcl];
+  if (paletteStringMap.size()) {
+    // cerr << "paletteStringMap.size(): " << paletteStringMap.size() << endl;
+    int pSize = paletteStringMap.size();
+    for (int i = 1; i < pSize; i++) {
+      // cerr << "i-1: " << i-1 << " i: " << i << " " << paletteStringMap[i] << endl;
+      pal_name[i - 1] = paletteStringMap[i];
     }
   } else {
-    for (map<float,int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++) {
+    for (std::map<float, int>::iterator p = paletteMap.begin(); p != paletteMap.end(); p++) {
       pal_name[p->second] = from_number(p->first);
       if (p->second > 0)
-        pal_name[p->second-1] += string("-") + from_number(p->first)
-        + string(" ") + unit;
+        pal_name[p->second - 1] += std::string("-") + from_number(p->first) + std::string(" ") + unit;
     }
-    pal_name[ginfo.noofcl-2] = string(">") + pal_name[ginfo.noofcl-2]
-                                                        + string(" ") + unit;
-    pal_name[ginfo.noofcl-1] = "No Value";
+    pal_name[ginfo.noofcl - 2] = std::string(">") + pal_name[ginfo.noofcl - 2] + std::string(" ") + unit;
+    pal_name[ginfo.noofcl - 1] = "No Value";
   }
 
-#ifdef DEBUGPRINT
-  for (int i=0; i<ginfo.noofcl-1; i++) {
-    cerr << "pal_name[" <<i<<"]" << pal_name[i] << endl;
+  for (int i = 0; i < ginfo.noofcl - 1; i++) {
+    METLIBS_LOG_DEBUG("pal_name[" << i << "]" << pal_name[i]);
   }
-#endif
 
-  for (int i=0; i<ginfo.noofcl; i++) {
+  for (int i = 0; i < ginfo.noofcl; i++) {
     ginfo.clname.push_back(pal_name[i]);
   }
   delete[] pal_name;
   unsigned short int blue[256];
   unsigned short int red[256];
   unsigned short int green[256];
-  bool haveHDFPalette = (ginfo.metadata.find("RGBPalette-") != string::npos);
-  if(haveHDFPalette) {
-    for (int i=0; i<ginfo.noofcl; i++) {
+  bool haveHDFPalette = (ginfo.metadata.find("RGBPalette-") != std::string::npos);
+  if (haveHDFPalette) {
+    for (int i = 0; i < ginfo.noofcl; i++) {
       ginfo.cmap[0][i] = RPalette[i];
       ginfo.cmap[1][i] = GPalette[i];
       ginfo.cmap[2][i] = BPalette[i];
@@ -2868,34 +2300,34 @@ bool metno::satimgh5::makePalette(dihead& ginfo, string unit, int backcolour, ve
     ginfo.cmap[2][0] = 0;
 
   } else {
-    int phase=0;
-    for (int i=0; i<255; i++) {
-      phase=i/51;
+    int phase = 0;
+    for (int i = 0; i < 255; i++) {
+      phase = i / 51;
       switch (phase) {
       case 0:
         red[i] = 0;
-        green[i] = i*5;
+        green[i] = i * 5;
         blue[i] = 255;
         break;
       case 1:
         red[i] = 0;
         green[i] = 255;
-        blue[i] = (255-((i-51)*i));
+        blue[i] = (255 - ((i - 51) * i));
         break;
       case 2:
-        red[i] = (i-102)*5;
+        red[i] = (i - 102) * 5;
         green[i] = 255;
         blue[i] = 0;
         break;
       case 3:
         red[i] = 255;
-        green[i] = (255-((i-153)*5));
+        green[i] = (255 - ((i - 153) * 5));
         blue[i] = 0;
         break;
       case 4:
         red[i] = 255;
         green[i] = 0;
-        blue[i] = ((i-204)*5);
+        blue[i] = ((i - 204) * 5);
 
         break;
       }
@@ -2907,220 +2339,39 @@ bool metno::satimgh5::makePalette(dihead& ginfo, string unit, int backcolour, ve
     ginfo.cmap[2][0] = backcolour;
 
     // Grey
-    ginfo.cmap[0][ginfo.noofcl] = 53970/255.0;
-    ginfo.cmap[1][ginfo.noofcl] = 53970/255.0;
-    ginfo.cmap[2][ginfo.noofcl] = 53970/255.0;
+    ginfo.cmap[0][ginfo.noofcl] = 53970 / 255.0;
+    ginfo.cmap[1][ginfo.noofcl] = 53970 / 255.0;
+    ginfo.cmap[2][ginfo.noofcl] = 53970 / 255.0;
 
     // Take nice values from the palette and put them in the colormap
-    for (int i=1; i<ginfo.noofcl; i++) {
+    for (int i = 1; i < ginfo.noofcl; i++) {
       if (manualcolors) {
-	if (colorvector[i].find("0x") != string::npos) {
-	  unsigned int rgb = strtoul(colorvector[i].c_str(), NULL, 16);
-#ifdef DEBUGPRINT
-	  cerr << "RGB: " << rgb <<
-	    endl;
-#endif
-	  ginfo.cmap[0][i] = (rgb >> 16) & 0xFF;
-	  ginfo.cmap[1][i] = (rgb >> 8) & 0xFF;
-	  ginfo.cmap[2][i] = (rgb >> 0) & 0xFF;
-	}
-	else {
-	  if (!is_number(colorvector[i])) {
-	    cerr << "Error: " << colorvector[i] << " is not a number" << endl;
-	  }
-	  else {
-	    k= to_int(colorvector[i]);
-	    ginfo.cmap[0][i] = red[k];
-	    ginfo.cmap[1][i] = green[k];
-	    ginfo.cmap[2][i] = blue[k];
-	  }
-	}
+        if (colorvector[i].find("0x") != std::string::npos) {
+          unsigned int rgb = strtoul(colorvector[i].c_str(), NULL, 16);
+          METLIBS_LOG_DEBUG("RGB: " << rgb);
+          ginfo.cmap[0][i] = (rgb >> 16) & 0xFF;
+          ginfo.cmap[1][i] = (rgb >> 8) & 0xFF;
+          ginfo.cmap[2][i] = (rgb >> 0) & 0xFF;
+        } else {
+          if (!is_number(colorvector[i])) {
+            METLIBS_LOG_ERROR("Error: " << colorvector[i] << " is not a number");
+          } else {
+            k = to_int(colorvector[i]);
+            ginfo.cmap[0][i] = red[k];
+            ginfo.cmap[1][i] = green[k];
+            ginfo.cmap[2][i] = blue[k];
+          }
+        }
+      } else {
+        ginfo.cmap[0][i] = red[i * (255 / ginfo.noofcl)];
+        ginfo.cmap[1][i] = green[i * (255 / ginfo.noofcl)];
+        ginfo.cmap[2][i] = blue[i * (255 / ginfo.noofcl)];
       }
-      else {
-         ginfo.cmap[0][i] = red[i*(255/ginfo.noofcl)];
-         ginfo.cmap[1][i] = green[i*(255/ginfo.noofcl)];
-         ginfo.cmap[2][i] = blue[i*(255/ginfo.noofcl)];
-      }
-
-#ifdef DEBUGPRINT
-    cerr << "-----nice values for radar pallete" << endl;
-    cerr << "i ="<< i << "   k =  "<<k << "   red = " <<  ginfo.cmap[0][i]<< "   green = "<<ginfo.cmap[1][i]<<"    blue = " << ginfo.cmap[2][i]  << endl;
-#endif
-
+      METLIBS_LOG_DEBUG("-----nice values for radar palette");
+      METLIBS_LOG_DEBUG("i =" << i << "   k =  " << k << "   red = " << ginfo.cmap[0][i] << "   green = " << ginfo.cmap[1][i]
+                              << "    blue = " << ginfo.cmap[2][i]);
     }
   }
 
   return true;
-}
-
-int metno::satimgh5::day_night(dihead sinfo)
-{
-  struct ucs upos;
-  struct dto d;
-  upos.Ax = sinfo.Ax;
-  upos.Ay = sinfo.Ay;
-  upos.Bx = sinfo.Bx;
-  upos.By = sinfo.By;
-  upos.iw = sinfo.xsize;
-  upos.ih = sinfo.ysize;
-  d.ho = sinfo.time.hour();
-  d.mi = sinfo.time.min();
-  d.dd = sinfo.time.day();
-  d.mm = sinfo.time.month();
-  d.yy = sinfo.time.year();
-
-  int aa = selalg(d, upos, 5., -2.); //Why 5 and -2? From satsplit.c
-
-  return aa;
-}
-
-/*
- * FUNCTION:
- * JulianDay
- *
- * PURPOSE:
- * Computes Julian day number (day of the year).
- *
- * RETURN VALUES:
- * Returns the Julian Day.
- */
-
-int metno::satimgh5::JulianDay(usi yy, usi mm, usi dd)
-{
-  static unsigned short int daytab[2][13]= { { 0, 31, 28, 31, 30, 31, 30, 31,
-      31, 30, 31, 30, 31 },
-      { 0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 } };
-  unsigned short int i, leap;
-  int dn;
-
-  leap = 0;
-  if ((yy%4 == 0 && yy%100 != 0) || (yy%400 == 0))
-    leap=1;
-
-  dn = (int) dd;
-  for (i=1; i<mm; i++) {
-    dn += (int) daytab[leap][i];
-  }
-
-  return (dn);
-}
-
-/*
- * NAME:
- * selalg
- *
- * PURPOSE:
- * This file contains functions that are used for selecting the correct
- * algoritm according to the available daylight in a satellite scene.
- * The algoritm uses only corner values to chose from.
- *
- * AUTHOR:
- * Oystein Godoy, met.no/FOU, 23/07/1998
- * MODIFIED:
- * Oystein Godoy, met.no/FOU, 06/10/1998
- * Selection conditions changed. Error in nighttime test removed.
- */
-
-short metno::satimgh5::selalg(const dto& d, const ucs& upos, const float& hmax,
-    const float& hmin)
-{
-
-  int i, overcompensated[2];
-  unsigned int countx, county;
-  int size;
-  float inclination, hourangle, coszenith, sunh, xval, yval;
-  float max = 0., min = 0.;
-  float northings, eastings, latitude, longitude;
-  //  float RadPerDay = 0.01721420632;
-  float DistPolEkv, daynr, gmttime;
-  float Pi = 3.141592654;
-  float TrueScaleLat = 60.;
-  float CentralMer = 0.;
-  //  float tempvar;
-  float theta0, lat;
-  double radian, Rp, TrueLatRad;
-
-  radian = Pi/180.;
-  TrueLatRad = TrueScaleLat*radian;
-  DistPolEkv = 6378.*(1.+sin(TrueLatRad));
-  size = upos.iw*upos.ih;
-
-  /*
-   * Decode day and time information for use in formulas.
-   */
-  daynr = (float) JulianDay((int) d.yy, (int) d.mm, (int) d.dd);
-  gmttime = (float) d.ho+((float) d.mi/60.);
-
-  theta0 = (2*Pi*daynr)/365;
-  inclination = 0.006918-(0.399912*cos(theta0))+(0.070257*sin(theta0))
-  -(0.006758*cos(2*theta0))+(0.000907*sin(2*theta0)) -(0.002697*cos(3
-      *theta0))+(0.001480*sin(3*theta0));
-
-  for (i = 0; i < 2; i++) {
-    overcompensated[i] = 0;
-  }
-
-  /*
-   Estimates latitude and longitude for the corner pixels.
-   */
-  countx = 0;
-  county = 0;
-  for (i = 0; i < 4; i++) {
-    xval = upos.Bx + upos.Ax*((float) countx + 0.5);
-    yval = upos.By - fabsf(upos.Ay)*((float) county + 0.5);
-
-    countx += upos.iw;
-    if (countx > upos.iw) {
-      countx = 0;
-      county += upos.ih;
-    }
-    northings = yval;
-    eastings = xval;
-
-    Rp = pow(double(eastings*eastings + northings*northings), 0.5);
-
-    latitude = 90.-(1./radian)*atan(Rp/DistPolEkv)*2.;
-    longitude = CentralMer+(1./radian)*atan2(eastings, -northings);
-
-    latitude=latitude*radian;
-    longitude=longitude*radian;
-
-    /*
-     * Estimates zenith angle in the pixel.
-     /read*/
-    lat = gmttime+((longitude/radian)*0.0667);
-    hourangle = fabsf(lat-12.)*0.2618;
-
-    coszenith = (cos(latitude)*cos(hourangle)*cos(inclination))
-    + (sin(latitude)*sin(inclination));
-    sunh = 90.-(acosf(coszenith)/radian);
-
-    if (sunh < min) {
-      min = sunh;
-    } else if (sunh > max) {
-      max = sunh;
-    }
-
-  }
-
-  /*
-   hmax and hmin are input variables to the function determining
-   the maximum and minimum sunheights. A twilight scene is defined
-   as being in between these limits. During daytime scenes all corners
-   of the image have sunheights larger than hmax, during nighttime
-   all corners have sunheights below hmin (usually negative values).
-
-   Return values,
-   0= no algorithm chosen (twilight)
-   1= nighttime algorithm
-   2= daytime algorithm.
-   */
-  if (max > hmax && fabs(max) > (fabs(min)+hmax)) {
-    return (2);
-  } else if (min<hmin && fabs(min) >(fabs(max)+hmin)) {
-    return (1);
-  } else {
-    return (0);
-  }
-  return (0);
 }

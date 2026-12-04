@@ -1,10 +1,1367 @@
- <!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
+<!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN">
 <html><head>
-
-  
+ <meta http-equiv="Content-Type" content="text/html;charset=ISO-8859-1">
  <title>Diana News</title>
   </head><body>
 <h1>Diana news </h1>
+
+    <p></p>
+    <b>News version 3.59.0 (2024-05-07) </b>
+    <ul>
+      <li><b>bdiana</b>settime - will obey timediff
+      <li><b>bdiana</b>new settime option - setttime=HH:MM.SS will add current date
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.59.0~a1 (2024-02-14) </b>
+    <ul>
+      <li><b>Remove raise()</b> In order to prevent diana windows from jumping from one workspace to another, calls to the raise() function have been removed. 
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.58.0  (2023-12-11)</b>
+    <ul>
+      <li><b>bugfix</b> fixed soundprofiles
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.58.0~rc1  (2023-10-03)</b>
+    <ul>
+      <li><b>bugfix</b> observations were duplicated on update
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.58.0~a1  (2023-08-04)</b>
+    <ul>
+      <li><b>bdiana</b> New option: framerate
+    </ul>
+    <p></p>
+
+
+    <p></p>
+    <b>News version 3.57.13  (2023-05-03)</b>
+    <ul>
+      <li><b>bugfix</b> wind arrows were randomly wrong because of an uninitialized variable</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.12  (2023-02-09)</b>
+    <ul>
+      <li>suppress messages from proj</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.11  (2023-01-26)</b>
+    <ul>
+      <li>add separate logger for messages from proj</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.10  (2023-01-17)</b>
+    <ul>
+      <li>improve contour plot and map speed</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.9  (2023-01-05)</b>
+    <ul>
+      <li>do not make black pixels transparent for geotiff sat images</li>
+      <li>improve fimexio grid resolution</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.8  (2022-12-20)</b>
+    <ul>
+      <li><b>bugfix</b> norm_PJ must check that input is not null</li>
+      <li><b>bugfix</b> do not convert commandline var names to upper case</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.7  (2022-12-06)</b>
+    <ul>
+      <li><b>bugfix</b> moving fields in FieldDialog</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.6  (2022-12-01)</b>
+    <ul>
+      <li><b>bugfix</b> rebuild view after updating quickmenu</li>
+      <li><b>bugfix</b> copy button should copy field options as shown in  ui</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.5  (2022-11-25)</b>
+    <ul>
+      <li>accept line.interval=off</li>
+      <li>merge setup and command options in bdiana</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.4  (2022-11-24)</b>
+    <ul>
+      <li>contour: avoid integer overflow when checking level count</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.3  (2022-11-22)</b>
+    <ul>
+      <li>field dialog: try again to solve line.interval/values conflict</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.2  (2022-11-21)</b>
+    <ul>
+      <li><b>bugfix</b> contour min/maxvalue_2</li>
+      <li><b>bugfix</b> fielddialog for contour1 / contour2</li>
+      <li>quickmenus: re-enable setup options; add line.interval=0 if quickmenu contains only line.values</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.1  (2022-11-18)</b>
+    <ul>
+      <li><b>bugfix</b> do not use plot options from setup when loading a quickmenu</li>
+      <li><b>bugfix</b> add back gui options for streamlines</li>
+      <li><b>bugfix</b> try to solve zero.line problems for contour plots</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0  (2022-11-15)</b>
+    <ul>
+      <li><b>bugfix</b> WebMaps - WMTS </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc10  (2022-10-24)</b>
+    <ul>
+      <li><b>bugfix</b> cold palette </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc9  (2022-10-04)</b>
+    <ul>
+      <li><b>SMHI</b> update road obs classes</li>
+      <li><b>bugfix</b> palette in field dialog</li>
+      <li><b>bugfix</b> PlotOptions for "classes"</li>
+      <li><b>bugfix</b> PlotOptions for "enabled"</li>
+      <li><b>bugfix</b> proj 8</li>
+      <li><b>bugfix</b> vcross time conversion</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc8  (2022-09-27)</b>
+    <ul>
+      <li><b>bugfix</b> eqc projection is not geographic</li>
+      <li><b>bugfixwq</b> WMS angular units</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc7  (2022-09-20)</b>
+    <ul>
+      <li><b>bugfix</b> sat projection for values</li>
+      <li><b>bugfix</b> field dialog, do not round small numbers to 0</li>
+      <li><b>bugfixes</b> webmaps</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc6  (2022-09-14)</b>
+    <ul>
+      <li>set tab order in field dialog</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc5  (2022-09-08)</b>
+    <ul>
+      <li> <b>bugfix</b> FieldDialogStyle hour.diff / hour.offset</li>
+      <li> <b>bugfix</b> PlotOptions::table is a bool</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc4  (2022-08-31)</b>
+    <ul>
+      <li> <b>bugfix</b> reset field options</li>
+      <li> <b>bugfix</b> FIELD units</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc3  (2022-08-30)</b>
+    <ul>
+      <li> FimexIO inventory speedup</li>
+      <li> add random X-Request-Id in getFromHttp</li>
+      <li> improve OBS grpc</li>
+      <li> prepare for build on Ubuntu 22.04</li>
+      <li> make "other" FIELD options unique</li>
+      <li> bdiana - changed log message from WARN to INFO</li>
+      <li> read FIELD_PLOT setup from yaml</li>
+      <li> update user guide</li>
+      <li> avoid OBS crash after reading empty/broken setup</li>
+      <li> support geotiff hotine-oblique-mercator</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc2  (2022-06-30)</b>
+    <ul>
+      <li><b>bugfix</b> table annotations for log line values</li>
+      <li>rotation of east-north vectors (vectorprojectionlonlat)</li>
+      <li><b>bugfix</b>sat geotiff angular units</li>
+      <li>improve resize behaviour of FieldDialog</li>
+      <li>implement PlotOptions::diff</li>
+      <li>apply field setup options in bdiana + EditManager, not in FieldPlot</li>
+      <li>support for proj 6 api</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.57.0~rc1  (2022-03-08)</b>
+    <ul>
+      <li>grpc observations reader and service</li>
+      <li>streamlines</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.2  (2021-07-05)</b>
+    <ul>
+      <li><b>bugfix</b> make it possible again to start trajectory calculations</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.1  (2021-07-01)</b>
+    <ul>
+      <li><b>bugfix</b> avoid segfault when &lt;OBSERVATION_FILES&gt; is empty</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.0  (2021-06-21)</b>
+    <ul>
+      <li>Operational version
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.0~rc3  (2021-06-11)</b>
+    <ul>
+      <li>always use scrollbar in map area and field reference time combo boxes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.0~rc2  (2021-06-09)</b>
+    <ul>
+      <li>plot status: improve button colours</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.56.0~rc1  (2021-06-07)</b>
+    <ul>
+      <li>plot status:</ul>
+        <li>coloured buttons in GUI</li>
+        <li>bdiana has fail_on_data_error</li>
+        <li>errors from reading observations propagate to OBS plot</li>
+      </ul>
+      <li>wmsclient<ul>
+        <li>select WMS CRS by distortion</li>
+        <li>handle malformed time intervals</li>
+      </ul>
+      <li>bugfixes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.55.0  (2021-03-17)</b>
+    <ul>
+      <li>Operational version
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.55.0~rc2  (2021-02-17)</b>
+    <ul>
+      <li><b>Quickmenu</b> Ignore vertical coordinates with just one value (surface parameters)
+      <li><b>Quickmenu</b> bugfix reference times update
+      <li><b>vprof</b> bugfixes - diagram settings
+      <li><b>FieldFunctions</b> New function - mean_of_fields
+      <li><b>FIELD_PLOT</b> bugfix - vc_type not needed when name is unique
+      <li><b>logfile</b> bugfix writing docstate
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.55.0~rc1  (2021-01-26)</b>
+    <ul>
+      <li><b>Field functions</b> Removed the functions temp_c2k/temp_k2c
+      <li><b>Geotiff</b> several fixes
+      <li><b>Projection</b> support projections from WKT
+      <li><b>Vcross</b> height + altitude support
+      <li><b>Satellite</b>  The possibility to show values for mosaic pictures has been removed because the calibration could not be trusted
+    </ul>
+    <p></p>
+
+    <b>News version 3.54.2  (2020-08-18)</b>
+    <ul>
+      <li><b>bugfix</b> removed units restriction on add/substract functions<li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.54.1  (2020-06-23)</b>
+    <ul>
+      <li><b>bugfix</b> field dialog archive mode switch</li>
+    </ul>
+    <p></p>
+
+   <p></p>
+    <b>News version 3.54.0  (2020-06-22)</b>
+    No changes since rc4.
+    <p></p>
+
+   <p></p>
+    <b>News version 3.54.0~rc4  (2020-06-18)</b>
+    <ul>
+      <li><b>vcross/vprof</b> support https urls</li>
+      <li><b>Fielddialog</b> bugfix - sliders </li>
+    </ul>
+    <p></p>
+
+   <p></p>
+    <b>News version 3.54.0~rc3  (2020-06-16)</b>
+    <ul>
+      <li><b>Class plot</b> bugfix </li>
+      <li><b>Raster plot</b> bugfix x offset</li>
+      <li><b>Fielddialog</b> bugfix - changeModel </li>
+    </ul>
+    <p></p>
+
+   <p></p>
+    <b>News version 3.54.0~rc2  (2020-06-10)</b>
+    <ul>
+      <li><b>bugfix</b> update wind/vector</li>
+    </ul>
+    <p></p>
+
+<p></p>
+    <b>News version 3.54.0~rc1  (2020-06-09)</b>
+    <ul>
+      <li><b>bugfix</b> SatDialog - hide colours</li>
+      <li><b>bugfix</b> FIELD - undefined masking</li>
+      <li><b>bugfix</b> FIELD - arrow annotations</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.53.1  (2020-05-15)</b>
+    <ul>
+      <li><b>bugfix></b> movie export</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.53.0  (2020-05-11)</b>
+    <ul>
+      <li><b>Probability axis</b>  Fixed labels and tooltips on sliders and arrows
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.53.0~rc2  (2020-05-05)</b>
+    <ul>
+      <li><b>bugfix</b> Close all windows when closing the main window
+      <li><b>bugfix</b>  OBS string - Check that timediff is valid
+    </ul>
+    <p></p>
+
+    <b>News version 3.53.0~rc1  (2020-04-06)</b>
+    <ul>
+      <li><b>allTimeSteps</b> default value change to "true" to be consistent with bdiana </li>
+      <li><b>bugfix</b> ignore quit if the user clicks "Cancel" in edit session</li>
+      <li><b>FIELD string</b> "elevel" is optional, possible to use the same plot command for both eps and determenistic models </li>
+      <li><b>Quick menus</b>  allow dynamic options containing "="</li>
+      <li><b>Shortcut</b> changed Norwegian translation so that ALT+G  means the "Valg" menu, and ALT+V means "Vertical profiles"</li>
+      <li><b>Obs</b> plot PWA(1)/HWA(1) if one of them are reported</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.8  (2020-02-18)</b>
+    <ul>
+      <li><b>bugfix</b> timegraph</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.7  (2020-02-10)</b>
+    <ul>
+      <li><b>bugfix</b> more fix on model/sat-area 
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.6  (2020-02-05)</b>
+    <ul>
+      <li><b>bugfix</b> model/sat-area was sometimes not working
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.5  (2019-10-15)</b>
+    <ul>
+      <li><b>bugfix</b>  StatusPlotButtons  for areas
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.4  (2019-10-07)</b>
+    <ul>
+      <li><b>Edit</b> diana will not hang when trying to write to an unavailable disk</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.3  (2019-09-17)</b>
+    <ul>
+      <li><b>bugfix</b> adding points to objects</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.2  (2019-09-16)</b>
+    <ul>
+      <li><b>bugfix</b> projection when adding objects/points</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.1  (2019-09-16)</b>
+    <ul>
+      <li><b>bugfix - edit</b> - use map projection before adding object</li>
+      <li><b>bugfix - fonts</b> </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.52.0  (2019-09-04)</b>
+    <ul>
+      <li>ObsAscii float / synop support</li>
+      <li>bugfixes</li>
+      <li>bugfix - bdiana - setTime</li>
+      <li>bugfix - Background colour</li>
+      <li>bugfix - remember textview position</li>
+      <li>bugfix - update vcross/timegraph lines/points on map</li>
+      <li>bugfix - join fronts</li>
+      <li>do not restore last product in ObsDialog</li>
+      <li>replace query parameters in ObsReaderMetnoUrl</li>
+      <li>ObsAscii performance improvements</li>
+      <li>unified handling of plot types FIELD, OBS, SAT, ...</li>
+      <li>do not immediately change existing plots when clicking "auto" in SatDialog</li>
+      <li>refoffset+refhour in field difference plot</li>
+      <li>reduce filechanged checks for FIELD</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.51.0  (2019-06-19)</b>
+    <ul>
+      <li><b>Observations</b>  Bugfix dribu
+    </ul>
+    <p></p>
+
+<p></p>
+    <b>News version 3.51.0~rc3  (2019-06-11)</b>
+    <ul>
+      <li><b>Dialogs</b> Restore dialog positions</li>
+    </ul>
+    <p></p>
+
+<p></p>
+    <b>News version 3.51.0~rc3  (2019-06-06)</b>
+    <ul>
+      <li><b>QuickMenus</b> No longer convert reftime to refhour and refoffset</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <p></p>
+    <b>News version 3.51.0~rc2  (2019-06-05)</b>
+    <ul>
+      <li><b>bugfixes</b> </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.51.0~rc1  (2019-05-24)</b>
+    <ul>
+      <li><b>Observations</b> Bugfix - showpos </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.51.0~a1  (2019-05-22)</b>
+    <ul>
+      <li><b>Field</b> Annotations - Using "<min" and ">max" with line.interval</li>
+      <li><b>Fimex</b> Version 1.2 </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.10  (2019-03-04)</b>
+    <ul>
+      <li><b>bugfix</b> mitiff</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.9  (2019-02-27)</b>
+    <ul>
+      <li><b>bugfix</b> FieldDialog for field subtraction</li>
+      <li>geotiff lcc projection support</li>
+      <li>use default time order when applying a QuickMenu</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.8  (2019-02-13)</b>
+    <ul>
+      <li>flightlevel: add calculation as fallback if not found in table</li>
+      <li>QuickAdmin smaller dialog, no command editor without selection</li>
+      <li><b>bugfix</b> quickmenu editing</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.7  (2019-02-13)</b>
+    <ul>
+      <li><b>ObsAscii</b> </li>
+      <li><b>Observations</b> Added new parameter - SWH - 022070 SIGNIFICANT WAVE HEIGHT</li>
+      <li><b>bugfix</b> Observations list plot - pwapwa/pw1pw1/hwahwa/hw1hw1</li>
+      <li><b>bugfix</b> ObsAscii - remove quotes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+
+    <b>News version 3.50.6  (2019-02-12)</b>
+    <ul>
+      <li>hide dock widgets before exit</li>
+      <li>add QuickMenu collapse all button</li>
+      <li><b>bugfix</b> DRAWING</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.5  (2019-02-11)</b>
+    <ul>
+      <li><b>bugfix</b> QuickMenu::addMenu</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.4  (2019-02-01)</b>
+    <ul>
+      <li><b>bugfix</b> bdiana commandline times</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.3  (2019-02-01)</b>
+    <ul>
+      <li><b>bugfixes</b> bdiana SAT fixedtime, commandline TIME option</li>
+      <li><b>bugfix/improvement</b> SAT day_night</li>
+      <li><b>bugfixes</b> SAT</li>
+      <li>flip OBS wind barbs on southern hemisphere</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.2  (2019-01-22)</b>
+    <ul>
+      <li><b>bugfix</b> SAT</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.1  (2019-01-21)</b>
+    <ul>
+      <li><b>bugfixes</b> SAT</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.50.0  (2019-01-10)</b>
+    <ul>
+      <li>rework geotiff reading</li>
+      <li>FieldFunctions - simplified handling of v/e-coordinates</li>
+      <li>DRAWING filters</li>
+      <li>bdiana animations</li>
+      <li><b>bugfixes</b> bdiana, ImageGallery, quickmenu dialog, sat, ...</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.49.0  (2018-12-08)</b>
+    <ul>
+      <li>OBS Bugfix colourCriteria  </li>
+      <li>SAT Bugfix updateTimes </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.49.0~rc3  (2018-11-28)</b>
+    <ul>
+      <li>Bugfix objects timediff </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.49.0~rc2  (2018-11-26)</b>
+    <ul>
+      <li>Bugfix export dialog </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.49.0~rc1  (2018-11-19)</b>
+    <ul>
+      <li>various updates for OBS, SAT</li>
+      <li>some code reorganisation</li>
+      <li>faster abshum and vessel icing functions</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.2  (2018-11-05)</b>
+    <ul>
+      <li>build on Ubuntu 18.04</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.1  (2018-10-24)</b>
+    <ul>
+      <li>vprof: bugfix
+      <li>FieldFunctions: New function - abshum.tk_rh
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.0  (2018-10-22)</b>
+    <ul>
+      <li>Spectrum: Bugfix - Update stationBox when selecting station on map
+      <li>TImeSlider: Bugfix - data type priority
+      <li>Bdiana: Bugfix - time choice
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.0~rc1  (2018-10-01)</b>
+    <ul>
+      <li>vprof: reftime/refhour/refoffset
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.0~a3  (2018-09-27)</b>
+    <ul>
+      <li>bdiana: settime=referencetime/... for vprof, vcross, wavespec</li>
+      <li>ObsRoad: TxTn from TxTxTx and TnTnTn</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.48.0~a2  (2018-09-24)</b>
+    <ul>
+      <li>vprof: restore z axis flight/pressure level list</li>
+      <li>vprof: <b>bugfix</b>es</li>
+      <li>road obs (SMHI) changes</li>
+      <li>obs: allows plots without marker</li>
+    </ul>
+    <p></p>
+
+   <p></p>
+   <b>News version 3.48.0~a1  (2018-09-13)</b>
+   <ul>
+     <li><b>vprof</b> support for depth profiles</li>
+   </ul>
+   <p></p>
+
+   <p></p>
+   <b>News version 3.47.0  (2018-09-10)</b>
+   <ul>
+     <li><b>Wave spectra</b> Bugfix: Occasionally failed to mark selected station</li>
+   </ul>
+   <p></p>
+
+   <p></p>
+   <b>News version 3.47.0~rc1  (2018-09-03)</b>
+   <ul>
+     <li><b>Observations</b><ul>
+         <li>Read plottype definitions from setup</li>
+         <li>Bugfix: Parameters vs/ds in plottype list</li>
+         <li>replaced St.nr(3) and St.nr(5) with st.nr</li>
+     </ul></li>
+     <li><b>Fields</b><ul>
+         <li><b>Functions</b> New vessel_icing function</li>
+         <li><b>Bugfix</b> Time step functions with one time step per file</li>
+     </ul></li>
+     <li><b>uffda</b> removed</li>
+     <li><b>Writing png</b> faster due to different libpng options</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.46.0  (2018-07-16)</b>
+    <ul>
+      <li><b>bugfix</b> quickmenu browser</li>
+      <li><b>bugfix</b> bdiana perl return code</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.46.0~rc3  (2018-06-28)</b>
+    <ul>
+      <li>send timechanged message earlier</li>
+      <li><b>bugfixes</b> quickmenu admin</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.46.0~rc2  (2018-06-26)</b>
+    <ul>
+      <li>do not expand history quickmenu on start</li>
+      <li>prevent loops when handling timechanged messages</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.46.0~rc1  (2018-06-21)</b>
+    <ul>
+      <li>quickmenu<ul>
+        <li>remove some obsolete functionality/code</li>
+        <li>add search/filter box</li>
+        <li>support glob pattern for shared quickmenus</li>
+      </ul></li>
+      <li>export<ul>
+        <li>message in "export" button</li>
+        <li>"fit" button for preview</li>
+        <li>default filename</li>
+        <li>shortcuts</li>
+      </ul></li>
+      <li>vcross<ul>
+        <li>tickmarks for geopos / time</li>
+      </ul></li>
+      <li>other<ul>
+        <li>no parent for vprof and spectrum windows</li>
+        <li>heed timechanged message from coserver</li>
+      </ul></li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.2  (2018-06-07)</b>
+    <ul>
+      <li><b>bugfix</b> WMS time dimensions</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.1  (2018-05-14)</b>
+    <ul>
+      <li>StationPlot</li> Bugfix - selecting link in popup window
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.0  (2018-05-02)</b>
+    <ul>
+      <li>No changes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.0~rc4  (2018-04-26)</b>
+    <ul>
+      <li><b>bugfix</b> Direction plot</li>
+      <li><b>bugfix</b> Symbol plot</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.0~rc3  (2018-04-24)</b>
+    <ul>
+      <li>minor bugfixes </li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.0~rc2  (2018-04-18)</b>
+    <ul>
+      <li><b>bugfix</b> mouse move events</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.45.0~rc1  (2018-04-17)</b>
+    <ul>
+      <li><b>Data dialogs</b> icons for help, refresh, hide, hideapply, apply
+      <li><b>bugfix</b> several bugfixes
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.44.2  (2018-03-22)</b>
+    <ul>
+      <li><b>bugfix</b> area objects infinite loop</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.44.1  (2018-03-19)</b>
+    <ul>
+      <li><b>bugfix</b> vprof, plot all selected stations</li>
+      <li><b>bugfix</b> default paths in LocalSetupParser</li>
+      <li><b>bugfixes</b> &amp; improvements fonts</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.44.0  (2018-03-15)</b>
+    <ul>
+      <li><b>Bugfix:</b> undefined values for raster plot
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.44.0~rc2  (2018-03-09)</b>
+    <ul>
+      <li><b>Vertical profiles:</b> reorganization part 1</li>
+      <li><b>Observations:</b> reader reorganization</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.13  (2018-02-07)</b>
+    <ul>
+      <li>wms: <b>bugfix</b> WMS 1.3.0 for EPSG:4326</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.12  (2018-01-25)</b>
+    <ul>
+      <li>add https to getFromAny()</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.11  (2018-01-23)</b>
+    <ul>
+      <li><b>bugfix</b> PaintGL</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.10  (2018-01-16)</b>
+    <ul>
+      <li>use metlibs-putools >= 8.0.0</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.9  (2018-01-16)</b>
+    <ul>
+      <li>install WMO TotalCloudCover symbol</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.8  (2017-12-06)</b>
+    <ul>
+      <li><b>Bugfix:</b> do not add undef times to time axis</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.7  (2017-12-05)</b>
+    <ul>
+      <li><b>Bugfix:</b> quickmenu apply from coserver/commandline</li>
+      <li>New symbol - circle</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.6  (2017-12-04)</b>
+    <ul>
+      <li><b>QuickMenu:</b> start with a quickmenu</li>
+      <li><b>Bugfix:</b> vcross computer field oper constant</li>
+      <li><b>Bugfix:</b> cross section drawing mode</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.5  (2017-11-07)</b>
+    <ul>
+      <li><b>Bugfix:</b> wavespec widget placement</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.4  (2017-11-02)</b>
+    <ul>
+      <li>re-enable OpenGL GUI</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.3  (2017-11-01)</b>
+    <ul>
+      <li><b>Bugfix:</b> workaround for bdiana language problem</li>
+      <li><b>Bugfix:</b> getFieldTimes</li>
+      <li><b>Bugfix:</b> frame around annotation box</li>
+    </ul>
+    <p></p>
+    <p></p>
+
+    <b>News version 3.43.2  (2017-10-30)</b>
+    <ul>
+      <li><b>Bugfix:</b> times for calculated parameters</li>
+      <li><b>Bugfix:</b> probability undef handling</li>
+      <li><b>Bugfix:</b> colours for annotations</li>
+      <li><b>Bugfix:</b> allTimeSteps handling</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.1  (2017-10-25)</b>
+    <ul>
+      <li><b>Bugfix:</b> write LABEL commands for sigkart</li>
+      <li><b>Bugfix:</b> no segfault if empty drawing tool text list</li>
+      <li><b>Bugfix:</b> no segfault if asking for non-existent time</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0  (2017-10-23)</b>
+    <ul>
+      <li>WMS: BBOX not in scientific notation</li>
+      <li><b>Bugfix:</b> WMS</li>
+      <li><b>Bugfix:</b> export dialog filename</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~rc4  (2017-10-20)</b>
+    <ul>
+      <li>WARN but accept command keys not in upper case</li>
+      <li><b>Bugfix:</b> LABEL should use default language</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~rc2  (2017-10-19)</b>
+    <ul>
+      <li>show/hide button for drawing dialogs</li>
+      <li><b>Bugfix:</b> SAT plot command</li>
+      <li><b>Bugfix:</b> neighbourFunctions NONE_DEFINED -> ALL_DEFINED</li>
+      <li>export: tooltips for SAVETO</li>
+      <li>export: configurable save-to-file sizes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~rc2  (2017-10-11)</b>
+    <ul>
+      <li><b>bugfix</b> plus optimization RGB plots</li>
+      <li><b>bugfix</b> field files using wrong config</li>
+      <li><b>bugfix</b> vcross value limits min/max</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~rc1  (2017-10-10)</b>
+    <ul>
+      <li><b>bugfix</b> bdiana vprof</li>
+      <li>SWEAT index</li>
+      <li>probability ignores fully undef fields</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~a5  (2017-09-28)</b>
+    <ul>
+      <li>minimal support for ensemble axis in vcross/vprof/wavespec</li>
+      <li>minor bugfixes</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~a4  (2017-09-26)</b>
+    <ul>
+      <li>encoding in amdar station list</li>
+      <li>workaround for problem with vprof amdar station names</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~a3  (2017-09-25)</b>
+    <ul>
+      <li>bugfix keyboard focus</li>
+      <li>scroll widget for setup dialog</li>
+      <li>dock widgets for drawin tool (patch by Yngve.Einarsson@smhi.se)</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~a2  (2017-09-20)</b>
+    <ul>
+      <li>improved timeaxis handling for merged nc files</li>
+      <li>ignore History*.quick files from other instances</li>
+      <li>wms improvements
+      <li>map config ui more compact and in dock widget</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.43.0~a1  (2017-06-09)</b>
+    <ul>
+      <li>faster sat plots</li>
+      <li>faster fill_cell, alpha_shade, rgb, alarm_box field plots</li>
+      <li>faster webmap plots</li>
+      <li>do not restore dialog positions
+    </ul>
+    <p></p>
+
+    <b>News version 3.42.2  (2017-05-02)</b>
+    <ul>
+      <li><b> Bugfix</b> background buffer update</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.1  (2017-05-01)</b>
+    <ul>
+      <li><b> Bugfix</b> ImageGallery, including observations markers</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0  (2017-04-27)</b>
+    <ul>
+      <li><b> Bugfix</b> fix latin1 problems in weekday names</li>
+      <li>add preview in export dialog</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~rc2  (2017-04-24)</b>
+    <ul>
+      <li>WeatherObjects read/write in latin1</li>
+      <li>StatusButtons key to show/hide all</li>
+      <li>increase BUFR element capacity</li>
+      <li><b> Bugfix</b> fix some potential memory leaks</li>
+      <li><b> Bugfix</b> fix bdiana filename time expansion</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~rc1  (2017-04-18)</b>
+    <ul>
+      <li>possible to specify vc_type</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a12  (2017-04-07)</b>
+    <ul>
+      <li>SHP objects with m and/or z</li>
+      <li>FimexIO extract option</li>
+      <li>RGB-plot in FieldPlot and SatManager</li>
+      <li><b> Bugfix</b> fix charset conversion while reading diana.log</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a10  (2017-03-23)</b>
+    <ul>
+      <li>new fimex version</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a9  (2017-03-14)</b>
+    <ul>
+      <li><b> Bugfix</b> 1x1 pixel raster images</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a8  (2017-03-10)</b>
+    <ul>
+      <li>do not destroy export image dialog</li>
+      <li><b> Bugfix</b> fix print preview</li>
+      <li><b> Bugfix</b> fix æøå in annotations and crossection names</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a6  (2017-03-08)</b>
+    <ul>
+      <li>support for text file encoding specification (e.g. utf-8)</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a5  (2017-03-06)</b>
+    <ul>
+      <li>Qt5 build</li>
+      <li>bdiana is no longer built separetely</li>
+    </ul>
+    <p></p>
+
+    <p></p>
+    <b>News version 3.42.0~a4  (2017-02-01)</b>
+    <ul>
+      <li>new export dialog</li>
+    </ul>
+
+    <p></p>
+    <b>News version 3.41.0~rc1  (2016-11-15)</b>
+    <ul>
+      <li>release candidate</li>
+      <li>many bugfixes</li>
+      <li>contour2: changed zeroline logic</li>
+      <li>support for updated in dribu format</li>
+      <li>save edit products in multiple directories</li>
+    </ul>
+
+    <p></p>
+    <b>News version 3.41.0~b1  (2016-10-05)</b>
+    <ul>
+      <li><b> Edit</b> Possible to save edit products to several directories
+      <li><b> Vprof</b> MET field format no longer supported
+      <li><b> Save image </b> New option - image ratio 4:3
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.8  (2016-09-26)</b>
+    <ul>
+      <li><b> Bugfix</b> multiple tseries
+      <li><b> Bugfix</b> WMS 1.3.0 coordinates
+      <li><b> Bugfix</b> video production
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.6  (2016-09-09)</b>
+    <ul>
+      <li><b> Trajectories</b> bugfix: trajectories crossing date line
+      <li><b> Quickmenu </b> do not write quick-files at exit (except history)
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.5  (2016-08-24)</b>
+    <ul>
+      <li>Improved field dialog search, ignore some locale settings
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.4  (2016-08-18)</b>
+    <ul>
+      <li><b> Bugfix</b> Delete points from polygon in drawing tool
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.3  (2016-08-09)</b>
+    <ul>
+      <li><b> Bugfix</b> Mouse position after save animation
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.2  (2016-08-04)</b>
+    <ul>
+      <li><b> Bugfix</b> Mouse position after save image
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.1  (2016-06-21)</b>
+    <ul>
+      <li><b> Bugfix</b> Obs - criteria
+      <li><b> Bugfix</b> Setup - parsing of variables
+      <li><b> Bugfix</b> Printing/bdiana - linewidth
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.0  (2016-06-13)</b>
+    <ul>
+      <li> Bugfix
+    </ul>
+
+    <p></p>
+    <b>News version 3.40.0~rc1  (2016-05-30)</b>
+    <ul>
+      <li><b>Fields</b> 
+          <ul>
+            <li> New contouring (same as vcross)
+            <li> Faster reading and drawing of small areas of large fields
+            <li> Dialog: possible to search for models
+            <li> Functions: more neighbour functions - mean, probability
+          </ul>
+      <li><b>Coserver</b>  Possible to connect specific applications
+      <li><b>Logging</b>  Possibility to save and restore position and history for different diana
+windows separately
+
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.8  (2016-01-19)</b>
+    <ul>
+      <li><b>FieldFunctions</b> Bugfix: units in rel. humidity functions
+      <li><b>Trajectories</b> Bugfix: skip over times without fields
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.7  (2015-12-14)</b>
+    <ul>
+      <li><b>FieldEdit</b> Bugfix: use current plot options
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.6  (2015-12-01)</b>
+    <ul>
+      <li><b>Edit/vcross</b> bugfix: draw dynamic crossections 
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.5  (2015-11-30)</b>
+    <ul>
+      <li><b>Maps</b> Bugfix: drawlists
+      <li><b>Fields</b> Bugfix: PlotValue
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.4  (2015-11-23)</b>
+    <ul>
+      <li><b>Edit</b> Bugfix: symbol size
+      <li><b>Wave spectra</b> Turned wave direction in legend
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.3  (2015-11-17)</b>
+    <ul>
+      <li><b>Fields</b> Bugfix: ChangeModel
+      <li><b>Fields</b> Bugfix: FieldFunctions
+      <li><b>Several bugfixes</b> 
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.2  (2015-11-10)</b>
+    <ul>
+      <li><b>FieldPlot</b> Bugfix: Tesselation
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.1  (2015-11-05)</b>
+    <ul>
+      <li><b>RasterPlot</b> Bugfix: Plot outside boundaries
+      <li><b>FieldPlot</b> Bugfix: wind direction on southern hemispher
+      <li><b>RasterPlot</b> Bugfix: Plot outside boundaries
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0  (2015-11-01)</b>
+    <ul>
+      <li><b>Fields</b> Accept reference time in the path, not just in the filename
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc11  (2015-10-28)</b>
+    <ul>
+      <li><b>Drawing/Edit</b> New dialog
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc11  (2015-10-22)</b>
+    <ul>
+      <li><b>Drawing/Edit</b> New dialog
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc10  (2015-10-21)</b>
+    <ul>
+      <li><b>Edit</b> change text size
+     <li><b>Spectrum plot</b> Bugfix wave direction (MyWave)
+     <li><b>FieldFunctions</b> fixed the probability/mean/stddev functions so that they ignore
+    undefined fields (members)
+     <li><b>Vertical crossections</b> Documentation
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc9  (2015-10-19)</b>
+    <ul>
+      <li><b>Edit</b> lower/raise items
+      <li><b>Maps</b> Bugfix - Accept old lat/lon syntax
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc8  (2015-10-15)</b>
+    <ul>
+      <li><b>Edit</b> Bugfix: repaint after zoom
+      <li><b>Maps</b> Accept old lat/lon syntax
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc7  (2015-10-12)</b>
+    <ul>
+      <li><b>Edit</b> Bugfix: use overlay in edit mode
+      <li><b>Drawing/Edit</b> Several fixes
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc6  (2015-10-05)</b>
+    <ul>
+      <li><b>FieldEdit</b> Bugfix: draw influence circle
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc5  (2015-09-30)</b>
+    <ul>
+      <li><b>Drawing/Edit</b> Improved selection handeling and tooltips
+      <li><b>Fields</b> ignore vcoord if no of vlevels=1
+      <li><b>QuickMenus</b> read/write files to homedir ($HOME/.diana)
+      </ul>
+
+    <p></p>
+    <b>News version 3.39.0~rc4  (2015-09-24)</b>
+    <ul>
+      <li><b>Drawing/Edit</b> Improved selection handeling and tooltips
+      <li><b>RasterPlot</b> Improved performance
+      <li><b>ObsPlot</b> Bugfix: Improved performance
+      </ul>
 
     <p></p>
     <b>News version 3.39.0~rc3  (2015-09-09)</b>
@@ -86,7 +1443,7 @@
     <p></p>
     <b>News version 3.38.0~rc1  (2015-05-12)</b>
     <ul>
-     <li><b>Vertical crossections</b> vcross: show mouse axis position
+     <li><b>Vertical crossections</b> show mouse axis position
      <li><b>Drawing</b> Added description elements in info dialog
     </ul>
 

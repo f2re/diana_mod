@@ -2,9 +2,9 @@
 #ifndef VcrossStyleWidget_h
 #define VcrossStyleWidget_h 1
 
-#include "diCommandParser.h"
 #include "diColourShading.h"
 #include "diPattern.h"
+#include "util/diKeyValue.h"
 
 #include <QStringList>
 #include <QWidget>
@@ -16,13 +16,14 @@
 class Ui_VcrossStyleWidget;
 
 class VcrossStyleWidget : public QWidget {
-  Q_OBJECT;
+  Q_OBJECT
 
 public:
   VcrossStyleWidget(QWidget* parent);
+  ~VcrossStyleWidget();
 
-  void setOptions(const std::string& fopt, const std::string& defaultopt);
-  const std::string& options() const;
+  void setOptions(const miutil::KeyValue_v &fopt, const miutil::KeyValue_v &defaultopt);
+  const miutil::KeyValue_v& options() const;
   bool valid() const;
 
 public Q_SLOTS:
@@ -34,9 +35,10 @@ Q_SIGNALS:
 private:
   void setupUi();
 
+  bool findFieldOption(size_t& nc, const std::string& key) const;
   void disableFieldOptions();
   void enableFieldOptions();
-  void updateFieldOptions(const std::string& name, const std::string& value, int valueIndex=0);
+  void updateFieldOptions(const std::string& name, const std::string& value);
 
 private Q_SLOTS:
   void colorCboxActivated( int index );
@@ -73,10 +75,10 @@ private Q_SLOTS:
   void updatePaletteString();
 
 private:
-  std::auto_ptr<Ui_VcrossStyleWidget> ui;
+  std::unique_ptr<Ui_VcrossStyleWidget> ui;
 
-  std::string currentFieldOpts;
-  std::string defaultOptions;
+  miutil::KeyValue_v currentFieldOpts;
+  miutil::KeyValue_v defaultOptions;
 
   std::vector<Colour::ColourInfo> colourInfo;
   std::vector<ColourShading::ColourShadingInfo> csInfo;
@@ -87,9 +89,6 @@ private:
   QStringList      densityStringList;
   std::vector<std::string> vectorunit;
   QStringList extremeLimits;
-
-  std::auto_ptr<CommandParser> cp;
-  std::vector<ParsedCommand> vpcopt;
 
   std::vector<std::string> undefMasking;
 

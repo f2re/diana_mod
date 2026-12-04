@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,25 +27,50 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diWeatherFront.h"
 
 #include "diGLPainter.h"
+#include "diGlUtilities.h"
+#include "diStaticPlot.h"
+#include "util/misc_util.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <puTools/miStringFunctions.h>
+
 #include <sstream>
 
 #define MILOGGER_CATEGORY "diana.WeatherFront"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
-vector<editToolInfo> WeatherFront::allFronts; //info about fronts
-map<std::string,int> WeatherFront::frontTypes;   //finds front type number from name
+namespace /* anonymous */ {
+const float RAD_TO_DEG = 180 / M_PI;
+
+void drawHalfCircle(DiGLPainter* gl, bool fill, const QPointF& pos, float angle_deg, float radius)
+{
+  const int nflag= 19;
+  float xflag[nflag], yflag[nflag];
+  float flagstep= M_PI/(nflag-1);
+
+  for (int j=0; j<nflag; j++) {
+    xflag[j]= radius * cos(j*flagstep);
+    yflag[j]= radius * sin(j*flagstep);
+  }
+
+  diutil::GlMatrixPushPop pushpop(gl);
+  gl->Translatef(pos.x(), pos.y(), 0.0);
+  gl->Rotatef(angle_deg,0.0,0.0,1.0);
+  gl->Begin(fill ? DiGLPainter::gl_POLYGON : DiGLPainter::gl_LINE_STRIP);
+  for (int j=0; j<nflag; j++)
+    gl->Vertex2f(xflag[j],yflag[j]);
+  gl->End();
+}
+} // namespace anonymous
+
+std::vector<editToolInfo> WeatherFront::allFronts;   // info about fronts
+std::map<std::string, int> WeatherFront::frontTypes; // finds front type number from name
 float WeatherFront::defaultLineWidth=8;
 
 WeatherFront::WeatherFront()
@@ -74,27 +99,42 @@ WeatherFront::WeatherFront(const std::string& tystring)
     METLIBS_LOG_ERROR("type '" << tystring << "' not found!");
 }
 
-WeatherFront::WeatherFront(const WeatherFront &rhs)
-  : ObjectPlot(rhs)
+WeatherFront::WeatherFront(const WeatherFront& o)
+    : ObjectPlot(o)
+    , linewidth(o.linewidth)
+    , scaledlinewidth(o.scaledlinewidth)
+    , npoints(o.npoints)
+    , xplot(diutil::copy_array(o.xplot.get(), npoints))
+    , yplot(diutil::copy_array(o.yplot.get(), npoints))
 {
   METLIBS_LOG_SCOPE();
-  linewidth=rhs.linewidth;    // default linewidth of front
-  rubber = false; //draw rubber ?
-  s_length = rhs.s_length;
-  x_s = new float[s_length];
-  y_s = new float[s_length];
-  for (int i = 0;i<s_length;i++){
-    x_s[i] = rhs.x_s[i];
-    y_s[i] = rhs.y_s[i];
-  }
 }
 
 WeatherFront::~WeatherFront()
 {
 }
 
+WeatherFront& WeatherFront::operator=(WeatherFront rhs)
+{
+  using std::swap;
+  swap(*this, rhs);
+  return *this;
+}
 
-void WeatherFront::defineFronts(vector<editToolInfo> fronts)
+void WeatherFront::swap(WeatherFront& o)
+{
+  ObjectPlot::swap(o);
+
+  using std::swap;
+  swap(linewidth, o.linewidth);
+  swap(scaledlinewidth, o.scaledlinewidth);
+  swap(npoints, o.npoints);
+  swap(xplot, o.xplot);
+  swap(yplot, o.yplot);
+  swap(first, o.first);
+}
+
+void WeatherFront::defineFronts(std::vector<editToolInfo> fronts)
 {
   allFronts = fronts;
   for (unsigned int i = 0;i<fronts.size();i++)
@@ -217,7 +257,7 @@ void WeatherFront::plot(DiGLPainter* gl, PlotOrder zorder)
 
       //draw line
       if (currentState == active || drawIndex != SigweatherFront) {
-        gl->PushMatrix();
+        diutil::GlMatrixPushPop pushpop(gl);
 
         //draw the line, first set colour and linewidth
         gl->setLineStyle(objectColour, scaledlinewidth/2, itsLinetype);
@@ -230,7 +270,7 @@ void WeatherFront::plot(DiGLPainter* gl, PlotOrder zorder)
             gl->Vertex2f(nodePoints[i].x(), nodePoints[i].y());
         }
         gl->End();
-        gl->PopMatrix();
+        pushpop.PopMatrix();
         if (rubber)
           plotRubber(gl);
       }
@@ -380,7 +420,7 @@ void WeatherFront::drawColds(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
+      s += miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -396,7 +436,7 @@ void WeatherFront::drawColds(DiGLPainter* gl)
       dxs= x_s[i] - xstart;
       dys= y_s[i] - ystart;
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -409,13 +449,13 @@ void WeatherFront::drawColds(DiGLPainter* gl)
     } else {
       x1= x_s[i-1];
       y1= y_s[i-1];
-      s1= sqrtf((x1-xstart)*(x1-xstart)+(y1-ystart)*(y1-ystart));
+      s1 = miutil::absval((x1 - xstart), (y1 - ystart));
       x2= x_s[i];
       y2= y_s[i];
       for (j=0; j<10; j++) {
         xm= (x1+x2)*0.5;
         ym= (y1+y2)*0.5;
-        sm= sqrtf((xm-xstart)*(xm-xstart)+(ym-ystart)*(ym-ystart));
+        sm = miutil::absval((xm - xstart), (ym - ystart));
         if ((s1-slim)*(sm-slim)<=0.) {
           x2= xm;
           y2= ym;
@@ -436,17 +476,13 @@ void WeatherFront::drawColds(DiGLPainter* gl)
     ytop= (ystart+yend)*0.5 + dxs*0.6;
 
     if (ncount%2==0){
-      gl->Begin(DiGLPainter::gl_POLYGON);
-      gl->Vertex2f(xstart,ystart);
-      gl->Vertex2f(xend,yend);
-      gl->Vertex2f(xtop,ytop);
-      gl->End();
+      gl->drawTriangle(true, QPointF(xstart,ystart), QPointF(xend,yend), QPointF(xtop,ytop));
     }
     ncount++;
 
     dxs= xend - x_s[i-1];
     dys= yend - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys) + r*1.5;
+    slim = miutil::absval(dxs, dys) + r * 1.5;
     s= 0.;
 
   }
@@ -464,21 +500,12 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
 
   int ncount=0;
 
-  float r= scaledlinewidth*2*getDwidth();
+  const float r= scaledlinewidth*2*getDwidth();
   int end= s_length;
 
   float xstart,ystart,xend,yend,dxs = 0.0,dys = 0.0,fraction;
   float s,slim,sprev =0.0, x1,y1,s1,x2,y2,xm,ym,sm;
   int i,istart,j;
-
-  const int nwarmflag= 19;
-  float xwarmflag[nwarmflag], ywarmflag[nwarmflag];
-  float flagstep= M_PI/(nwarmflag-1);
-
-  for (j=0; j<nwarmflag; j++) {
-    xwarmflag[j]= r*cos(j*flagstep);
-    ywarmflag[j]= r*sin(j*flagstep);
-  }
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
   gl->LineWidth(1);
@@ -493,7 +520,7 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
+      s += miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -510,7 +537,7 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
       dxs= x_s[i] - xstart;
       dys= y_s[i] - ystart;
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -523,13 +550,13 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
     } else {
       x1= x_s[i-1];
       y1= y_s[i-1];
-      s1= sqrtf((x1-xstart)*(x1-xstart)+(y1-ystart)*(y1-ystart));
+      s1 = miutil::absval((x1 - xstart), (y1 - ystart));
       x2= x_s[i];
       y2= y_s[i];
       for (j=0; j<10; j++) {
         xm= (x1+x2)*0.5;
         ym= (y1+y2)*0.5;
-        sm= sqrtf((xm-xstart)*(xm-xstart)+(ym-ystart)*(ym-ystart));
+        sm = miutil::absval((xm - xstart), (ym - ystart));
         if ((s1-slim)*(sm-slim)<=0.) {
           x2= xm;
           y2= ym;
@@ -548,21 +575,13 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
     xm= (xstart+xend)*0.5;
     ym= (ystart+yend)*0.5;
 
-    if (ncount%2==0){
-      gl->PushMatrix();
-      gl->Translatef(xm, ym, 0.0);
-      gl->Rotatef(atan2(dys,dxs)*RAD_TO_DEG,0.0,0.0,1.0);
-      gl->Begin(DiGLPainter::gl_POLYGON);
-      for (j=0; j<nwarmflag; j++)
-        gl->Vertex2f(xwarmflag[j],ywarmflag[j]);
-      gl->End();
-      gl->PopMatrix();
-    }
+    if ((ncount%2) == 0)
+      drawHalfCircle(gl, true, QPointF(xm, ym), atan2(dys,dxs)*RAD_TO_DEG, r);
     ncount++;
 
     dxs= xend - x_s[i-1];
     dys= yend - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys) + r*1.5;
+    slim = miutil::absval(dxs, dys) + r * 1.5;
     s= 0.;
   }
 
@@ -575,7 +594,7 @@ void WeatherFront::drawWarms(DiGLPainter* gl)
  */
 void WeatherFront::drawOccluded(DiGLPainter* gl)
 {
-  float r= scaledlinewidth*2*getDwidth();
+  const float r= scaledlinewidth*2*getDwidth();
   int end= s_length;
 
   float xstart,ystart,xend,yend,xtop,ytop,dxs = 0.0,dys = 0.0,fraction;
@@ -584,15 +603,6 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
   int i,istart,j;
   int ndrawflag= 0;
   int ncount=0;
-
-  const int nwarmflag= 19;
-  float xwarmflag[nwarmflag], ywarmflag[nwarmflag];
-  float flagstep= M_PI/(nwarmflag-1);
-
-  for (j=0; j<nwarmflag; j++) {
-    xwarmflag[j]= r*cos(j*flagstep);
-    ywarmflag[j]= r*sin(j*flagstep);
-  }
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
   gl->LineWidth(1);
@@ -607,7 +617,7 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
+      s += miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -618,7 +628,6 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
     xstart= x_s[i-1] + dxs * fraction;
     ystart= y_s[i-1] + dys * fraction;
 
-    istart= i-1;
     s= 0.;
     slim= r*2.;
 
@@ -626,7 +635,7 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
       dxs= x_s[i] - xstart;
       dys= y_s[i] - ystart;
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -639,13 +648,13 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
     } else {
       x1= x_s[i-1];
       y1= y_s[i-1];
-      s1= sqrtf((x1-xstart)*(x1-xstart)+(y1-ystart)*(y1-ystart));
+      s1 = miutil::absval((x1 - xstart), (y1 - ystart));
       x2= x_s[i];
       y2= y_s[i];
       for (j=0; j<10; j++) {
         xm= (x1+x2)*0.5;
         ym= (y1+y2)*0.5;
-        sm= sqrtf((xm-xstart)*(xm-xstart)+(ym-ystart)*(ym-ystart));
+        sm = miutil::absval((xm - xstart), (ym - ystart));
         if ((s1-slim)*(sm-slim)<=0.) {
           x2= xm;
           y2= ym;
@@ -676,25 +685,14 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
       ym= (ystart1+yend1)*0.5;
 
       if (ncount%2==0){
-        gl->PushMatrix();
-        gl->Translatef(xm, ym, 0.0);
-        gl->Rotatef(atan2(dys,dxs)*RAD_TO_DEG,0.0,0.0,1.0);
-        gl->Begin(DiGLPainter::gl_POLYGON);
-        for (j=0; j<nwarmflag; j++)
-          gl->Vertex2f(xwarmflag[j],ywarmflag[j]);
-        gl->End();
-        gl->PopMatrix();
+        drawHalfCircle(gl, true, QPointF(xm, ym), atan2(dys,dxs)*RAD_TO_DEG, r);
 
         dxs= xend - xstart;
         dys= yend - ystart;
         xtop= (xstart+xend)*0.5 - dys*0.6;
         ytop= (ystart+yend)*0.5 + dxs*0.6;
 
-        gl->Begin(DiGLPainter::gl_POLYGON);
-        gl->Vertex2f(xstart,ystart);
-        gl->Vertex2f(xend,yend);
-        gl->Vertex2f(xtop,ytop);
-        gl->End();
+        gl->drawTriangle(true, QPointF(xstart,ystart), QPointF(xend,yend), QPointF(xtop,ytop));
       }
       ncount++;
 
@@ -703,8 +701,9 @@ void WeatherFront::drawOccluded(DiGLPainter* gl)
 
     dxs= xend - x_s[i-1];
     dys= yend - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys);
-    if (ndrawflag==0) slim+= r*1.5;
+    slim = miutil::absval(dxs, dys);
+    if (ndrawflag==0)
+      slim+= r*1.5;
     s= 0.;
 
   }
@@ -720,7 +719,7 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
   //  METLIBS_LOG_DEBUG("WeatherFront::drawStationary");
   // colds are blue triangles on the front
 
-  float r= scaledlinewidth*2*getDwidth();
+  const float r= scaledlinewidth*2*getDwidth();
   int end= s_length;
 
   float xstart,ystart,xend,yend,xtop,ytop,dxs = 0.0,dys = 0.0,fraction;
@@ -728,15 +727,6 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
   int i,istart,j;
   int ndrawflag= 0;
   int ncount=0;
-
-  const int nwarmflag= 19;
-  float xwarmflag[nwarmflag], ywarmflag[nwarmflag];
-  float flagstep= M_PI/(nwarmflag-1);
-
-  for (j=0; j<nwarmflag; j++) {
-    xwarmflag[j]= r*cos(j*flagstep);
-    ywarmflag[j]= r*sin(j*flagstep);
-  }
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
   gl->LineWidth(1);
@@ -751,7 +741,7 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
+      s += miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -762,7 +752,6 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
     xstart= x_s[i-1] + dxs * fraction;
     ystart= y_s[i-1] + dys * fraction;
 
-    istart= i-1;
     s= 0.;
     slim= r*2.;
 
@@ -770,7 +759,7 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
       dxs= x_s[i] - xstart;
       dys= y_s[i] - ystart;
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -783,13 +772,13 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
     } else {
       x1= x_s[i-1];
       y1= y_s[i-1];
-      s1= sqrtf((x1-xstart)*(x1-xstart)+(y1-ystart)*(y1-ystart));
+      s1 = miutil::absval((x1 - xstart), (y1 - ystart));
       x2= x_s[i];
       y2= y_s[i];
       for (j=0; j<10; j++) {
         xm= (x1+x2)*0.5;
         ym= (y1+y2)*0.5;
-        sm= sqrtf((xm-xstart)*(xm-xstart)+(ym-ystart)*(ym-ystart));
+        sm = miutil::absval((xm - xstart), (ym - ystart));
         if ((s1-slim)*(sm-slim)<=0.) {
           x2= xm;
           y2= ym;
@@ -814,15 +803,8 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
         xm= (xstart+xend)*0.5;
         ym= (ystart+yend)*0.5;
 
-        gl->Color3f(1.,0.,0.);
-        gl->PushMatrix();
-        gl->Translatef(xm, ym, 0.0);
-        gl->Rotatef(atan2(dys,dxs)*RAD_TO_DEG,0.0,0.0,1.0);
-        gl->Begin(DiGLPainter::gl_POLYGON);
-        for (j=0; j<nwarmflag; j++)
-          gl->Vertex2f(xwarmflag[j],ywarmflag[j]);
-        gl->End();
-        gl->PopMatrix();
+        gl->setColour(Colour::RED);
+        drawHalfCircle(gl, true, QPointF(xm, ym), atan2(dys,dxs)*RAD_TO_DEG, r);
 
       } else {
 
@@ -831,12 +813,8 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
         xtop= (xstart+xend)*0.5 + dys*0.6;
         ytop= (ystart+yend)*0.5 - dxs*0.6;
 
-        gl->Color3f(0.,0.,1.);
-        gl->Begin(DiGLPainter::gl_POLYGON);
-        gl->Vertex2f(xstart,ystart);
-        gl->Vertex2f(xend,yend);
-        gl->Vertex2f(xtop,ytop);
-        gl->End();
+        gl->setColour(Colour::BLUE);
+        gl->drawTriangle(true, QPointF(xstart, ystart), QPointF(xend,yend), QPointF(xtop,ytop));
 
         ndrawflag=0;
       }
@@ -845,7 +823,7 @@ void WeatherFront::drawStationary(DiGLPainter* gl)
 
     dxs= xend - x_s[i-1];
     dys= yend - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys) + r;
+    slim = miutil::absval(dxs, dys) + r;
     s= 0.;
   }
 
@@ -883,7 +861,7 @@ void WeatherFront::drawSquallLine(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
+      s += miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim) break;
@@ -895,19 +873,16 @@ void WeatherFront::drawSquallLine(DiGLPainter* gl)
 
     if (ncount%2==0){
 
-      gl->PushMatrix();
+      diutil::GlMatrixPushPop pushpop(gl);
       gl->Translatef(xm, ym, 0.0);
       gl->Rotatef(atan2(dys,dxs)*RAD_TO_DEG,0.0,0.0,1.0);
-
       gl->drawCross(0, 0, r, true);
-
-      gl->PopMatrix();
     }
     ncount++;
 
     dxs= xm - x_s[i-1];
     dys= ym - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys) + r*4.;
+    slim = miutil::absval(dxs, dys) + r * 4.;
     s= 0.;
   }
 }
@@ -937,8 +912,8 @@ void WeatherFront::drawArrowLine(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
-    //METLIBS_LOG_DEBUG("********** s1 =   " << s);
+      s += miutil::absval(dxs, dys);
+      // METLIBS_LOG_DEBUG("********** s1 =   " << s);
       i--;
       ncount++;
     }
@@ -954,7 +929,7 @@ void WeatherFront::drawArrowLine(DiGLPainter* gl)
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i--;
     }
     //METLIBS_LOG_DEBUG("********** i2 =   " << i);
@@ -973,11 +948,8 @@ void WeatherFront::drawArrowLine(DiGLPainter* gl)
     ytop2= (ystart+yend)*0.5 - dxs*0.6;
 
     if (ncount > 0) {
-      gl->Begin(DiGLPainter::gl_POLYGON);
-      gl->Vertex2f(x_s[s_length-1], y_s[s_length-1]);
-      gl->Vertex2f(xtop1,ytop1);
-      gl->Vertex2f(xtop2,ytop2);
-      gl->End();
+      gl->drawTriangle(true, QPointF(x_s[s_length-1], y_s[s_length-1]),
+          QPointF(xtop1, ytop1), QPointF(xtop2,ytop2));
     }
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_LINE);
@@ -1010,8 +982,8 @@ void WeatherFront::drawTroughLine(DiGLPainter* gl)
       sprev= s;
       dxs= x_s[i] - x_s[i-1];
       dys= y_s[i] - y_s[i-1];
-      s+= sqrtf(dxs*dxs+dys*dys);
-    //METLIBS_LOG_DEBUG("********** s1 =   " << s);
+      s += miutil::absval(dxs, dys);
+      // METLIBS_LOG_DEBUG("********** s1 =   " << s);
       i++;
     }
     if (s<slim)
@@ -1028,7 +1000,7 @@ void WeatherFront::drawTroughLine(DiGLPainter* gl)
       dxs= x_s[i] - xstart;
       dys= y_s[i] - ystart;
       sprev= s;
-      s= sqrtf(dxs*dxs+dys*dys);
+      s = miutil::absval(dxs, dys);
       i++;
     }
     if (s<slim)
@@ -1042,13 +1014,13 @@ void WeatherFront::drawTroughLine(DiGLPainter* gl)
     } else {
       x1= x_s[i-1];
       y1= y_s[i-1];
-      s1= sqrtf((x1-xstart)*(x1-xstart)+(y1-ystart)*(y1-ystart));
+      s1 = miutil::absval((x1 - xstart), (y1 - ystart));
       x2= x_s[i];
       y2= y_s[i];
       for (j=0; j<10; j++) {
         xm= (x1+x2)*0.5;
         ym= (y1+y2)*0.5;
-        sm= sqrtf((xm-xstart)*(xm-xstart)+(ym-ystart)*(ym-ystart));
+        sm = miutil::absval((xm - xstart), (ym - ystart));
         if ((s1-slim)*(sm-slim)<=0.) {
           x2= xm;
           y2= ym;
@@ -1073,22 +1045,16 @@ void WeatherFront::drawTroughLine(DiGLPainter* gl)
 
     if (ncount%2==0){
       if (ncount%4==0) {
-         gl->Begin(DiGLPainter::gl_LINES);
-         gl->Vertex2f(xend,yend);
-         gl->Vertex2f(xtop1,ytop1);
-         gl->End();
+        gl->drawLine(xend, yend, xtop1, ytop1);
       } else {
-         gl->Begin(DiGLPainter::gl_LINES);
-         gl->Vertex2f(xend,yend);
-         gl->Vertex2f(xtop2,ytop2);
-         gl->End();
+        gl->drawLine(xend, yend, xtop2, ytop2);
       }
     }
     ncount++;
 
     dxs= xend - x_s[i-1];
     dys= yend - y_s[i-1];
-    slim= sqrtf(dxs*dxs+dys*dys) + r*1.5;
+    slim = miutil::absval(dxs, dys) + r * 1.5;
     s= 0.;
   }
 }
@@ -1150,9 +1116,9 @@ bool WeatherFront::setSpline(bool s)
   return false;
 }
 
-string WeatherFront::writeTypeString()
+std::string WeatherFront::writeTypeString()
 {
-  string ret ="Object=Front;\n";
+  std::string ret = "Object=Front;\n";
   ret+="Type=";
   ret+=allFronts[type].name;
   ret+=";\n";
@@ -1170,10 +1136,11 @@ void WeatherFront::drawSigweather(DiGLPainter* gl)
   recalculate();
   first=true;
   npoints=0;
-  if (!smooth()) return;
-  if (x_s != 0)  delete[] x_s;
-  if (y_s != 0)  delete[] y_s;
-  x_s= y_s= 0;
+  if (!smooth())
+    return;
+  delete[] x_s;
+  delete[] y_s;
+  x_s = y_s = 0;
   s_length= npoints;
   x_s=new float[s_length];
   y_s=new float[s_length];
@@ -1181,42 +1148,25 @@ void WeatherFront::drawSigweather(DiGLPainter* gl)
     x_s[i]=xplot[i];
     y_s[i]=yplot[i];
   }
-  if (xplot!=0) delete[] xplot;
-  if (yplot!=0) delete[] yplot;
-  xplot=yplot=0;
+  xplot.reset(nullptr);
+  yplot.reset(nullptr);
   //smooth once more for better fit...
   first=false;
-  if (!smooth()) return;
-  if (x_s != 0)  delete[] x_s;
-  if (y_s != 0)  delete[] y_s;
-  x_s= y_s= 0;
+  if (!smooth())
+    return;
+  delete[] x_s;
+  delete[] y_s;
+  x_s = y_s = 0;
   gl->LineWidth(siglinewidth);
   for (int i = 0; i < npoints-1; i++){
-    float deltay,deltax;
-    deltay = yplot[i+1]-yplot[i];
-    deltax = xplot[i+1]-xplot[i];
-    float hyp = sqrtf(deltay*deltay+deltax*deltax);
-    const int nflag= 19;
-    float xflag[nflag], yflag[nflag];
-    float flagstep= M_PI/(nflag-1);
-    for (int j=0; j<nflag; j++) {
-      xflag[j]= hyp/2*cos(j*flagstep);
-      yflag[j]= hyp/2*sin(j*flagstep);
-    }
-    float xx1=xplot[i]+deltax/2;
-    float yy1=yplot[i]+deltay/2;
-    gl->PushMatrix();
-    gl->Translatef(xx1, yy1, 0.0);
-    gl->Rotatef(atan2(deltay,deltax)*RAD_TO_DEG,0.0,0.0,1.0);
-    gl->Begin(DiGLPainter::gl_LINE_STRIP);
-    for (int j=0; j<nflag; j++)
-      gl->Vertex2f(xflag[j],yflag[j]);
-    gl->End();
-    gl->PopMatrix();
+    const float deltay = yplot[i+1]-yplot[i];
+    const float deltax = xplot[i+1]-xplot[i];
+    const float hyp = miutil::absval(deltay, deltax);
+    const QPointF xxyy(xplot[i]+deltax/2, yplot[i]+deltay/2);
+    drawHalfCircle(gl, false, xxyy, atan2(deltay,deltax)*RAD_TO_DEG, hyp / 2);
   }
-  if (xplot!=0) delete[] xplot;
-  if (yplot!=0) delete[] yplot;
-  xplot=yplot=0;
+  xplot.reset(nullptr);
+  yplot.reset(nullptr);
   recalculate();
 }
 
@@ -1229,7 +1179,7 @@ bool WeatherFront::smooth()
   for (int i = 0; i < s_length - 1; i++) {
     float deltay = y_s[i + 1] - y_s[i];
     float deltax = x_s[i + 1] - x_s[i];
-    float hyp = sqrtf(deltay * deltay + deltax * deltax);
+    float hyp = miutil::absval(deltay, deltax);
     totalLength += hyp;
   }
   int nplot;
@@ -1242,8 +1192,8 @@ bool WeatherFront::smooth()
   } else
     nplot = npoints;
   radius = totalLength / (nplot - 1);
-  xplot = new float[nplot];
-  yplot = new float[nplot];
+  xplot.reset(new float[nplot]);
+  yplot.reset(new float[nplot]);
   xplot[0] = x_s[0];
   yplot[0] = y_s[0];
   int j, i_s = 0;//index of x_s,y_s
@@ -1260,7 +1210,7 @@ bool WeatherFront::smooth()
       i++;
       float deltay = y_s[i] - ystart;
       float deltax = x_s[i] - xstart;
-      float hyp = sqrtf(deltay * deltay + deltax * deltax);
+      float hyp = miutil::absval(deltay, deltax);
       dist += hyp;
       //next step
       xstart = x_s[i];
@@ -1269,14 +1219,14 @@ bool WeatherFront::smooth()
     float deltax, deltay, hyp;
     deltay = ystart - yplot[j - 1];
     deltax = xstart - xplot[j - 1];
-    hyp = sqrtf(deltay * deltay + deltax * deltax);
+    hyp = miutil::absval(deltay, deltax);
     float cosalfa = deltax / hyp;
     float sinalfa = deltay / hyp;
     xplot[j] = xplot[j - 1] + radius * cosalfa;
     yplot[j] = yplot[j - 1] + radius * sinalfa;
     deltay = yplot[j] - yplot[j - 1];
     deltax = xplot[j] - xplot[j - 1];
-    hyp = sqrtf(deltay * deltay + deltax * deltax);
+    hyp = miutil::absval(deltay, deltax);
     totalDist += hyp;
     i_s = i - 1;
   }

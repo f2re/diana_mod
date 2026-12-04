@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013-2015 met.no
+  Copyright (C) 2013-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,14 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include <diDrawingManager.h>
-#include <EditItems/dialogcommon.h>
-#include <EditItems/kml.h>
-#include <EditItems/editpolyline.h>
-#include <EditItems/editsymbol.h>
-#include <EditItems/edittext.h>
-#include <EditItems/editcomposite.h>
+#include "dialogcommon.h"
+
+#include "EditItems/editcomposite.h"
+#include "EditItems/editpolyline.h"
+#include "EditItems/editsymbol.h"
+#include "EditItems/edittext.h"
+#include "EditItems/kml.h"
+#include "diDrawingManager.h"
 
 #include <QApplication>
 #include <QButtonGroup>
@@ -41,25 +42,34 @@
 #include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QIcon>
+#include <QPlainTextEdit>
+#include <QPushButton>
 #include <QRadioButton>
+#include <QSpinBox>
 #include <QToolButton>
 #include <QVBoxLayout>
 
-#include "empty.xpm"
-
 namespace EditItems {
 
-TextEditor::TextEditor(const QString &text, bool readOnly)
+TextEditor::TextEditor(const QString &text, int fontSize, bool readOnly)
 {
   setWindowTitle("Text Editor");
 
-  QVBoxLayout *layout = new QVBoxLayout;
-  textEdit_ = new QTextEdit;
+  sizeBox = new QSpinBox();
+  sizeBox->setMinimum(1);
+  sizeBox->setMaximum(56);
+  sizeBox->setValue(fontSize);
+
+  textEdit_ = new QPlainTextEdit;
   textEdit_->setPlainText(text);
   textEdit_->setReadOnly(readOnly);
-  layout->addWidget(textEdit_);
+  textFont = QFont();
+  textFont.setPointSize(sizeBox->value());
+  textEdit_->setFont(textFont);
+  textEdit_->installEventFilter(this);
 
-  QDialogButtonBox *buttonBox = 0;
+  connect(sizeBox, SIGNAL(valueChanged(int)), SLOT(setFontSize(int)));
+
   if (readOnly) {
     buttonBox = new QDialogButtonBox(QDialogButtonBox::Close);
     connect(buttonBox->button(QDialogButtonBox::Close), SIGNAL(clicked()), SLOT(reject()));
@@ -68,9 +78,16 @@ TextEditor::TextEditor(const QString &text, bool readOnly)
     connect(buttonBox->button(QDialogButtonBox::Cancel), SIGNAL(clicked()), SLOT(reject()));
     connect(buttonBox->button(QDialogButtonBox::Save), SIGNAL(clicked()), SLOT(accept()));
   }
-  layout->addWidget(buttonBox);
 
-  setLayout(layout);
+  QHBoxLayout *fontLayout = new QHBoxLayout();
+  fontLayout->addWidget(new QLabel(tr("Font size:")));
+  fontLayout->addWidget(sizeBox);
+  fontLayout->addStretch();
+
+  QVBoxLayout *layout = new QVBoxLayout(this);
+  layout->addWidget(textEdit_);
+  layout->addLayout(fontLayout);
+  layout->addWidget(buttonBox);
 }
 
 TextEditor::~TextEditor()
@@ -78,9 +95,31 @@ TextEditor::~TextEditor()
   delete textEdit_;
 }
 
+bool TextEditor::eventFilter(QObject *watched, QEvent *event)
+{
+  if (event->type() == QEvent::KeyPress) {
+    if (static_cast<QKeyEvent *>(event)->key() == Qt::Key_Tab) {
+      sizeBox->setFocus(Qt::TabFocusReason);
+      return true;
+    }
+  }
+  return false;
+}
+
 QString TextEditor::text() const
 {
   return textEdit_->toPlainText();
+}
+
+int TextEditor::fontSize() const
+{
+  return textEdit_->font().pointSize();
+}
+
+void TextEditor::setFontSize(int size)
+{
+  textFont.setPointSize(size);
+  textEdit_->setFont(textFont);
 }
 
 } // namespace

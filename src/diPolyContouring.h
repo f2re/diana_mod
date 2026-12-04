@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2023 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -32,22 +32,33 @@
 
 #include "diPlotOptions.h"
 
+#include <QPolygonF>
+
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
-#include "poly_contouring.hh"
+#include "poly_contouring.h"
 
 class DiGLPainter;
 
 class DianaLevels {
 public:
-  virtual ~DianaLevels() { }
+  DianaLevels();
+  virtual ~DianaLevels();
   virtual contouring::level_t level_for_value(float value) const = 0;
   virtual float value_for_level(contouring::level_t l) const = 0;
+  virtual void set_min_max(float min_value, float max_value);
+  contouring::level_t level_min() const { return min_level_; }
+  contouring::level_t level_max() const { return max_level_; }
   enum { UNDEF_LEVEL = -10000000 };
+
+private:
+  contouring::level_t min_level_;
+  contouring::level_t max_level_;
 };
-typedef boost::shared_ptr<DianaLevels> DianaLevels_p;
+typedef std::shared_ptr<DianaLevels> DianaLevels_p;
 
 DianaLevels_p dianaLevelsForPlotOptions(const PlotOptions& mPoptions, float fieldUndef);
 
@@ -57,12 +68,15 @@ class DianaLevelList : public DianaLevels {
 public:
   DianaLevelList(const std::vector<float>& levels);
   DianaLevelList(float lstart, float lstop, float lstep);
-  virtual contouring::level_t level_for_value(float value) const;
-  virtual float value_for_level(contouring::level_t l) const;
+  contouring::level_t level_for_value(float value) const override;
+  float value_for_level(contouring::level_t l) const override;
   size_t nlevels() const
     { return mLevels.size(); }
+  const std::vector<float>& levels() const { return mLevels; }
+
 protected:
   DianaLevelList();
+
 protected:
   std::vector<float> mLevels;
 };
@@ -75,38 +89,30 @@ public:
   enum { BASE = 10 };
 };
 
-// ------------------------------------------------------------------------
-
-class DianaLevelLog : public DianaLevelList {
-public:
-  DianaLevelLog(const std::vector<float>& levels);
-  virtual contouring::level_t level_for_value(float value) const;
-  virtual float value_for_level(contouring::level_t l) const;
-  enum { BASE = 10 };
-};
-
 //------------------------------------------------------------------------
 
 class DianaLevelStep : public DianaLevels {
 public:
   DianaLevelStep(float step, float off);
-  void set_limits(float mini, float maxi);
-  virtual contouring::level_t level_for_value(float value) const;
-  virtual float value_for_level(contouring::level_t l) const;
+  void set_min_max(float min_value, float max_value) override;
+  contouring::level_t level_for_value(float value) const override;
+  float value_for_level(contouring::level_t l) const override;
+
 protected:
-  float mStep, mOff, mMin, mMax;
-  bool mHaveMin, mHaveMax;
+  float mStep, mStepI, mOff;
+  contouring::level_t lim_min_;
+  contouring::level_t lim_max_;
 };
 
 // ########################################################################
 
 class DianaPositions {
 public:
-  virtual ~DianaPositions() { }
+  virtual ~DianaPositions();
   virtual contouring::point_t position(size_t ix, size_t iy) const = 0;
 };
 
-typedef boost::shared_ptr<DianaPositions> DianaPositions_p;
+typedef std::shared_ptr<DianaPositions> DianaPositions_p;
 
 // ########################################################################
 
@@ -115,13 +121,13 @@ public:
   DianaFieldBase(const DianaLevels& levels, const DianaPositions& positions)
     : mLevels(levels), mPositions(positions) { }
   
-  virtual contouring::level_t grid_level(size_t ix, size_t iy) const
+  virtual contouring::level_t grid_level(size_t ix, size_t iy) const override
     { return mLevels.level_for_value(value(ix, iy)); }
-  virtual contouring::point_t line_point(contouring::level_t level, size_t x0, size_t y0, size_t x1, size_t y1) const;
-  virtual contouring::point_t grid_point(size_t x, size_t y) const
+  virtual contouring::point_t line_point(contouring::level_t level, size_t x0, size_t y0, size_t x1, size_t y1) const override;
+  virtual contouring::point_t grid_point(size_t x, size_t y) const override
     { return position(x, y); }
 
-  contouring::level_t undefined_level() const
+  contouring::level_t undefined_level() const override
     { return DianaLevels::UNDEF_LEVEL; }
   
 protected:
@@ -140,19 +146,44 @@ private:
 
 // ########################################################################
 
+class DianaLevelSelector
+{
+public:
+  DianaLevelSelector(const PlotOptions& po, const DianaLevels& levels, int paintMode);
+  bool fill(contouring::level_t level) const;
+  bool line(contouring::level_t level) const;
+  bool label(contouring::level_t level) const;
+
+private:
+  bool no_lines, no_fill;
+  bool skip_undef_line, skip_undef_fill;
+  bool skip_line_0, skip_fill_0, skip_fill_1;
+  contouring::level_t level_min, level_max;
+  bool have_min;
+  bool have_max;
+};
+
+// ########################################################################
+
 class DianaLines : public contouring::lines_t {
 public:
   DianaLines(const PlotOptions& poptions, const DianaLevels& levels);
   virtual ~DianaLines();
 
-  void add_contour_line(contouring::level_t level, const contouring::points_t& points, bool closed);
-  void add_contour_polygon(contouring::level_t level, const contouring::points_t& points);
+  void add_contour_line(contouring::level_t level, const contouring::points_t& points, bool closed) override;
+  void add_contour_polygon(contouring::level_t level, const contouring::points_t& points) override;
 
   virtual void paint();
 
+  enum { UNDEFINED = 1, FILL = 2, LINES_LABELS = 4 };
+  void setPaintMode(int mode)
+    { mPaintMode = mode; }
+
+  void setUseOptions2(bool uo2)
+    { mUseOptions2 = uo2; }
+
 protected:
-  typedef std::vector<contouring::point_t> point_v;
-  typedef std::vector<point_v> point_vv;
+  typedef std::vector<QPolygonF> point_vv;
   typedef std::map<contouring::level_t, point_vv> level_points_m;
 
 protected:
@@ -160,19 +191,24 @@ protected:
   virtual void paint_lines();
   virtual void paint_labels();
 
+  void setLineForLevel(contouring::level_t li);
   virtual void setLine(const Colour& colour, const Linetype& linetype, int linewidth) = 0;
   virtual void setFillColour(const Colour& colour) = 0;
-  virtual void drawLine(const point_v& lines) = 0;
+  virtual void setFillPattern(const std::string& pattern) = 0;
+  virtual void drawLine(const QPolygonF& lines) = 0;
   virtual void drawPolygons(const point_vv& polygons) = 0;
-  virtual void drawLabels(const point_v& points, contouring::level_t li) = 0;
+  virtual void drawLabels(const QPolygonF& points, contouring::level_t li) = 0;
 
 protected:
   const PlotOptions& mPlotOptions;
   const DianaLevels& mLevels;
 
 private:
+  int mPaintMode;
+  bool mUseOptions2;
   level_points_m m_lines;
   level_points_m m_polygons;
+  std::vector<float> mClassValues;
 };
 
 // ########################################################################
@@ -181,6 +217,8 @@ int find_index(bool repeat, int available, int i);
 
 bool poly_contour(int nx, int ny, int ix0, int iy0, int ix1, int iy1,
     const float z[], const float xz[], const float yz[],
-    DiGLPainter* gl, const PlotOptions& poptions, float fieldUndef);
+    DiGLPainter* gl, const PlotOptions& poptions, float fieldUndef,
+    int paintMode = (DianaLines::UNDEFINED | DianaLines::FILL | DianaLines::LINES_LABELS),
+    bool use_options_2 = false);
 
 #endif // diPolyContouring_hh

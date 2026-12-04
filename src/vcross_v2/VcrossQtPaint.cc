@@ -1,7 +1,8 @@
 
 #include "VcrossQtPaint.h"
 
-#include <diField/VcrossUtil.h>
+#include "diField/VcrossUtil.h"
+#include <mi_fieldcalc/math_util.h>
 
 #include <QtGui/QPainter>
 
@@ -20,25 +21,23 @@ PaintWindArrow::PaintWindArrow()
 }
 
 // static
-void PaintWindArrow::makeArrowPrimitives(QVector<QLineF>& lines,
-    std::vector<QPointF>& trianglePoints, float size, bool withArrowHead, float yFactor,
-    float u, float v, float gx, float gy)
+void PaintWindArrow::makeArrowPrimitives(QVector<QLineF>& lines, std::vector<QPointF>& trianglePoints, float size, bool withArrowHead, float yFactor,
+                                         float u_knots, float v_knots, float gx, float gy, int turnBarbs)
 {
   // step and size for flags
   const float fStep = size / 10.0, fSize = size * 0.35;
   const float KN5_SCALE = 0.6;
 
-  const float ff = sqrtf(u*u + v*v);
-  if (ff <= 0.00001 or isnan(ff))
+  const float ff_knots = miutil::absval(u_knots, v_knots);
+  if (ff_knots <= 0.00001 or std::isnan(ff_knots))
     return;
 
-  const util::WindArrowFeathers waf = util::countFeathers(ff);
+  const util::WindArrowFeathers waf = util::countFeathers(ff_knots);
 
-  const float unitX = u / ff,
-      unitY = -v / ff; // -v because v is up, y coordinate increases down
+  const float unitX = u_knots / ff_knots, unitY = -v_knots / ff_knots; // -v because v is up, y coordinate increases down
 
   const float flagDX = fStep * unitX, flagDY = yFactor*(fStep * unitY);
-  const float flagEndDX = fSize * unitY - flagDX, flagEndDY = -yFactor*(fSize * unitX) - flagDY;
+  const float flagEndDX = turnBarbs*fSize * unitY - flagDX, flagEndDY = -yFactor*turnBarbs*(fSize * unitX) - flagDY;
 
   if (withArrowHead) {
     const float a = -1.5, s = a * 0.5;
@@ -144,8 +143,8 @@ void PaintVector::paintArrow(QPainter& painter, float px, float py, float ex, fl
 
 void PaintVector::paint(QPainter& painter, float u, float v, float px, float py) const
 {
-  const float ff = sqrtf(u*u + v*v);
-  if (ff <= 0.00001 or isnan(ff))
+  const float ff = miutil::absval(u, v);
+  if (ff <= 0.00001 or std::isnan(ff))
     return;
 
   QPen pen = painter.pen();

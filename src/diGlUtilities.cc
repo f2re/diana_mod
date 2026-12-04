@@ -1,9 +1,39 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2014-2020 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "diGlUtilities.h"
 
 #include "diGLPainter.h"
 
 #include <puTools/miStringFunctions.h>
+
+#include <cmath>
 
 #define MILOGGER_CATEGORY "diana.GlUtilities"
 #include <miLogger/miLogging.h>
@@ -33,20 +63,24 @@ MapValuePosition mapValuePositionFromText(const std::string& p)
 bool is_undefined(float v)
 {
   const float LIMIT = 1e20;
-  return v == HUGE_VAL || isnan(v) || fabsf(v) >= LIMIT || isinf(v);
+  return v == HUGE_VAL || std::isnan(v) || std::abs(v) >= LIMIT || std::isinf(v);
 }
 
-PolylinePainter& PolylinePainter::addValid(float vx, float vy)
+void PolylineBuilder::addValid(float vx, float vy)
 {
   if (!is_undefined(vx) && !is_undefined(vy))
     add(vx, vy);
-  return *this;
+}
+
+void PolylineBuilder::clear()
+{
+  mPolyline.clear();
 }
 
 void PolylinePainter::draw()
 {
-  mPainter->drawPolyline(mPolyline);
-  mPolyline.clear();
+  mPainter->drawPolyline(polyline());
+  clear();
 }
 
 void xyclip(int npos, const float *x, const float *y, const float xylim[4],
@@ -186,6 +220,20 @@ void xyclip(int npos, const float *x, const float *y, const float xylim[4],
 {
   MapValueAnno_v dummy;
   xyclip(npos, x, y, xylim, map_none, std::string(), dummy, gl);
+}
+
+void GlMatrixPushPop::PushMatrix()
+{
+  if (mGL)
+    mGL->PushMatrix();
+}
+
+void GlMatrixPushPop::PopMatrix()
+{
+  if (mGL) {
+    mGL->PopMatrix();
+    mGL = 0;
+  }
 }
 
 } // namespace diutil

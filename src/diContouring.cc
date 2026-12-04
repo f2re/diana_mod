@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,37 +27,134 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diContouring.h"
 
+#include "diField/diArea.h"
 #include "diGLPainter.h"
+#include "diGridConverter.h"
 #include "diImageGallery.h"
 #include "diPlotOptions.h"
 #include "polyStipMasks.h"
+#include "util/plotoptions_util.h"
 
-#include <diField/diArea.h>
+#include <mi_fieldcalc/math_util.h>
+
 #include <puTools/miStringFunctions.h>
 
 #include <QPolygonF>
-
-#include <shapefil.h>
+#include <QString>
 
 #include <cmath>
 #include <fstream>
 #include <set>
 #include <sstream>
+#include <vector>
 
 #define MILOGGER_CATEGORY "diana.Contouring"
 #include <miLogger/miLogging.h>
 
-using namespace std; using namespace miutil;
+using namespace miutil;
 
 const int maxLines=1000000;
 
-bool contour(int nx, int ny, float z[], float xz[], float yz[],
+namespace {
+const float RAD_TO_DEG = 180 / M_PI;
+
+/// temporary field contouring info
+struct LinePart {
+  int   pfirst,plast;
+  bool  addfirst,addlast;
+  float xfirst,yfirst,xlast,ylast;
+  int   connect[2][2];  // connection[0=first/1=last][0=left/1=right]
+  bool  closed;
+};
+
+/// field contour data and misc info to make closed lines for shading
+struct ContourLine {
+  bool  original;
+  int   ivalue;
+  float value;
+  bool  highInside;
+  bool  highLeft;
+  bool  closed;
+  int   izleft;
+  int   izright;
+  int   direction;  // 1=counterclockwise  -1=clockwise  0=no polygon
+  int   npos;
+  float *xpos;
+  float *ypos;
+  float xmin;
+  float xmax;
+  float ymin;
+  float ymax;
+  //....................................
+  bool  undefLine;
+  bool  corner;
+  int   connect[2][2];  // connection[0=first/1=last][0=left/1=right]
+  //....................................
+  int   use;
+  bool  isoLine;
+  bool  undefTouch;
+  bool  undefLeft;
+  bool  undefRight;
+  bool  outer;
+  bool  inner;
+  std::vector<int> joined;
+};
+
+// functions called from contour
+
+/// sorts isolines to contour and may add colour,linetype and width to each
+int sortlines(float zvmin, float zvmax, int mvalue, int nvalue,
+              float zvalue[], int ivalue[],
+              int icolour[], int linetype[], int linewidth[],
+              int idraw, float zrange[], float zstep, float zoff,
+              int nlines, float rlines[],
+              int ncol, int icol[], int ntyp, int ityp[],
+              int nwid, int iwid[], int nlim, float rlim[],
+              const float& fieldUndef);
+
+/// line smoothing (inserts extra points by a spline methode)
+int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
+               int ismooth, float xsmooth[], float ysmooth[]);
+
+
+/// converts field positions to map
+void posConvert(int npos, float *x, float *y, float *cxy);
+/// converts field positions to map
+void posConvert(int npos, float *x, float *y,
+                int nx, int ny, const float* xz, const float* yz);
+/// joins contour parts (also along undefined areas) to closed contours
+void joinContours(std::vector<ContourLine*>& contourlines, int idraw,
+                  bool drawBorders, int iconv);
+/// find points where a horizontal line crosses a closed contour
+std::vector<float> findCrossing(float ycross, int n, float *x, float *y);
+
+/// uses OpenGL tesselation (triangulation) to shade between isolines
+void fillContours(DiGLPainter* gl, std::vector<ContourLine*>& contourlines,
+                  int nx, int ny, float z[],
+                  int iconv, float *cxy, const float* xz, const float* yz, int idraw,
+                  const PlotOptions& poptions, bool drawBorders,
+                  const Area& fieldArea,
+                  float zrange[], float zstep, float zoff,
+                  const float& fieldUndef);
+
+/// replaces undefined values with relatively sensible values
+void replaceUndefinedValues(int nx, int ny, float *f, bool fillAll,
+                            const float& fieldUndef);
+
+/// draw part of contour line
+void drawLine(DiPainter* gl, int start, int stop, float* x, float* y);
+
+/// get CL index
+void getCLindex(std::vector<ContourLine*>& contourlines, std::vector< std::vector<int> >& clind,
+                const PlotOptions& poptions, bool drawBorders, const float& fieldUndef);
+
+} // namespace
+
+bool contour(int nx, int ny, float z[], const float xz[], const float yz[],
     const int ipart[], int icxy, float cxy[], float xylim[],
     int idraw, float zrange[], float zstep, float zoff,
     int nlines, float rlines[],
@@ -74,9 +169,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
     int ibmap, int lbmap, int kbmap[],
     int nxbmap, int nybmap, float rbmap[],
     DiGLPainter* gl, const PlotOptions& poptions,
-    const Area& fieldArea, const float& fieldUndef,
-    const std::string& modelName, const std::string& paramName,
-    const int& fhour)
+    const Area& fieldArea, const float& fieldUndef)
 {
   //  NAME:
   //     contour
@@ -297,13 +390,12 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
   float *x=NULL, *y=NULL, *s=NULL, *xsmooth=NULL, *ysmooth=NULL;
   int   *iused=NULL, *indxgx=NULL, *indxgy=NULL, *kab=NULL;
 
-  vector<ContourLine*> contourlines;
+  std::vector<ContourLine*> contourlines;
   bool highLeft;
   bool closed;
 
-  bool drawBorders= poptions.discontinuous!=0;
-  bool shading=     poptions.contourShading!=0;
-  bool shape=       poptions.contourShape!=0;
+  bool drawBorders = poptions.discontinuous;
+  bool shading = poptions.contourShading;
 
   if (drawBorders) {
     if (idraw==1 || idraw==2) {
@@ -566,8 +658,8 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       nlabx = int(dylabh+0.5);
       nlaby = nlabx;
     } else if (iconv==1) {
-      nlabx = int(dylabh/sqrtf(cxy[1]*cxy[1]+cxy[4]*cxy[4])+0.5);
-      nlaby = int(dylabh/sqrtf(cxy[2]*cxy[2]+cxy[5]*cxy[5])+0.5);
+      nlabx = int(dylabh / miutil::absval(cxy[1], cxy[4]) + 0.5);
+      nlaby = int(dylabh / miutil::absval(cxy[2], cxy[5]) + 0.5);
     }
   }
 
@@ -783,7 +875,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
     nvalue++;
   }
 
-  vector<LinePart> vlp;
+  std::vector<LinePart> vlp;
   LinePart alp;
   alp.connect[0][0]= -1;
   alp.connect[0][1]= -1;
@@ -791,11 +883,11 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
   alp.connect[1][1]= -1;
   alp.closed= false;
 
-  vector< map<float,int> > verAttach(ixrange+1);  // verAttach[i][y]
-  vector< map<float,int> > horAttach(iyrange+1);  // horAttach[j][x]
+  std::vector<std::map<float, int>> verAttach(ixrange + 1); // verAttach[i][y]
+  std::vector<std::map<float, int>> horAttach(iyrange + 1); // horAttach[j][x]
 
   // borderConnect[ij][iside][line]
-  map<int, map<int,int> > borderConnect;
+  std::map<int, std::map<int, int>> borderConnect;
 
   // set corners
   float xcorner[4],ycorner[4],zcorner[4];
@@ -868,7 +960,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
     verAttach[0]      [ycorner[2]]= 2 + maxLines;
   }
 
-  std::string strlabel;
+  QString strlabel;
 
   for (lev=firstLev; lev<nvalue; ++lev)
   {
@@ -885,9 +977,9 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       // line type
       if (ltypx != linetype[lev]) {
         ltypx = linetype[lev];
-        if (poptions.linetypes[ltypx].stipple) {
-          gl->LineStipple(poptions.linetypes[ltypx].factor,
-              poptions.linetypes[ltypx].bmap);
+        const auto& lt = ltypx == 1 ? poptions.linetype_2 : poptions.linetype;
+        if (lt.stipple) {
+          gl->LineStipple(lt.factor, lt.bmap);
           gl->Enable(DiGLPainter::gl_LINE_STIPPLE);
         } else {
           gl->Disable(DiGLPainter::gl_LINE_STIPPLE);
@@ -897,21 +989,30 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       // line width
       if (iwidx != linewidth[lev]) {
         iwidx = linewidth[lev];
-        gl->LineWidth(poptions.linewidths[iwidx]);
+        const auto& lw = iwidx == 1 ? poptions.linewidth_2 : poptions.linewidth;
+        gl->LineWidth(lw);
       }
 
       // line and text (label) colour
       if (icolx != icolour[lev]) {
         icolx = icolour[lev];
-        if (icolx>=0) gl->setColour(poptions.colours[icolx], false);
+        const Colour* lc = nullptr;
+        if (poptions.colours.size() > 2) {
+          if (icolx >= 0 && icolx < poptions.colours.size())
+            lc = &poptions.colours[icolx];
+        } else if (icolx == 1) {
+          lc = &poptions.linecolour_2;
+        } else {
+          lc = &poptions.linecolour;
+        }
+        if (lc)
+          gl->setColour(*lc, false);
       }
 
       // label format for each label
       if (nzfrmt<0 && !drawBorders) {
 
-        ostringstream cs;
-        cs << zc;
-        strlabel= cs.str();
+        strlabel= QString::number(zc);
         // numberformat(zc,1,nnfrmt,nnwdth,nnfrac);
         //-----------------------------------------
         //nnfrmt=1;
@@ -1710,7 +1811,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       int currcode=0,currend=0,currline,prevcode=0,prevend=0,prevline=0;
       int keepcode=0,keepend=0,keepconnect=0;
       float xydir;
-      map<float,int>::iterator p,p1,p2;
+      std::map<float, int>::iterator p, p1, p2;
 
       alp.addfirst= false;
       alp.addlast= false;
@@ -2326,9 +2427,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       if (drawBorders) {
         float zcb1= (zleft<zright) ? zleft : zright;
         float zcb2= (zleft>zright) ? zleft : zright;
-        ostringstream cs;
-        cs << zcb1 << " / " << zcb2;
-        strlabel= cs.str();
+        strlabel = QString("%1 / %2").arg(zcb1).arg(zcb2);
         gl->getTextSize(strlabel, dxlab1, dxlab2);
         dxlab  = stalab+dxlab1+endlab;
         dxlab2 = dxlab*dxlab;
@@ -2345,7 +2444,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       for (n=2; n<=npos; ++n) {
         dxx = x[n]-x[n-1];
         dyy = y[n]-y[n-1];
-        s[n] = s[n-1] + sqrtf(dxx*dxx+dyy*dyy);
+        s[n] = s[n - 1] + miutil::absval(dxx, dyy);
       }
 
       smax=  s[npos]-dxlab*2.0;
@@ -2357,8 +2456,10 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
       } else {
         dxx = x[npos]-x[1];
         dyy = y[npos]-y[1];
-        if (sqrtf(dxx*dxx+dyy*dyy)/(s[npos]-s[1])<0.90) dxylab=0.40;
-        else                                            dxylab=0.00;
+        if (miutil::absval(dxx, dyy) / (s[npos] - s[1]) < 0.90)
+          dxylab=0.40;
+        else
+          dxylab=0.00;
       }
 
       n3 = 1;
@@ -2388,7 +2489,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
           n2=n;
           n3=n;
           while (space2<=dxlab2 && n3<npos) {
-            vector<std::string> bstr1, bstr2;
+            std::vector<std::string> bstr1, bstr2;
 
             n3++;
             dxx = x[n3]-x[n];
@@ -2424,13 +2525,13 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
                 dxx = (xz[ij+1]-xz[ij]+xz[ij+1+nx]-xz[ij+nx])*0.5;
                 dyy = (yz[ij+1]-yz[ij]+yz[ij+1+nx]-yz[ij+nx])*0.5;
                 if (dxx != 0. || dyy != 0.)
-                  nlabx = int(dylabh/sqrtf(dxx*dxx+dyy*dyy) + 0.5);
+                  nlabx = int(dylabh / miutil::absval(dxx, dyy) + 0.5);
                 else nlabx=0;
 
                 dxx = (xz[ij+nx]-xz[ij]+xz[ij+1+nx]-xz[ij+1])*0.5;
                 dyy = (yz[ij+nx]-yz[ij]+yz[ij+1+nx]-yz[ij+1])*0.5;
                 if(dxx != 0. || dyy != 0.)
-                  nlaby = int(dylabh/sqrt(dxx*dxx+dyy*dyy) + 0.5);
+                  nlaby = int(dylabh / miutil::absval(dxx, dyy) + 0.5);
                 else nlaby = 0;
               }
 
@@ -2775,8 +2876,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
 //        GLint *  params = new int[4];
 //        glGetIntegerv(DiGLPainter::gl_CURRENT_COLOR,  params);
 //        glColor3ubv(poptions.textcolour.RGB());
-        const char * cnumber= strlabel.c_str();
-        gl->drawText(cnumber,xlab,ylab,angle);
+        gl->drawText(strlabel,xlab,ylab,angle);
 
         // needed after drawStr, otherwise colour change may not work
         gl->ShadeModel(DiGLPainter::gl_FLAT);
@@ -2792,7 +2892,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
         // for next label
         dxx = x[n3]-xend;
         dyy = y[n3]-yend;
-        stest = sqrtf(dxx*dxx+dyy*dyy);
+        stest = miutil::absval(dxx, dyy);
 
       }  // end while (n3<npos)
 
@@ -2822,9 +2922,9 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
 
   if (shading && drawBorders && borderConnect.size()) {
 
-    map<int, map<int,int> >::iterator pbc=    borderConnect.begin();
-    map<int, map<int,int> >::iterator pbcend= borderConnect.end();
-    map<int,int>::iterator pc, pcend;
+    std::map<int, std::map<int, int>>::iterator pbc = borderConnect.begin();
+    std::map<int, std::map<int, int>>::iterator pbcend = borderConnect.end();
+    std::map<int, int>::iterator pc, pcend;
     int lcodes[4],lines[4],lends[4];
 
     for (; pbc!=pbcend; pbc++) {
@@ -2851,9 +2951,9 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
 
   if (shading && contourlines.size()>0) {
     // connect lines crossing boundaries (and corner points)
-    map<float,int>::iterator p,pend;
-    map<float,int>::reverse_iterator r,rend;
-    vector<int> sideAttach;
+    std::map<float, int>::iterator p, pend;
+    std::map<float, int>::reverse_iterator r, rend;
+    std::vector<int> sideAttach;
 
     pend= horAttach[0].end();
     for (p=horAttach[0].begin(); p!=pend; p++)
@@ -3017,11 +3117,11 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
   horAttach.clear();
   verAttach.clear();
 
-  if (shading && contourlines.size()>0 && !poptions.shapefilename.size() ) {
+  if (shading && !contourlines.empty()) {
 
     int nclfirst= contourlines.size();
 
-    joinContours(contourlines,idraw,drawBorders,iconv,poptions.colourcut);
+    joinContours(contourlines,idraw,drawBorders,iconv);
 
     // pointreduction.................................................
     if (drawBorders && iconv<2) {
@@ -3068,16 +3168,6 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
         fieldArea,zrange,zstep,zoff,fieldUndef);
   }
 
-  if (shape && contourlines.size()>0) {
-
-	  if (poptions.shapefilename.size())
-		  joinContours(contourlines,idraw,drawBorders,iconv,poptions.colourcut);
-
-	  writeShapefile(contourlines, nx, ny, iconv, cxy, xz, yz,
-			  idraw, poptions, drawBorders, fieldArea, zrange,
-			  zstep,zoff, fieldUndef, modelName, paramName, fhour);
-  }
-
   if (contourlines.size()>0) {
     int ncl= contourlines.size();
     for (j=0; j<ncl; j++) {
@@ -3102,6 +3192,7 @@ bool contour(int nx, int ny, float z[], float xz[], float yz[],
   return true;
 }
 
+namespace {
 
 int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
     int ismooth, float xsmooth[], float ysmooth[])
@@ -3156,10 +3247,10 @@ int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
   {
     xl1 = x[n]-x[n-1];
     yl1 = y[n]-y[n-1];
-    s1  = sqrtf(xl1*xl1+yl1*yl1);
+    s1 = miutil::absval(xl1, yl1);
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2 = miutil::absval(xl2, yl2);
     dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
     dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
   }
@@ -3167,7 +3258,7 @@ int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
   {
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2 = miutil::absval(xl2, yl2);
     dx2 = xl2/s2;
     dy2 = yl2/s2;
   }
@@ -3187,7 +3278,7 @@ int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
     if (n < npos-1) {
       xl2 = x[n+1]-x[n];
       yl2 = y[n+1]-y[n];
-      s2  = sqrtf(xl2*xl2+yl2*yl2);
+      s2 = miutil::absval(xl2, yl2);
       dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
       dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
     }
@@ -3233,10 +3324,6 @@ int smoothline(int npos, float x[], float y[], int nfirst, int nlast,
 
   return ns;
 }
-
-
-
-
 
 int sortlines(float zvmin, float zvmax, int mvalue, int nvalue,
     float zvalue[], int ivalue[],
@@ -3505,7 +3592,7 @@ void posConvert(int npos, float *x, float *y, float *cxy)
 }
 
 
-void posConvert(int npos, float *x, float *y, int nx, int ny, float *xz, float *yz)
+void posConvert(int npos, float *x, float *y, int nx, int ny, const float *xz, const float *yz)
 {
   int i,j,ij;
   float dx,dy,a,b,c,d;
@@ -3531,11 +3618,7 @@ void posConvert(int npos, float *x, float *y, int nx, int ny, float *xz, float *
   }
 }
 
-
-
-
-void joinContours(vector<ContourLine*>& contourlines, int idraw,
-    bool drawBorders, int iconv, int colourcut)
+void joinContours(std::vector<ContourLine*>& contourlines, int idraw, bool drawBorders, int iconv)
 {
   int ncl= contourlines.size();
 
@@ -3585,7 +3668,7 @@ void joinContours(vector<ContourLine*>& contourlines, int idraw,
           adduse[0]= 2;
           adduse[1]= 1;
         }
-        vector<int> joined;
+        std::vector<int> joined;
         joined.push_back(nc);
 
         nstop= nc;
@@ -3775,7 +3858,7 @@ void joinContours(vector<ContourLine*>& contourlines, int idraw,
   // check if corners used
 
   if (!contourlines[0]->undefLine && contourlines[0]->use==3) {
-    vector<int> joined;
+    std::vector<int> joined;
     npos=  1;
     nstop= 0;
     n= contourlines[0]->connect[1][0];
@@ -3963,7 +4046,7 @@ void joinContours(vector<ContourLine*>& contourlines, int idraw,
       //changed by LB 2007-03-05
       //PROBLEM: both zmin and zmax between rline[n] and rline[n+1]
       //-> no colour shading. This seems to solve the problem.
-      if (ivalue<0 && (idraw==3 || idraw==4) && colourcut)
+      if (ivalue<0 && (idraw==3 || idraw==4))
         cl->outer= false;
 
       if (idraw==2) {
@@ -3981,7 +4064,7 @@ void joinContours(vector<ContourLine*>& contourlines, int idraw,
  * Returns a vector of x positions indicating where the y values in
  * the y array cross the value of ycross.
  */
-vector<float> findCrossing(float ycross, int n, float *x, float *y)
+std::vector<float> findCrossing(float ycross, int n, float* x, float* y)
 {
   std::vector<float> xcross;
   std::multiset<float> xset;
@@ -3998,7 +4081,7 @@ vector<float> findCrossing(float ycross, int n, float *x, float *y)
     px= x[i];
     py= y[i];
   }
-  multiset<float>::iterator p= xset.begin(), pend= xset.end();
+  std::multiset<float>::iterator p = xset.begin(), pend = xset.end();
   while (p!=pend) {
     xcross.push_back(*p);
     p++;
@@ -4006,26 +4089,19 @@ vector<float> findCrossing(float ycross, int n, float *x, float *y)
   return xcross;
 }
 
-
-void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
-    int nx, int ny, float z[],
-    int iconv, float *cxy, float *xz, float *yz, int idraw,
-    const PlotOptions& poptions, bool drawBorders,
-    const Area& fieldArea,
-    float zrange[], float zstep, float zoff,
-    const float& fieldUndef)
+void fillContours(DiGLPainter* gl, std::vector<ContourLine*>& contourlines, int nx, int ny, float z[], int iconv, float* cxy, const float* xz, const float* yz,
+                  int idraw, const PlotOptions& poptions, bool drawBorders, const Area& fieldArea, float zrange[], float zstep, float zoff,
+                  const float& fieldUndef)
 {
-  vector<Colour> colours;
+  std::vector<Colour> colours;
   int ncolours= poptions.palettecolours.size();
   colours= poptions.palettecolours;
 
-  vector<Colour> colours_cold;
+  std::vector<Colour> colours_cold;
   int ncolours_cold= poptions.palettecolours_cold.size();
   colours_cold = poptions.palettecolours_cold;
 
-  vector<std::string> patterns;
   int npatterns= poptions.patterns.size();
-  patterns = poptions.patterns;
 
   // set alpha shading
   if(poptions.alpha<255){
@@ -4042,31 +4118,13 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
   ContourLine *cl2;
   int i,jc,n,ncontours;
 
-  vector< vector<int> > clindex(ncl);
+  std::vector<std::vector<int>> clindex(ncl);
   // NEW function for countourline indexes to use, separated from the other code,
   // to be used in other methods, such as writing shape files
   getCLindex(contourlines, clindex, poptions, drawBorders, fieldUndef);
 
-  vector<int>      classValues;
-  vector<std::string> classNames;
-  unsigned int maxlen=0;
-
-  if (poptions.discontinuous == 1 && (not poptions.classSpecifications.empty())) {
-    // discontinuous (classes)
-    vector<std::string> classSpec = miutil::split(poptions.classSpecifications, ",");
-    int nc = classSpec.size();
-    for (int i = 0; i < nc; i++) {
-      vector<std::string> vstr = miutil::split(classSpec[i], ":");
-      if (vstr.size() > 1) {
-        classValues.push_back(atoi(vstr[0].c_str()));
-        classNames.push_back(vstr[1]);
-        if (maxlen < vstr[1].length())
-          maxlen = vstr[1].length();
-      }
-    }
-  }
-  int nclass= classValues.size();
-
+  const std::vector<float> classValues = diutil::parseClassValues(poptions);
+  const int nclass= classValues.size();
 
   if (iconv==1) {
     for (jc=0; jc<ncl; jc++) {
@@ -4109,7 +4167,7 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
             ( ivalue<(zrange[1]-zoff)/zstep
                 && ivalue>((zrange[0]-zoff)/zstep)-1)) {
 
-          if (poptions.discontinuous == 1) {
+          if (poptions.discontinuous) {
 
             //discontinuous (classes)
             int ii;
@@ -4127,7 +4185,7 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
               if (ii<npatterns) {
                 ImageGallery ig;
                 gl->Enable(DiGLPainter::gl_POLYGON_STIPPLE);
-                GLubyte* p = ig.getPattern(patterns[ii]);
+                GLubyte* p = ig.getPattern(poptions.patterns[ii]);
                 if(p==0)
                   gl->PolygonStipple(solid);
                 else
@@ -4141,7 +4199,7 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
 
             //continuous
             if(ncolours_cold>0 && ivalue<0) {
-              if(poptions.repeat==0 && ivalue<-1*(ncolours_cold)){
+              if (!poptions.repeat && ivalue < -1 * (ncolours_cold)) {
                 i=ncolours_cold-1;
               } else {
                 i= (ncolours_cold-ivalue-1)%ncolours_cold;
@@ -4149,7 +4207,7 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
               }
               gl->setColour(colours_cold[i]);
             } else if(ncolours>0) {
-              if(poptions.repeat==0){
+              if (!poptions.repeat) {
                 if(ivalue>ncolours-1){
                   i=ncolours-1;
                 } else if(ivalue<0){
@@ -4172,7 +4230,7 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
               gl->Enable(DiGLPainter::gl_POLYGON_STIPPLE);
               i= ivalue%npatterns;
               if (i<0) i+=npatterns;
-              GLubyte* p = ig.getPattern(patterns[i]);
+              GLubyte* p = ig.getPattern(poptions.patterns[i]);
               if(p==0)
                 gl->PolygonStipple(solid);
               else
@@ -4208,200 +4266,8 @@ void fillContours(DiGLPainter* gl, vector<ContourLine*>& contourlines,
   gl->EdgeFlag(DiGLPainter::gl_TRUE);
 }
 
-void writeShapefile(vector<ContourLine*>& contourlines,
-		  int nx, int ny,
-		  int iconv, float *cxy,
-		  float *xz, float *yz,
-		  int idraw,
-		  const PlotOptions& poptions,
-		  bool drawBorders,
-		  const Area& fieldArea,
-		  float zrange[],
-		  float zstep,
-		  float zoff,
-		  const float& fieldUndef,
-		  const std::string& modelName,
-		  const std::string& paramName,
-		  const int& fhour)
-{
-
-  int ncl= contourlines.size();
-  if (ncl<1) return;
-
-  ContourLine *cl;
-  ContourLine *cl2;
-  int i,j,jc,ncontours;
-
-  vector< vector<int> > clindex(ncl);
-  // NEW function for countourline indexes to use, separated from the other code,
-  // to be used in other methods, such as writing shape files
-  getCLindex(contourlines, clindex, poptions, drawBorders, fieldUndef);
-
-  vector<int>      classValues;
-  vector<std::string> classNames;
-  unsigned int maxlen=0;
-  if (poptions.discontinuous==1 && (not poptions.classSpecifications.empty())) {
-    // discontinuous (classes)
-    vector<std::string> classSpec=miutil::split(poptions.classSpecifications, ",");
-    int nc = classSpec.size();
-    for (int i=0; i<nc; i++) {
-      vector<std::string> vstr=miutil::split(classSpec[i], ":");
-      if (vstr.size()>1) {
-    	classValues.push_back(atoi(vstr[0].c_str()));
-		classNames.push_back(vstr[1]);
-		if (maxlen<vstr[1].length())
-			maxlen= vstr[1].length();
-      }
-    }
-  }
-  int nclass= classValues.size();
-
-  if (iconv==1) {
-    for (jc=0; jc<ncl; jc++) {
-      cl= contourlines[jc];
-      if (cl->closed) posConvert(cl->npos,cl->xpos,cl->ypos,cxy);
-    }
-  } else if (iconv==2) {
-    for (jc=0; jc<ncl; jc++) {
-      cl= contourlines[jc];
-      if (cl->closed) posConvert(cl->npos,cl->xpos,cl->ypos,nx,ny,xz,yz);
-    }
-  }
-
-  std::string shapefileName;
-  if (poptions.shapefilename.size()>0 && !miutil::contains(poptions.shapefilename, "tmp_diana") )
-	  shapefileName=poptions.shapefilename;
-  else
-    shapefileName= modelName + "_" + paramName + "_" + miutil::from_number(fhour) + ".shp";
-
-  // Projection -- DIANA uses sperical earth....
-  std::string projStr = "GEOGCS[\"unnamed ellipse\",DATUM[\"D_unknown\",SPHEROID[\"Unknown\",6371000,0]],PRIMEM[\"Greenwich\",0],UNIT[\"Degree\",0.017453292519943295]]";
-  std::string projFileName;
-  projFileName = shapefileName;
-  miutil::replace(projFileName, ".shp","");
-  projFileName+=".prj";
-
-  // open filestream and write .prj file
-  ofstream projfile(projFileName.c_str());
-  if (!projfile){
-    METLIBS_LOG_ERROR("ERROR OPEN (WRITE) " << projFileName);
-    return;
-  }
-  projfile << projStr << endl;
-  projfile.close();
-
-  GridConverter gc;
-
-  int nSHPType= SHPT_POLYGON;
-  int iShape= 0;
-  SHPObject *psShape;
-  SHPHandle hSHP= SHPCreate( shapefileName.c_str(), nSHPType );
-
-  DBFHandle hDBF= DBFCreate( shapefileName.c_str() );
-  int iField;
-  if (nclass>0) {
-    iField= DBFAddField( hDBF, "Value_str", FTString, maxlen, 0);
-  } else {
-    iField= DBFAddField( hDBF, "Value_dbl", FTDouble, 8, 2);
-  }
-
-  for (jc=0; jc<ncl; jc++) {
-    cl= contourlines[jc];
-    if (cl->outer && cl->closed && cl->ivalue!=-300 &&
-    		(!cl->undefLine || (!cl->highInside && cl->joined.size()<2))) {
-    	// colour index - shape line index...
-		int ivalue= cl->ivalue;
-		if (cl->isoLine && !cl->highInside) ivalue--;
-		// If idraw=2, zero.line=0, and no zero line shall be drawn.... uncertain how this works with shape...
-		if (ivalue>=0 && idraw==2) ivalue++;
-		if( (idraw >2 || zrange[0]>zrange[1] ||
-		   ( ivalue<(zrange[1]-zoff)/zstep
-			 && ivalue>((zrange[0]-zoff)/zstep)-1) ) ) {
-
-		  ncontours= clindex[jc].size();
-		  int nposis=0;
-		  for (i=0; i<ncontours; i++) {
-			  cl2= contourlines[clindex[jc][i]];
-			  nposis+= cl2->npos;
-		  }
-
-		  if (nposis>2) {
-
-		  float *fxshape= new float[nposis];
-		  float *fyshape= new float[nposis];
-		  int *partStart= new int[ncontours];
-		  int *partType = new int[ncontours];
-		  int n= 0;
-
-		  for (i=0; i<ncontours; i++) {
-			partStart[i]= n;
-			if (i==0) partType[i]= SHPP_RING;
-			else      partType[i]= SHPP_INNERRING;
-			cl= contourlines[clindex[jc][i]];
-			int np= cl->npos;
-			if ((i==0 && cl->direction==-1) ||
-				(i>0  && cl->direction==1)) {
-			  for (j=0; j<np; j++) {
-				fxshape[n]  = cl->xpos[j];
-				fyshape[n++]= cl->ypos[j];
-			  }
-			} else {
-			  for (j=np-1; j>=0; j--) {
-				fxshape[n]  = cl->xpos[j];
-				fyshape[n++]= cl->ypos[j];
-			  }
-			}
-		  }
-
-		  gc.xy2geo(fieldArea, nposis, fxshape, fyshape);
-
-		  double *xshape= new double[nposis];
-		  double *yshape= new double[nposis];
-
-		  for (n=0; n<nposis; n++) {
-			xshape[n]= fxshape[n];
-			yshape[n]= fyshape[n];
-		  }
-
-		  delete[] fxshape;
-		  delete[] fyshape;
-
-		  psShape= SHPCreateObject( nSHPType, -1, ncontours, partStart, partType,
-				  nposis, xshape, yshape, NULL, NULL );
-		  SHPWriteObject( hSHP, -1, psShape );
-		  SHPDestroyObject( psShape );
-
-		  delete[] xshape;
-		  delete[] yshape;
-		  delete[] partStart;
-		  delete[] partType;
-
-		  int ii;
-		  if (nclass>0) {
-			ii=0;
-			while (ii<nclass && classValues[ii]!=ivalue) ii++;
-			if (ii<nclass) {
-				DBFWriteStringAttribute( hDBF, iShape, iField, classNames[ii].c_str() );
-			} else {
-				DBFWriteDoubleAttribute( hDBF, iShape, iField, cl->value );
-			}
-		  } else {
-			  DBFWriteDoubleAttribute( hDBF, iShape, iField, cl->value );
-		  }
-
-		  iShape++;
-		}
-	  }
-    }
-  }
-  SHPClose( hSHP );
-  DBFClose( hDBF );
-
-}
-
-
-void getCLindex(vector<ContourLine*>& contourlines, vector< vector<int> >& clind,
-		  const PlotOptions& poptions, bool drawBorders, const float& fieldUndef)
+void getCLindex(std::vector<ContourLine*>& contourlines, std::vector<std::vector<int>>& clind, const PlotOptions& poptions, bool drawBorders,
+                const float& fieldUndef)
 {
 
   int ncl = contourlines.size();
@@ -4411,10 +4277,10 @@ void getCLindex(vector<ContourLine*>& contourlines, vector< vector<int> >& clind
   int i,j,k,ic,jc,nc,n;//,ncontours;
 
   float ycross,xtest;
-  vector<float> xcross;
-  vector<float> xcross2;
+  std::vector<float> xcross;
+  std::vector<float> xcross2;
 
-  vector< vector<int> > insiders(ncl);
+  std::vector<std::vector<int>> insiders(ncl);
 
   // START FINDING clindex
 
@@ -4504,7 +4370,7 @@ void getCLindex(vector<ContourLine*>& contourlines, vector< vector<int> >& clind
                             int nk= contourlines[kc]->npos;
                             float xcp= contourlines[kc]->xpos[nk/2];
                             float ycp= contourlines[kc]->ypos[nk/2];
-                            vector<float> xcross1;
+                            std::vector<float> xcross1;
                             xcross1=  findCrossing(ycp, cl->npos, cl->xpos, cl->ypos);
                             int nc1= xcross1.size();
                             if (nc1>1) {
@@ -4528,7 +4394,7 @@ void getCLindex(vector<ContourLine*>& contourlines, vector< vector<int> >& clind
                             int nk= contourlines[kc]->npos;
                             float xcp= contourlines[kc]->xpos[nk/2];
                             float ycp= contourlines[kc]->ypos[nk/2];
-                            vector<float> xcross1;
+                            std::vector<float> xcross1;
                             xcross1=  findCrossing(ycp, cl2->npos, cl2->xpos, cl2->ypos);
                             int nc1= xcross1.size();
                             if (nc1>1) {
@@ -4578,8 +4444,8 @@ void getCLindex(vector<ContourLine*>& contourlines, vector< vector<int> >& clind
 	  if (insiders[jc].size()>0) {
 	cl= contourlines[jc];
 	int ninside= insiders[jc].size();
-	vector<int> inside;
-	for (j=0; j<ninside; j++) {
+        std::vector<int> inside;
+        for (j=0; j<ninside; j++) {
 	  ic= insiders[jc][j];
 	  if (contourlines[ic]->inner) {
 		bool ok= true;
@@ -4819,3 +4685,5 @@ void drawLine(DiPainter* gl, int start, int stop, float* x, float* y)
   }
   gl->drawPolyline(points);
 }
+
+} // namespace

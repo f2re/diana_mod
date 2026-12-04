@@ -38,7 +38,6 @@
 #include <QDomNode>
 #include <QString>
 #include <QHash>
-#include <QSharedPointer>
 
 #define Drawing(i) dynamic_cast<DrawingItemBase *>(i)
 #define ConstDrawing(i) dynamic_cast<const DrawingItemBase *>(i)
@@ -53,6 +52,7 @@ class DrawingItemBase
 
 public:
   enum Category { PolyLine, Symbol, Text, Composite };
+  enum HitType { None, Point, Line, Area };
 
   DrawingItemBase(int);
   virtual ~DrawingItemBase();
@@ -66,8 +66,6 @@ public:
   // Copies state from another item.
   void setState(const DrawingItemBase *);
 
-  virtual QString infoString() const { return QString("addr=%1 id=%2").arg((ulong)this, 0, 16).arg(id()); }
-
   bool isVisible() const;
   void setVisible(bool visible);
 
@@ -78,7 +76,7 @@ public:
   QVariantMap &propertiesRef();
   const QVariantMap &propertiesRef() const;
   // Sets the item's properties.
-  void setProperties(const QVariantMap &, bool = false);
+  virtual void setProperties(const QVariantMap &, bool ignorePoints = false);
 
   int joinId() const;
   void setJoinCount(int);
@@ -99,12 +97,12 @@ public:
   // Returns true iff the item is hit at \a pos.
   // The item is considered selected iff \a selected is true (a selected item may typically be hit at
   // control points as well).
-  virtual bool hit(const QPointF &pos, bool selected) const = 0;
+  virtual HitType hit(const QPointF &pos, bool selected) const = 0;
 
   // Returns true iff the item is considered to be hit by \a rect.
   // Whether this means that the item's shape is partially or fully inside \a rect is
   // up to the item itself.
-  virtual bool hit(const QRectF &bbox) const = 0;
+  virtual HitType hit(const QRectF &bbox) const = 0;
 
   // Returns the item's geographic points.
   virtual QList<QPointF> getLatLonPoints() const;
@@ -141,8 +139,6 @@ protected:
     return 0;
   }
 
-  static qreal sqr(qreal);
-
   mutable QVariantMap properties_;
   QList<QPointF> points_;
   QList<QPointF> latLonPoints_;
@@ -162,13 +158,5 @@ private:
 };
 
 Q_DECLARE_METATYPE(DrawingItemBase*)
-
-#if (QT_VERSION < QT_VERSION_CHECK(4, 8, 0))
-//#define QT_SHAREDPOINTER_TRACK_POINTERS
-inline uint qHash(const QSharedPointer<DrawingItemBase> &key)
-{
-  return qHash(key.data());
-}
-#endif
 
 #endif

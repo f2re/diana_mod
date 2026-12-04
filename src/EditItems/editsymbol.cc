@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,11 +27,14 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include "drawingsymbol.h"
 #include "editsymbol.h"
-#include "diGLPainter.h"
 
-#include <EditItems/drawingstylemanager.h>
+#include "EditItems/drawingstylemanager.h"
+#include "diColour.h"
+#include "diGLPainter.h"
+#include "drawingsymbol.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <QAction>
 #include <QMenu>
@@ -58,17 +59,18 @@ DrawingItemBase *Symbol::cloneSpecial(bool setUniqueId) const
   return item;
 }
 
-bool Symbol::hit(const QPointF &pos, bool selected) const
+DrawingItemBase::HitType Symbol::hit(const QPointF &pos, bool selected) const
 {
   const bool hitSelectedControlPoint = selected && (hitControlPoint(pos) >= 0);
-  return hitSelectedControlPoint || DrawingItem_Symbol::Symbol::hit(pos, selected);
+  if (hitSelectedControlPoint)
+    return Area;
+  else
+    return DrawingItem_Symbol::Symbol::hit(pos, selected);
 }
 
 // ### similar to PolyLine::mousePress - move common code to base class?
 void Symbol::mousePress(QMouseEvent *event, bool &repaintNeeded, bool *multiItemOp)
 {
-  Q_ASSERT(undoCommands);
-
   if (event->button() == Qt::LeftButton) {
     mousePressControlPoints(event, repaintNeeded);
     resizing_ = !pressedCtrlPointIndex_.isEmpty();
@@ -78,6 +80,8 @@ void Symbol::mousePress(QMouseEvent *event, bool &repaintNeeded, bool *multiItem
 
     if (multiItemOp)
       *multiItemOp = moving_; // i.e. a move operation would apply to all selected items
+
+    EditItemBase::mousePress(event, repaintNeeded, multiItemOp);
   }
 }
 
@@ -111,7 +115,7 @@ void Symbol::incompleteKeyPress(QKeyEvent *event, bool &repaintNeeded, bool &com
 void Symbol::resize(const QPointF &pos)
 {
   const QPointF delta = pos - points_.at(0);
-  properties_["size"] = sqrt(sqr(delta.x()) + sqr(delta.y()));
+  properties_["size"] = miutil::absval(delta.x(), delta.y());
   updateControlPoints();
 }
 
@@ -176,7 +180,7 @@ void Symbol::draw(DiGLPainter* gl)
     // resizing process.
     const QList<QPointF> bbox = boundingSquare();
 
-    gl->Color3ub(255, 0, 0);
+    gl->setColour(Colour::RED);
     gl->PushAttrib(DiGLPainter::gl_LINE_BIT);
     gl->LineWidth(2);
     gl->Begin(DiGLPainter::gl_LINE_LOOP);

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013-2015 met.no
+  Copyright (C) 2013-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,13 +29,14 @@
 #ifndef VcrossQtPlot_h
 #define VcrossQtPlot_h
 
-#include "VcrossQtPaint.h"
-#include <diField/VcrossData.h>
 #include "VcrossEvaluate.h"
 #include "VcrossOptions.h"
-
+#include "VcrossQtPaint.h"
+#include "VcrossVerticalTicks.h"
 #include "diColour.h"
 #include "diPlotOptions.h"
+
+#include "diField/VcrossData.h"
 
 #include <puTools/miTime.h>
 
@@ -48,8 +49,8 @@ namespace vcross {
 
 namespace detail {
 struct Axis;
-typedef boost::shared_ptr<Axis> AxisPtr;
-typedef boost::shared_ptr<const Axis> AxisCPtr;
+typedef std::shared_ptr<Axis> AxisPtr;
+typedef std::shared_ptr<const Axis> AxisCPtr;
 } // namespace detail
 
 //----------------------------------------------------
@@ -77,18 +78,23 @@ private:
     ConfiguredPlot::Type type() const
       { return evaluated->type(); }
   };
-  typedef boost::shared_ptr<OptionPlot> OptionPlot_p;
-  typedef boost::shared_ptr<const OptionPlot> OptionPlot_cp;
+  typedef std::shared_ptr<OptionPlot> OptionPlot_p;
+  typedef std::shared_ptr<const OptionPlot> OptionPlot_cp;
   typedef std::vector<OptionPlot_cp> OptionPlot_cpv;
 
   struct OptionLine {
-    Values_cp linevalues;
+    diutil::Values_cp linevalues;
     std::string linecolour;
     std::string linetype;
     float linewidth;
 
-    OptionLine(Values_cp lv, const std::string& lc, const std::string& lt, float lw)
-      : linevalues(lv), linecolour(lc), linetype(lt), linewidth(lw) { }
+    OptionLine(diutil::Values_cp lv, const std::string& lc, const std::string& lt, float lw)
+        : linevalues(lv)
+        , linecolour(lc)
+        , linetype(lt)
+        , linewidth(lw)
+    {
+    }
   };
   typedef std::vector<OptionLine> OptionLine_v;
 
@@ -113,7 +119,8 @@ public:
   void viewZoomOut();
   void viewPan(int pxmove, int pymove);
   void viewStandard();
-  void viewSetWindow(int w, int h);
+  void viewSetWindow(const QSize& size);
+  const QSize& viewGetWindow() const { return mTotalSize; }
   void getPlotSize(float& x1, float& y1, float& x2, float& y2, Colour& rubberbandColour);
 
   //! return axis position of point (x,y), formatted as text
@@ -136,10 +143,9 @@ public:
       const LonLat_v& csPoints, const LonLat_v& csPointsRequested);
   void setHorizontalTime(const LonLat& tgPosition, const std::vector<miutil::miTime>& times);
   bool setVerticalAxis();
-  void setSurface(Values_cp s)
-    { mSurface = s; }
+  void setSurface(diutil::Values_cp s) { mSurface = s; }
   void addPlot(EvaluatedPlot_cp ep);
-  void addLine(Values_cp linevalues, const std::string& linecolour, const std::string& linetype, float linewidth);
+  void addLine(diutil::Values_cp linevalues, const std::string& linecolour, const std::string& linetype, float linewidth);
   void addMarker(float position, const std::string& text, const std::string& colour);
   void addMarker(float x, float y, const std::string& text, const std::string& colour);
   void setReferencePosition(float rp)
@@ -149,10 +155,6 @@ public:
 
 private:
   bool plotBackground(const std::vector<std::string>& labels);
-
-  typedef std::vector<float> ticks_t;
-  typedef float (*tick_to_axis_f)(float);
-  void generateYTicks(ticks_t& ticks, tick_to_axis_f& tta);
 
   void plotFrame(QPainter& painter,
       const ticks_t& tickValues, tick_to_axis_f& tta);
@@ -186,7 +188,7 @@ private:
   std::vector<std::string> plotData(QPainter& painter);
   std::string plotDataExtremes(QPainter& painter, OptionPlot_cp plot);
   void plotDataContour(QPainter& painter, OptionPlot_cp plot);
-  void plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArrow& pa, Values_cp av0, Values_cp av1);
+  void plotDataArrow(QPainter& painter, OptionPlot_cp plot, const PaintArrow& pa, diutil::Values_cp av0, diutil::Values_cp av1);
   void plotDataWind(QPainter& painter, OptionPlot_cp plot);
   void plotDataVector(QPainter& painter, OptionPlot_cp plot);
   void plotDataVectorExample(QPainter& painter, OptionPlot_cp plot);
@@ -236,14 +238,14 @@ private:
   LonLat mTimeCSPoint;
 
   OptionPlot_cpv mPlots;
-  Values_cp mSurface;
+  diutil::Values_cp mSurface;
 
   OptionLine_v mLines;
   OptionMarker_v mMarkers;
   float mReferencePosition; //! fractional index in requested points
 };
 
-typedef boost::shared_ptr<QtPlot> QtPlot_p;
+typedef std::shared_ptr<QtPlot> QtPlot_p;
 
 } // namespace vcross
 

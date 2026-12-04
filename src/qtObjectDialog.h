@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,8 +29,11 @@
 #ifndef _objectDialog_h
 #define _objectDialog_h
 
-#include <diController.h>
-#include <QDialog>
+#include "qtDataDialog.h"
+
+#include "diObjTypes.h"
+#include "diObjectsPlotCommand.h"
+
 #include <vector>
 
 class PushButton;
@@ -49,56 +50,67 @@ class ObjectManager;
 class ToggleButton;
 
 /**
-
   \brief Dialog for plotting weather objects
-   
-   Analyses, prognoses, sigcharts etc.
-
+  Analyses, prognoses, sigcharts etc.
 */
-class ObjectDialog: public QDialog
+class ObjectDialog : public DataDialog
 {
   Q_OBJECT
 
 public:
+  ObjectDialog(QWidget* parent, Controller* llctrl);
 
-  //the constructor
-  ObjectDialog( QWidget* parent, Controller* llctrl );
+  std::string name() const override;
+
   /// the plot info strings
-  std::vector<std::string> getOKString();
+  PlotCommand_cpv getOKString() override;
+
   /// set the dialogue elements from a plot info string
-  void putOKString(const std::vector<std::string>& vstr);
+  void putOKString(const PlotCommand_cpv& vstr) override;
+
   /// creates a short name for the current settings (used in quick menues)
   std::string getShortname();
+
+  /// set mode to read files from archive
+  void archiveMode(bool on);
+
   /// read comment belonging to objects
   void commentUpdate();
-  /// show dialog
-  void showAll();
-  /// hide dialog
-  void hideAll();
-  /// set mode to read files from archive
-  void archiveMode( bool on );
-  ///called when the dialog is closed by the window manager
 
-/**
+public /*Q_SLOTS*/:
+  void updateTimes() override;
+  void updateDialog() override;
 
-  \brief Variables to plot an object file
-   
-   Name, file etc.
-
-*/
+private:
+  /**
+   * \brief Variables to plot an object file
+   * Name, file etc.
+  */
   struct PlotVariables {
     //variables for each plot
     std::string objectname;
     std::string file,time;
     int totalminutes;
     float alphanr;
-    std::map <std::string,bool> useobject;    
-    std::string external;
+    std::map<std::string, bool> useobject;
+    miutil::KeyValue_v external;
   };
-  
-private:
 
-  Controller* m_ctrl;
+private:
+  //! update 'objectnames' and 'namebox'
+  void updateObjectNames();
+
+  // update the list of files  (if refresh = true read from disk)
+  void updateTimefileList(bool refresh);
+  // updates the text that appears in the selectedFileList box
+  void updateSelectedFileList();
+
+  // decode part of OK string
+  static PlotVariables decodeString(ObjectsPlotCommand_cp cmd);
+  // make string from plotVariables
+  std::string makeOKString(PlotVariables& okVar);
+
+private:
   ObjectManager* m_objm;
 
   //max total time diff. between selected time and file time
@@ -106,32 +118,17 @@ private:
   float m_scalediff;
 
   float m_alphascale;
-  float m_alphanr;
+  float m_alphanr; // 0..1
 
   bool useArchive;
   std::vector<std::string> objectnames;
 
-  //Emitted to TimeSlider 
-  std::vector<miutil::miTime> times;  
+  // Emitted to TimeSlider
+  plottimes_t times;
   //list of object files currently selected
   std::vector <ObjFileInfo> files;
   //LB: current variables (only used for external)
   PlotVariables plotVariables;
-
-  //update the list of files  (if refresh = true read from disk)
-  void updateTimefileList(bool refresh);
-  //updates the text that appears in the selectedFileList box
-  void updateSelectedFileList();
-
-  //decode part of OK string
-  PlotVariables decodeString(const std::vector<std::string> & tokens);
-  // make string from plotVariables
-  std::string makeOKString(PlotVariables & okVar);
-  // get the time string on the form yyyymmddhhmn from time
-  std::string stringFromTime(const miutil::miTime& t);
-
-
-//************** q tWidgets that appear in the dialog  *******************
 
   // Combobox for selecting region name
   QListWidget * namebox;
@@ -148,15 +145,11 @@ private:
  // the box showing which files have been choosen
   QListWidget* selectedFileList;  
  
-
  //Check boxes for selecting fronts/symbols/areas
-  QGroupBox * bgroupobjects; 
   QCheckBox *cbs0;
   QCheckBox *cbs1;
   QCheckBox *cbs2;
   QCheckBox *cbs3;
-
-
 
   //lCD number/slider for showing/selecting max time diff.
   QLCDNumber* diffLcdnum;
@@ -171,33 +164,16 @@ private:
 
   EditComment* objcomment;
 
-protected:
-  void closeEvent( QCloseEvent* );
-
 private slots:
   void nameListClicked(  QListWidgetItem * );
   void timefileClicked(int tt);
   void timefileListSlot( QListWidgetItem * item );
   void DeleteClicked();
-  void Refresh();
   void doubleDisplayDiff( int number );
-  void applyhideClicked();
-  void helpClicked();
   void greyAlpha( bool on );
   void alphaDisplay( int number );
   void commentClicked(bool);
   void hideComment();
-
-signals:
-  void ObjHide();
-  void ObjApply();
-  void showsource(const std::string, const std::string="");
-  void emitTimes(const std::string&, const std::vector<miutil::miTime>& ,bool );
-
 };
 
 #endif
-
-
-
-

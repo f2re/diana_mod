@@ -1,11 +1,39 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2014-2022 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "VcrossResolver.h"
+
 #include "VcrossComputer.h"
-#include <diField/VcrossUtil.h>
-#include <puTools/mi_boost_compatibility.hh>
+#include "diField/VcrossUtil.h"
+#include "util/diUnitsConverter.h"
+
 #include <puTools/miStringFunctions.h>
-#include <boost/foreach.hpp>
-#include <boost/make_shared.hpp>
 
 #define MILOGGER_CATEGORY "vcross.Resolver"
 #include "miLogger/miLogging.h"
@@ -84,7 +112,7 @@ const ResolvedPlot_cpv& Resolver::getAllResolvedPlots(const ModelReftime& model)
 ResolvedPlot_cp Resolver::getResolvedPlot(const ModelReftime& model, const std::string& plot)
 {
   const ResolvedPlot_cpv& rpv = getAllResolvedPlots(model);
-  BOOST_FOREACH(ResolvedPlot_cp rp, rpv) {
+  for (ResolvedPlot_cp rp : rpv) {
     if (rp->name() == plot)
       return rp;
   }
@@ -136,12 +164,12 @@ void Resolver::resolveAllPlots(model_data& md)
 {
   if (not md.inventory)
     return;
-  BOOST_FOREACH(ConfiguredPlot_cp cp, mSetup->getPlots()) {
+  for (ConfiguredPlot_cp cp : mSetup->getPlots()) {
     bool argumentsOk = true;
-    ResolvedPlot_p rp = miutil::make_shared<ResolvedPlot>(cp);
-    BOOST_FOREACH(const std::string& arg, cp->arguments) {
+    ResolvedPlot_p rp = std::make_shared<ResolvedPlot>(cp);
+    for (const std::string& arg : cp->arguments) {
       InventoryBase_cp p = findItemById(md.resolved_fields, arg);
-      FieldData_cp fp = boost::dynamic_pointer_cast<const FieldData>(p);
+      FieldData_cp fp = std::dynamic_pointer_cast<const FieldData>(p);
       if (not fp) {
         METLIBS_LOG_DEBUG("plot '" << cp->name << "' argument '" << arg << "' unknown or not a field");
         argumentsOk = false;
@@ -165,7 +193,7 @@ void Resolver::resolveAllPlots(model_data& md)
 InventoryBase_cp vc_resolve_unit(Resolver_p resolver, const ModelReftime& model, const std::string& field_id, const std::string& unit)
 {
   InventoryBase_cp field = resolver->getResolvedField(model, field_id);
-  if (field and util::unitsConvertible(field->unit(), unit))
+  if (field && diutil::unitsConvertible(field->unit(), unit))
     return field;
   return InventoryBase_cp();
 }

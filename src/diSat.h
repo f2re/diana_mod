@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,10 +30,15 @@
 #ifndef diSat_h
 #define diSat_h
 
-#include "diCommonTypes.h"
+#include "diSatDialogInfo.h"
+#include "diSatTypes.h"
+#include "util/diKeyValue.h"
 
 #include <diField/diArea.h>
 #include <puTools/miTime.h>
+
+class SatPlotCommand;
+typedef std::shared_ptr<const SatPlotCommand> SatPlotCommand_cp;
 
 /**
   \brief Satellite and radar data
@@ -44,8 +49,9 @@ class Sat {
 public:
   // set from SatManager::init()
   bool approved;        ///< approved for plotting
-  std::string satellite;   ///< main product name
-  std::string filetype;    ///< subproduct
+  SatImageAndSubType sist;
+  const std::string& image_name() const { return sist.image_name; }
+  const std::string& subtype_name() const { return sist.subtype_name; }
   std::string formatType;  ///< filetype (mitiff or hdf5)
   std::string metadata;
   std::string channelInfo;
@@ -61,8 +67,6 @@ public:
   int maxDiff;          ///< max allowed timedifference in minutes
   bool classtable;      ///< use classtable
 
-  GridArea area;            ///< Satellite area/projection
-
   miutil::miTime time;          ///< valid time
   std::string annotation;  ///< annotation string
   std::string plotname;    ///< unique plotname
@@ -74,17 +78,12 @@ public:
   std::string satellite_name; ///< name of satellite from file
   bool commonColourStretch;    /// other images can use stretch from this image
 
-  //grid
-  float TrueLat; ///< grid true latitude
-  float GridRot; ///< grid rotation
-  float Ax;      ///< grid parameter
-  float Ay;      ///< grid parameter
-  float Bx;      ///< grid parameter
-  float By;      ///< grid parameter
-
-  //Projection
-  std::string projection;
-  std::string proj_string;
+  GridArea area; ///< Satellite area/projection
+  float Ax;      ///< === area.resolutionX
+  float Ay;      ///< === area.resolutionY
+  float Bx;      ///< === area.rect.x1
+  float By;      ///< === area.rect.y1
+  Projection projection;
 
   // calibration
   //Strings from file header
@@ -112,60 +111,33 @@ public:
 
   enum { maxch=16 };         ///< maximum number of channels
 
-  unsigned char *image; ///< Image ready for plot
+  unsigned char* image_rgba_; ///< Image ready for plot
   int index[maxch];     ///< index of plotted channels
   int no;               ///< no of plotted channels
   int rgbindex[3];      ///< channelindex for rgb-operations
   unsigned char* rawimage[maxch]; ///< raw image
   float* origimage[3]; ///< original image for temperature display images
-  int rawchannels[maxch];         ///< raw images channel numbers
-
-  int calibidx;         ///< channel to use in values routine
-  /// calibration coefficients for channel values
-  struct calib{
-    std::string channel;  ///< GUI text
-    float a,b; ///< calibration coeff.
-  };
-  calib cal[maxch]; ///< calibration data for all channels
 
   /// any images defined
-  bool noimages(){return !(image);}
+  bool noimages() { return !image_rgba_; }
 
   // flags to indicate changes in parameters
   bool channelschanged;    ///< changes in selected channels
   bool rgboperchanged;     ///< changes in rgb-operation parameters
   bool alphaoperchanged;   ///< changes in alpha-operation params
-  bool mosaicchanged;      ///< changes in mosaic parameters
 
   std::map<int,char> hideColour;   ///< colour values to blend
 
-  /// set default values from a SatDialogInfo
-  static void setDefaultValues(const SatDialogInfo &);
-
-private:
-  // Copy members
-  void memberCopy(const Sat& rhs);
-  static float defaultCut;
-  static int defaultAlphacut;
-  static int defaultAlpha;
-  static int defaultTimediff;
-  static bool defaultClasstable;
-
 public:
-  // Constructors
   Sat();
-  Sat(const Sat &rhs);
-  Sat(const std::string & pin);
-  // Destructor
+  Sat(SatPlotCommand_cp cmd);
   ~Sat();
 
-  // Assignment operator
-  Sat& operator=(const Sat &rhs);
-  // Equality operator
-  bool operator==(const Sat &rhs) const;
+  Sat(const Sat& rhs) = delete;
+  Sat& operator=(const Sat& rhs) = delete;
 
   void cleanup();
-  void values(int x,int y, std::vector<SatValues>& satval);
+  void values(int x, int y, std::vector<SatValues>& satval) const;
   void setCalibration();
   void setAnnotation();
   void setPlotName();

@@ -29,9 +29,7 @@
 
 //#define DEBUGPRINT
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "vcross_qt/qtVcrossReplaceModelDialog.h"
 #include "vcross_qt/qtVcrossModelPage.h"
@@ -40,7 +38,7 @@
 #include "diUtilities.h"
 #include "qtUtility.h"
 
-#include <diField/diMetConstants.h>
+#include <mi_fieldcalc/MetConstants.h>
 #include <puTools/miStringFunctions.h>
 
 #include <QSortFilterProxyModel>
@@ -50,7 +48,7 @@
 #define MILOGGER_CATEGORY "diana.VcrossReplaceModelDialog"
 #include <miLogger/miLogging.h>
 
-#include "vcross_replace_model_dialog.ui.h"
+#include "ui_vcross_replace_model_dialog.h"
 
 #include "forover.xpm"
 #include "bakover.xpm"
@@ -64,6 +62,10 @@ VcrossReplaceModelDialog::VcrossReplaceModelDialog(QWidget* parent, vcross::QtMa
   METLIBS_LOG_SCOPE();
 
   setupUi();
+}
+
+VcrossReplaceModelDialog::~VcrossReplaceModelDialog()
+{
 }
 
 void VcrossReplaceModelDialog::setupUi()
@@ -138,7 +140,7 @@ void VcrossReplaceModelDialog::onReplace()
     for (int i=0; i<selected.size(); ++i) {
       const int index = selected.at(i);
       const std::string fld = vcrossm->getFieldAt(index);
-      const std::string opt = vcrossm->getOptionsAt(index);
+      const miutil::KeyValue_v& opt = vcrossm->getOptionsAt(index);
       const vcross::QtManager::PlotSpec ps(model, reftime, fld);
       // first add, then remove to avoid empty list
       const int added = vcrossm->addField(ps, opt, index);
@@ -146,6 +148,7 @@ void VcrossReplaceModelDialog::onReplace()
         vcrossm->removeField(index + 1);
     }
     vcrossm->fieldChangeDone();
+    Q_EMIT replacedModel();
     restart();
   }
 }

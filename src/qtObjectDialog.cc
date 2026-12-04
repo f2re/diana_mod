@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,97 +27,87 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
-#include "qtToggleButton.h"
 #include "qtObjectDialog.h"
-#include "qtEditComment.h"
+
+#include "diController.h"
 #include "diObjectManager.h"
+#include "qtEditComment.h"
+#include "qtToggleButton.h"
 #include "qtUtility.h"
+#include "util/string_util.h"
+#include "util/time_util.h"
 
 #include <puTools/miStringFunctions.h>
 
+#include <QAction>
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QGridLayout>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QLCDNumber>
+#include <QLabel>
 #include <QListWidget>
 #include <QListWidgetItem>
 #include <QPushButton>
-#include <QLabel>
-#include <QCheckBox>
 #include <QSlider>
-#include <QLCDNumber>
-#include <QGridLayout>
 #include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QButtonGroup>
-#include <QGroupBox>
 
 #include <iomanip>
+#include <sstream>
+
+#include "front.xpm"
 
 #define MILOGGER_CATEGORY "diana.ObjectDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 /***************************************************************************/
-ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
-  : QDialog(parent), m_ctrl(llctrl)
+ObjectDialog::ObjectDialog(QWidget* parent, Controller* llctrl)
+    : DataDialog(parent, llctrl)
+    , m_objm(m_ctrl->getObjectManager())
+    , useArchive(false)
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::ObjectDialog called");
-#endif
+  METLIBS_LOG_SCOPE();
 
-  m_objm= m_ctrl->getObjectManager();
-
-  //caption to appear on top of dialog
   setWindowTitle(tr("Weather Objects"));
+  m_action = new QAction(QIcon(QPixmap(front_xpm)), windowTitle(), this);
+  m_action->setShortcut(Qt::ALT + Qt::Key_J);
+  m_action->setCheckable(true);
+  m_action->setIconVisibleInMenu(true);
+  helpFileName = "ug_objectdialogue.html";
 
-  //initialization
+  //********** create the various QT widgets to appear in dialog ***********
 
-  useArchive=false;
-//********** create the various QT widgets to appear in dialog ***********
-
-  namebox = new QListWidget( this );
-
-  objectnames= m_ctrl->getObjectNames(useArchive);
-  for (unsigned int i=0; i<objectnames.size(); i++){
-    namebox->addItem(QString(objectnames[i].c_str()));
-  }
-
-  connect( namebox, SIGNAL(itemClicked(  QListWidgetItem * ) ),
-	   SLOT( nameListClicked(  QListWidgetItem * ) ) );
+  namebox = new QListWidget(this);
+  connect(namebox, &QListWidget::itemClicked, this, &ObjectDialog::nameListClicked);
+  updateObjectNames();
 
   //**** the three buttons "auto", "tid", "fil" *************
 
   autoButton = new ToggleButton(this, tr("Auto"));
   timeButton = new ToggleButton(this, tr("Time"));
   fileButton = new ToggleButton(this, tr("File"));
-  timefileBut = new QButtonGroup( this );
-  timefileBut->addButton(autoButton,0);
-  timefileBut->addButton(timeButton,1);
-  timefileBut->addButton(fileButton,2);
+  timefileBut = new QButtonGroup(this);
+  timefileBut->addButton(autoButton, 0);
+  timefileBut->addButton(timeButton, 1);
+  timefileBut->addButton(fileButton, 2);
   QHBoxLayout* timefileLayout = new QHBoxLayout();
   timefileLayout->addWidget(autoButton);
   timefileLayout->addWidget(timeButton);
   timefileLayout->addWidget(fileButton);
-  timefileBut->setExclusive( true );
+  timefileBut->setExclusive(true);
   autoButton->setChecked(true);
   //timefileClicked is called when auto,tid,fil buttons clicked
-  connect( timefileBut, SIGNAL( buttonClicked(int) ),
-	   SLOT( timefileClicked(int) ) );
+  connect(timefileBut, static_cast<void (QButtonGroup::*)(int)>(&QButtonGroup::buttonClicked), this, &ObjectDialog::timefileClicked);
 
   //********** the list of files/times to choose from **************
 
   timefileList = new QListWidget( this );
+  connect(timefileList, &QListWidget::itemClicked, this, &ObjectDialog::timefileListSlot);
 
-  connect( timefileList, SIGNAL( itemClicked( QListWidgetItem * ) ),
-	   SLOT( timefileListSlot( QListWidgetItem * ) ) );
-
-
-  //the box (with label) showing which files have been choosen
-  QLabel* filesLabel = TitleLabel( tr("Selected files"), this);
-  selectedFileList = new QListWidget( this );
-
+  QLabel* filesLabel = TitleLabel(tr("Selected files"), this);
+  selectedFileList = new QListWidget(this);
 
   //*****  Check boxes for selecting fronts/symbols/areas  **********
 
@@ -130,9 +120,8 @@ ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
   cbsLayout->addWidget(cbs1);
   cbsLayout->addWidget(cbs2);
   cbsLayout->addWidget(cbs3);
-  bgroupobjects= new QGroupBox();
-  bgroupobjects->setLayout( cbsLayout );
-  //  bgroupobjects->setExclusive( false );
+  QGroupBox* bgroupobjects = new QGroupBox();
+  bgroupobjects->setLayout(cbsLayout);
   cbs0->setChecked(true);
   cbs1->setChecked(true);
   cbs2->setChecked(true);
@@ -152,11 +141,8 @@ ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
   QLabel* diffLabel = new QLabel( tr("    Time diff."), this );
   diffLcdnum= LCDNumber( difflength, this);
   diffSlider= Slider( timediff_minValue, timediff_maxValue, 1,
-		      timediff_value, Qt::Horizontal, this );
-
-  connect(diffSlider,SIGNAL( valueChanged(int)),SLOT(doubleDisplayDiff(int)));
-
-
+                      timediff_value, Qt::Horizontal, this );
+  connect(diffSlider, &QSlider::valueChanged, this, &ObjectDialog::doubleDisplayDiff);
 
   //********* slider/lcd number showing alpha cut **************
 
@@ -165,59 +151,28 @@ ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
   int alpha_value    = 100;
   m_alphascale = 0.01;
 
-
   alpha = new ToggleButton(this, tr("Alpha"));
-  connect( alpha, SIGNAL( toggled(bool)), SLOT( greyAlpha( bool) ));
+  connect(alpha, &ToggleButton::toggled, this, &ObjectDialog::greyAlpha);
 
+  alphalcd = LCDNumber(4, this);
 
-  alphalcd = LCDNumber( 4, this);
+  salpha = Slider(alpha_minValue, alpha_maxValue, 1, alpha_value, Qt::Horizontal, this);
+  connect(salpha, &QSlider::valueChanged, this, &ObjectDialog::alphaDisplay);
 
-  salpha  = Slider( alpha_minValue, alpha_maxValue, 1, alpha_value,
-			    Qt::Horizontal, this);
-
-  connect( salpha, SIGNAL( valueChanged( int )),
-	      SLOT( alphaDisplay( int )));
-
-  // INITIALISATION
-  alphaDisplay( alpha_value );
+  alphaDisplay(alpha_value);
   greyAlpha(false);
 
   //************************* standard Buttons *****************************
 
    //push buttons to delete all selections
-  QPushButton* deleteButton = NormalPushButton( tr("Delete"), this );
-  connect( deleteButton, SIGNAL(clicked()), SLOT(DeleteClicked()));
-
-  //push button to refresh filelistsw
-  QPushButton* refresh =NormalPushButton( tr("Refresh"), this );
-  connect( refresh, SIGNAL( clicked() ), SLOT( Refresh() ));
-
-  //push button to show help
-  QPushButton* objhelp = NormalPushButton( tr("Help"), this);
-  connect(  objhelp, SIGNAL(clicked()), SLOT( helpClicked()));
+  QPushButton* deleteButton = new QPushButton(tr("Delete"), this);
+  connect(deleteButton, &QPushButton::clicked, this, &ObjectDialog::DeleteClicked);
 
   //toggle button for comments
   commentbutton = new ToggleButton(this, tr("Comments"));
-  connect(  commentbutton, SIGNAL(toggled(bool)),
-	    SLOT( commentClicked(bool) ));
+  connect(commentbutton, &ToggleButton::toggled, this, &ObjectDialog::commentClicked);
 
-
-  //push button to hide dialog
-  QPushButton* objhide = NormalPushButton( tr("Hide"), this);
-  connect( objhide, SIGNAL(clicked()), SIGNAL(ObjHide()));
-
-   //push button to apply the selected command and then hide dialog
-  QPushButton* objapplyhide = NormalPushButton(tr("Apply+Hide"), this );
-  connect( objapplyhide, SIGNAL(clicked()), SLOT(applyhideClicked()));
-
-  //push button to apply the selected command
-  QPushButton* objapply = NormalPushButton( tr("Apply"), this );
-  objapply->setDefault( true );
-  connect(objapply, SIGNAL(clicked()), SIGNAL( ObjApply()) );
-
-
-// ********************* place all the widgets in layouts ****************
-
+  // ********************* place all the widgets in layouts ****************
 
   QGridLayout* gridlayout = new QGridLayout();
   gridlayout->addWidget( diffLabel,  0,0 );
@@ -226,12 +181,7 @@ ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
   gridlayout->addWidget( alpha,    1,0 );
   gridlayout->addWidget( alphalcd, 1,1 );
   gridlayout->addWidget( salpha,   1,2 );
-  gridlayout->addWidget( objhelp,2,0 );
-  gridlayout->addWidget( refresh,2,1  );
   gridlayout->addWidget( commentbutton,2,2 );
-  gridlayout->addWidget( objhide, 3, 0 );
-  gridlayout->addWidget( objapplyhide, 3,1 );
-  gridlayout->addWidget( objapply, 3,2 );
 
   //now create a vertical layout to put all the other layouts in
   QVBoxLayout* vlayout = new QVBoxLayout( this);
@@ -243,49 +193,47 @@ ObjectDialog::ObjectDialog( QWidget* parent, Controller* llctrl )
   vlayout->addWidget( deleteButton );
   vlayout->addWidget( bgroupobjects );
   vlayout->addLayout( gridlayout );
+  vlayout->addLayout(createStandardButtons(true));
 
-
-  objcomment = new EditComment( this, m_ctrl,false );
-  connect(objcomment,SIGNAL(CommentHide()),SLOT(hideComment()));
+  objcomment = new EditComment(this, m_objm, false);
+  connect(objcomment, &EditComment::CommentHide, this, &ObjectDialog::hideComment);
   objcomment->hide();
-
-  //  atd = new AddtoDialog(this,m_ctrl);
-
 
    //set the selected prefix and get time file list
   selectedFileList->clear();
   // initialisation and default of timediff
   doubleDisplayDiff(timediff_value);
-
-  //end of constructor
 }
 
+std::string ObjectDialog::name() const
+{
+  static const std::string OBJ_DATATYPE = "obj";
+  return OBJ_DATATYPE;
+}
 
+void ObjectDialog::updateDialog()
+{
+}
 
 /*********************************************/
-void ObjectDialog::nameListClicked(  QListWidgetItem * item)
+void ObjectDialog::nameListClicked(QListWidgetItem*)
 {
-/* DESCRIPTION: This function is called when a value in namebox is
- selected (region names or file prefixes), and is returned without doing
-anything if the new value  selected is equal to the old one.
- (HK ?? not yet) */
+  /* DESCRIPTION: This function is called when a value in namebox is
+     selected (region names or file prefixes), and is returned without doing
+     anything if the new value  selected is equal to the old one.
+     (HK ?? not yet) */
 
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::nameListClicked called");
-#endif
+  METLIBS_LOG_SCOPE();
 
   //update the time/file list
   timefileClicked(timefileBut->checkedId());
-
 }
 
 /*********************************************/
-void ObjectDialog::timefileClicked(int tt){
-/* This function is called when timefileBut (auto/time/file)is selected*/
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::timefileClicked called,tt =" << tt);
-#endif
-
+void ObjectDialog::timefileClicked(int tt)
+{
+  /* This function is called when timefileBut (auto/time/file)is selected*/
+  METLIBS_LOG_SCOPE(LOGVAL(tt));
 
   //update list of files
   updateTimefileList(false);
@@ -293,167 +241,114 @@ void ObjectDialog::timefileClicked(int tt){
   //update the selectedFileList box
   updateSelectedFileList();
 
-  m_ctrl->setObjAuto(tt==0);
-
+  m_objm->setObjAuto(tt == 0);
 }
-
 
 /*********************************************/
-void ObjectDialog::timefileListSlot( QListWidgetItem * item  ){
-/* DESCRIPTION: This function is called when the signal highlighted() is
-sent from the list of time/file and a new list item is highlighted
-*/
-#ifdef dObjectDlg
-   METLIBS_LOG_DEBUG("SatDialog::timefileListSlot called");
-#endif
+void ObjectDialog::timefileListSlot(QListWidgetItem*)
+{
+  /* DESCRIPTION: This function is called when the signal highlighted() is
+     sent from the list of time/file and a new list item is highlighted
+  */
+  METLIBS_LOG_SCOPE();
 
+  //update file time or name in selectedFileList box
+  updateSelectedFileList();
 
-   //update file time or name in selectedFileList box
-   updateSelectedFileList();
-
-   //
-   times.clear();
-   int index = timefileList->currentRow();
-   if(index>0){
-     times.push_back(files[index].time);
-     emit emitTimes( "obj",times,false );
-   }
+  times.clear();
+  int index = timefileList->currentRow();
+  if (index>0) {
+    times.insert(files[index].time);
+    emitTimes(times, false);
+  }
 }
-
 
 /***************************************************************************/
 
-void ObjectDialog::DeleteClicked(){
+void ObjectDialog::DeleteClicked()
+{
   //unselects  everything
-#ifdef dObjectDlg
-    METLIBS_LOG_DEBUG("ObjectDialog::DeleteClicked called");
-#endif
+  METLIBS_LOG_SCOPE();
 
-    if(namebox->currentItem())
-      namebox->currentItem()->setSelected(false);
+  if (namebox->currentItem())
+    namebox->currentItem()->setSelected(false);
 
-    timefileList->clear();
+  timefileList->clear();
 
-    selectedFileList->clear();
+  selectedFileList->clear();
 
-    //Emit empty time list
-    times.clear();
-    emit emitTimes("obj",times,false );
-
-#ifdef dObjectDlg
-    METLIBS_LOG_DEBUG("ObjectDialog::DeleteClicked returned");
-#endif
-  return;
+  //Emit empty time list
+  times.clear();
+  emitTimes(times, false);
 }
-
 
 /*********************************************/
 
-void ObjectDialog::Refresh(){
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::Refresh() called); Filene blir hentet nytt fra disken";
-#endif
+void ObjectDialog::updateTimes()
+{
+  METLIBS_LOG_SCOPE();
 
   //update the timefileList
   updateTimefileList(true);
 
   //update the selectedFileList box
   updateSelectedFileList();
-
-}
-
-
-/********************************************/
-void ObjectDialog::applyhideClicked(){
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("applyhideClicked()");
-#endif
-  emit ObjHide();
-  emit ObjApply();
-}
-
-/********************************************/
-void ObjectDialog::helpClicked(){
-  emit showsource("ug_objectdialogue.html");
 }
 
 /*********************************************/
-void ObjectDialog::doubleDisplayDiff( int number ){
+void ObjectDialog::doubleDisplayDiff(int number)
+{
 /* This function is called when diffSlider sends a signal valueChanged(int)
    and changes the numerical value in the lcd display diffLcdnum */
-    m_totalminutes=int(number*m_scalediff);
-    int hours = m_totalminutes/60;
-    int minutes=m_totalminutes-hours*60;
-    ostringstream ostr;
-    ostr << hours << ":" << setw(2) << setfill('0') << minutes;
-    std::string str= ostr.str();
-    diffLcdnum->display( str.c_str() );
-}
-
-
-/*********************************************/
-void ObjectDialog::greyAlpha( bool on ){
-    if( on ){
-      salpha->setEnabled( true );
-      alphalcd->setEnabled( true );
-      alphalcd->display( m_alphanr );
-    }
-    else{
-      salpha->setEnabled( false );
-      alphalcd->setEnabled( false );
-      alphalcd->display("OFF");
-    }
+  m_totalminutes=int(number*m_scalediff);
+  int hours = m_totalminutes/60;
+  int minutes=m_totalminutes-hours*60;
+  std::ostringstream ostr;
+  ostr << hours << ":" << std::setw(2) << std::setfill('0') << minutes;
+  std::string str= ostr.str();
+  diffLcdnum->display( str.c_str() );
 }
 
 /*********************************************/
-void ObjectDialog::alphaDisplay( int number ){
+void ObjectDialog::greyAlpha(bool on)
+{
+  salpha->setEnabled(on);
+  alphalcd->setEnabled(on);
+  if (on)
+    alphalcd->display( m_alphanr );
+  else
+    alphalcd->display("OFF");
+}
+
+/*********************************************/
+void ObjectDialog::alphaDisplay(int number)
+{
    m_alphanr= ((double)number)*m_alphascale;
    alphalcd->display( m_alphanr );
 }
 
-
 /*********************************************/
 
-void  ObjectDialog::commentUpdate(){
-      objcomment->readComment();
+void  ObjectDialog::commentUpdate()
+{
+  objcomment->readComment();
 }
-
 
 /**********************************************/
 
-void  ObjectDialog::commentClicked(bool on ){
-  if (on){
-    objcomment->show();
+void  ObjectDialog::commentClicked(bool on)
+{
+  objcomment->setVisible(on);
+  if (on) {
     //start Comment
     objcomment->readComment();
   }
-  else{
-    objcomment->hide();
-  }
 }
-
-/*********************************************/
-
-void ObjectDialog::showAll(){
-  this->show();
-  if(commentbutton ->isChecked() )
-    objcomment->show();
-}
-
-
-void ObjectDialog::hideAll(){
-  this->hide();
-  if( commentbutton->isChecked() )
-    objcomment->hide();
-}
-
 
 /**********************************************/
-void ObjectDialog::updateTimefileList(bool refresh){
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::updateTimefileList called");
-  if (refresh) METLIBS_LOG_DEBUG("refresh file list from disk");
-#endif
+void ObjectDialog::updateTimefileList(bool refresh)
+{
+  METLIBS_LOG_SCOPE(LOGVAL(refresh));
 
   //clear box with list of files
   timefileList->clear();
@@ -462,7 +357,7 @@ void ObjectDialog::updateTimefileList(bool refresh){
 
   // get the list of object files
   if (index>=0 && index<int(objectnames.size()))
-    files= m_ctrl->getObjectFiles(objectnames[index],refresh);
+    files = m_objm->getObjectFiles(objectnames[index], refresh);
   else
     files.clear();
 
@@ -471,15 +366,12 @@ void ObjectDialog::updateTimefileList(bool refresh){
   // Put times into vector, sort, and emit
   times.clear();
   for (int i=0; i<nr_file; i++)
-    times.push_back(files[i].time);
-
-  sort(times.begin(),times.end());
+    times.insert(files[i].time);
 
   if (autoButton->isChecked()) {
-    emit emitTimes( "obj",times, true );
+    emitTimes(times, true);
   } else {
-    vector<miutil::miTime> noTimes; //Emit empty time list
-    emit emitTimes( "obj",noTimes,false );
+    emitTimes(plottimes_t(), false);
   }
 
   //update time/file list
@@ -498,21 +390,16 @@ void ObjectDialog::updateTimefileList(bool refresh){
   }
 
   //set current
-  if(timefileList->count()){
+  if (timefileList->count()) {
     timefileList->setCurrentRow(0);
   }
-
 }
-
 
 /*************************************************************************/
 
 void ObjectDialog::updateSelectedFileList()
 {
-
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("updateSelectedFileList");
-#endif
+  METLIBS_LOG_SCOPE();
 
   //clear box with names of files
   selectedFileList->clear();
@@ -520,7 +407,8 @@ void ObjectDialog::updateSelectedFileList()
   std::string namestr;
 
   int index= namebox->currentRow();
-  if(index<0) return;
+  if (index < 0)
+    return;
 
   int timefileListIndex = timefileList->currentRow();
 
@@ -537,100 +425,70 @@ void ObjectDialog::updateSelectedFileList()
     selectedFileList->addItem(QString(namestr.c_str()));
     selectedFileList->item( selectedFileList->count() - 1 )->setSelected(true);
   }
-
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("...namestr=" <<namestr);
-#endif
-
 }
 
 /*************************************************************************/
 
-vector<string> ObjectDialog::getOKString()
+PlotCommand_cpv ObjectDialog::getOKString()
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::getOKstring");
-#endif
+  METLIBS_LOG_SCOPE();
 
-  vector<string> vstr;
+  PlotCommand_cpv vstr;
 
-  if (selectedFileList->count()){
-    std::string str;
-    str = "OBJECTS";
+  if (selectedFileList->count()) {
+    ObjectsPlotCommand_p cmd = std::make_shared<ObjectsPlotCommand>();
+
+    miutil::KeyValue_v kvs;
     int index = namebox->currentRow();
     int timefileListIndex = timefileList->currentRow();
     if (index>-1 && index<int(objectnames.size())){
       //item has been selected in dialog
-      str+=(" NAME=\"" + objectnames[index] + "\"");
+      cmd->objectname = objectnames[index];
 
-      if ( timefileListIndex>-1 && timefileListIndex<int(files.size())) {
-
-	ObjFileInfo file=files[timefileListIndex];
-
-	if (timeButton->isChecked()){
-	  miutil::miTime time=file.time;
-	  if (!time.undef())
-	    str+=(" TIME=" + stringFromTime(time));
-	}
-	else if (fileButton->isChecked()){
-	  if (not file.name.empty())
-	    str+=(" FILE=" + file.name);
-	}
+      if (timefileListIndex>-1 && timefileListIndex<int(files.size())) {
+        const ObjFileInfo& file = files[timefileListIndex];
+        if (timeButton->isChecked()){
+          const miutil::miTime& time=file.time;
+          if (!time.undef())
+            cmd->time = time;
+        } else if (fileButton->isChecked()) {
+          if (!file.name.empty())
+            cmd->file = file.name;
+        }
       }
-
     }
 
-    str+=" types=";
+    if (cbs0->isChecked())
+      cmd->objecttypes.push_back("front");
+    if (cbs1->isChecked())
+      cmd->objecttypes.push_back("symbol");
+    if (cbs2->isChecked())
+      cmd->objecttypes.push_back("area");
+    if (cbs3->isChecked())
+      cmd->objecttypes.push_back("anno");
 
-    if (cbs0->isChecked()) str+="front,";
-    if (cbs1->isChecked()) str+="symbol,";
-    if (cbs2->isChecked()) str+="area,";
-    if (cbs3->isChecked()) str+="anno";
+    cmd->timeDiff = m_totalminutes;
+    if (alpha->isChecked())
+      cmd->alpha = int(m_alphanr * 255.0f);
 
-    ostringstream ostr;
-    ostr<<" timediff="<<m_totalminutes;
-    if( alpha->isChecked() )
-	ostr<<" alpha="<<m_alphanr;
-    str += ostr.str();
-
-    str+=plotVariables.external;
-
-    vstr.push_back(str);
-
-    // clear external variables
-    plotVariables.external.clear();
-
-  } //end if on etc.
-
-  return vstr;
-
-
-}
-
-
-void ObjectDialog::putOKString(const vector<string>& vstr)
-{
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::putOKstring");
-#endif
-
-  //clear plot
-  DeleteClicked();
-
-  // check PlotInfo (one for each plot)
-  int npi= vstr.size();
-
-  if (npi==0) return;
-
-  // loop through all PlotInfo's
-  for (int ip=0; ip<npi; ip++){
-    //(if there are several plotInfos, only the last one will be
-    //used
-    vector<string> tokens = miutil::split_protected(vstr[ip], '"', '"');
-    //get info from OKstring into struct PlotVariables
-    plotVariables = decodeString(tokens);
+    vstr.push_back(cmd);
   }
 
+  return vstr;
+}
+
+void ObjectDialog::putOKString(const PlotCommand_cpv& vstr)
+{
+  METLIBS_LOG_SCOPE();
+
+  DeleteClicked();
+
+  if (vstr.empty())
+    return;
+
+  // loop through all PlotInfo's (if there are several plotInfos, only the last one will be used)
+  if (ObjectsPlotCommand_cp c = std::dynamic_pointer_cast<const ObjectsPlotCommand>(vstr.back()))
+    plotVariables = decodeString(c);
 
   //update dialog
   bool found=false;
@@ -645,16 +503,17 @@ void ObjectDialog::putOKString(const vector<string>& vstr)
     }
   }
 
-  if (!found) return;
+  if (!found)
+    return;
   if (!plotVariables.time.empty()) {
     //METLIBS_LOG_DEBUG("time =" << plotVariables.time);
     int nt=files.size();
     for (int j=0;j<nt;j++ ){
-      std::string listtime=stringFromTime(files[j].time);
+      std::string listtime = stringFromTime(files[j].time, true);
       if (plotVariables.time==listtime){
-	timefileBut->button(1)->setChecked(true);
-	timefileClicked(1);
-	timefileList->item(j)->setSelected(true);
+        timefileBut->button(1)->setChecked(true);
+        timefileClicked(1);
+        timefileList->item(j)->setSelected(true);
       }
     }
   } else if (!plotVariables.file.empty()) {
@@ -663,9 +522,9 @@ void ObjectDialog::putOKString(const vector<string>& vstr)
     for (int j=0;j<nf;j++ ){
       std::string listfile =  files[j].name;
       if (plotVariables.file==listfile){
-	timefileBut->button(2)->setChecked(true);
-	timefileClicked(2);
-	timefileList->item(j)->setSelected(true);
+        timefileBut->button(2)->setChecked(true);
+        timefileClicked(2);
+        timefileList->item(j)->setSelected(true);
       }
     }
   } else {
@@ -673,7 +532,7 @@ void ObjectDialog::putOKString(const vector<string>& vstr)
     timefileClicked(0);
   }
 
-  if (plotVariables.alphanr >=0){
+  if (plotVariables.alphanr >=0) {
     //METLIBS_LOG_DEBUG("alpha =" << plotVariables.alphanr);
     int alphavalue = int(plotVariables.alphanr/m_alphascale + 0.5);
     salpha->setValue(  alphavalue );
@@ -701,200 +560,103 @@ void ObjectDialog::putOKString(const vector<string>& vstr)
     cbs3->setChecked(true);
   else
     cbs3->setChecked(false);
-
 }
 
 
-ObjectDialog::PlotVariables ObjectDialog::decodeString(const vector<string> & tokens)
+// static
+ObjectDialog::PlotVariables ObjectDialog::decodeString(ObjectsPlotCommand_cp cmd)
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::decodeString");
-#endif
+  METLIBS_LOG_SCOPE();
 
   PlotVariables okVar;
-  okVar.totalminutes=-1;
-  okVar.alphanr=1.0;
-
-  int n= tokens.size();
-  std::string token;
-
-  //loop over OKstrings
-  for (int i=0; i<n; i++){
-    //decode string
-    token= miutil::to_lower(tokens[i]);
-    if (miutil::contains(token, "types=")){
-      okVar.useobject = m_ctrl->decodeTypeString(token);
-    } else {
-      std::string key, value;
-      vector<string> stokens= miutil::split(tokens[i], 0, "=");
-      if ( stokens.size()==2) {
-	key = miutil::to_lower(stokens[0]);
-	value = stokens[1];
-	if ( key=="name") {
-	  if (value[0]=='"')
-	    okVar.objectname = value.substr(1,value.length()-2);
-	  else
-	    okVar.objectname = value;
-	}else if ( key=="time") {
-	  okVar.time=value;
-	} else if ( key=="file") {
-	  okVar.file=value;
-	} else if (key == "timediff" ) {
-	  okVar.totalminutes = atoi(value.c_str());
-	} else if ( key=="alpha" || key=="alfa") {
-	  okVar.alphanr = atof(value.c_str());
-	}else{
-	  //anythig unknown, add to external string
-	  okVar.external+=" " + tokens[i];
-	}
-      }else{
-	//anythig unknown, add to external string
-	okVar.external+=" " + tokens[i];
-      }
-    }
-  }
+  okVar.objectname = cmd->objectname;
+  okVar.useobject = WeatherObjects::decodeTypeString(cmd->objecttypes);
+  okVar.file = cmd->file;
+  if (!cmd->time.undef())
+    okVar.time = miutil::stringFromTime(cmd->time, true);
+  okVar.totalminutes = cmd->timeDiff;
+  okVar.alphanr = cmd->alpha / 255.0;
   return okVar;
 }
 
 
 std::string ObjectDialog::getShortname()
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::getShortname");
-#endif
+  METLIBS_LOG_SCOPE();
   std::string name;
 
   int nameboxIndex = namebox->currentRow();
   int timefileListIndex = timefileList->currentRow();
 
-  if ( selectedFileList->count() &&
-     (autoButton->isChecked() || (timefileListIndex>=0 &&
-			     timefileListIndex<int(files.size())))) {
-
-
+  if (selectedFileList->count()
+      && (autoButton->isChecked()
+          || (timefileListIndex>=0 && timefileListIndex<int(files.size()))))
+  {
     if (nameboxIndex > -1)
       name += "" + objectnames[nameboxIndex] + " ";
     else
-      name+= (" FILE=") + std::string(selectedFileList->currentItem()->text().toStdString());
+      name+= (" FILE=") + selectedFileList->currentItem()->text().toStdString();
   }
 
   return name;
 }
 
-
 std::string ObjectDialog::makeOKString(PlotVariables & okVar)
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::makeOKString");
-#endif
+  METLIBS_LOG_SCOPE();
+
+  std::string str;
+  str = "OBJECTS";
+
+  str+=(" NAME=\"" + okVar.objectname + "\"");
 
 
-    std::string str;
-    str = "OBJECTS";
+  if (!okVar.time.empty())
+    str+=" TIME=" + okVar.time;
+  if (!okVar.file.empty())
+    str+=" FILE=" + okVar.file;
 
-    str+=(" NAME=\"" + okVar.objectname + "\"");
+  str+=" types=";
 
+  if (okVar.useobject["front"])
+    str+="front,";
+  if (okVar.useobject["symbol"])
+    str+="symbol,";
+  if (okVar.useobject["area"])
+    str+="area";
 
-    if (!okVar.time.empty())
-      str+=" TIME=" + okVar.time;
-    if (!okVar.file.empty())
-      str+=" FILE=" + okVar.file;
+  std::ostringstream ostr;
+  if (okVar.totalminutes >=0)
+    ostr<<" timediff="<< okVar.totalminutes;
+  if (okVar.alphanr>=0)
+    ostr<<" alpha="<<okVar.alphanr;
+  str += ostr.str();
 
-    str+=" types=";
-
-    if (okVar.useobject["front"])
-      str+="front,";
-    if (okVar.useobject["symbol"])
-      str+="symbol,";
-    if (okVar.useobject["area"])
-      str+="area";
-
-    ostringstream ostr;
-    if (okVar.totalminutes >=0)
-      ostr<<" timediff="<< okVar.totalminutes;
-    if( okVar.alphanr>=0 )
-      ostr<<" alpha="<<okVar.alphanr;
-    str += ostr.str();
-
-    //METLIBS_LOG_DEBUG("string from ObjectDialog::makeOKstring " << str);
-
-    return str;
-
+  return str;
 }
 
 
-
-void ObjectDialog::archiveMode( bool on )
+void ObjectDialog::archiveMode(bool on)
 {
-#ifdef dObjectDlg
-  METLIBS_LOG_DEBUG("ObjectDialog::archiveMode called");
-#endif
+  METLIBS_LOG_SCOPE();
   useArchive= on;
 
-  //get new Objectnames
-  namebox->clear();
-  objectnames= m_ctrl->getObjectNames(useArchive);
-  for (unsigned int i=0; i<objectnames.size(); i++){
-    namebox->addItem(objectnames[i].c_str());
-  }
+  updateObjectNames();
 
   //everything is unselected and listboxes refreshed
   DeleteClicked();
 }
 
-
-/*************************************************************************/
-
-std::string ObjectDialog::stringFromTime(const miutil::miTime& t)
+void ObjectDialog::updateObjectNames()
 {
-  ostringstream ostr;
-  ostr << setw(4) << setfill('0') << t.year()
-       << setw(2) << setfill('0') << t.month()
-       << setw(2) << setfill('0') << t.day()
-       << setw(2) << setfill('0') << t.hour()
-       << setw(2) << setfill('0') << t.min();
-  return ostr.str();
+  namebox->clear();
+  objectnames = m_objm->getObjectNames(useArchive);
+  for (const std::string& on : objectnames)
+    namebox->addItem(QString::fromStdString(on));
 }
 
-
-void ObjectDialog::closeEvent( QCloseEvent* e) {
-  emit ObjHide();
-}
-
-
-void ObjectDialog::hideComment(){
+void ObjectDialog::hideComment()
+{
   commentbutton->setChecked(false);
   objcomment->hide();
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

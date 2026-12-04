@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2013 met.no
 
   Contact information:
@@ -40,9 +38,11 @@
 #include <QScrollArea>
 #include <QDialog>
 
-class QToolButton;
+class QDialogButtonBox;
 class QIcon;
-class QTextEdit;
+class QPlainTextEdit;
+class QSpinBox;
+class QToolButton;
 
 class DrawingItemBase;
 
@@ -50,14 +50,24 @@ namespace EditItems {
 
 class TextEditor : public QDialog
 {
+  Q_OBJECT
+
 public:
-  TextEditor(const QString &text, bool = false);
+  TextEditor(const QString &text, int fontSize, bool readOnly = false);
   virtual ~TextEditor();
 
+  virtual bool eventFilter(QObject *watched, QEvent *event);
   QString text() const;
+  int fontSize() const;
+
+public slots:
+  void setFontSize(int size);
 
 private:
-  QTextEdit *textEdit_;
+  QDialogButtonBox *buttonBox;
+  QFont textFont;
+  QPlainTextEdit *textEdit_;
+  QSpinBox *sizeBox;
 };
 
 } // namespace

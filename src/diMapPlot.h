@@ -1,9 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- $Id$
-
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2020 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -34,6 +32,8 @@
 #include "diFilledMap.h"
 #include "diGlUtilities.h"
 #include "diPlot.h"
+#include "diPlotCommand.h"
+#include "diMapInfo.h"
 #include "diShapeObject.h"
 #include "diUtilities.h"
 
@@ -64,6 +64,8 @@ private:
 
   DiGLCanvas* mCanvas;
   DiGLPainter::GLuint drawlist[3]; // openGL drawlists
+
+  std::string bgcolourname_;
 
   static std::map<std::string,ShapeObject> shapemaps;
   static std::map<std::string,Area> shapeareas;
@@ -115,14 +117,18 @@ public:
   MapPlot();
   ~MapPlot();
 
-  void setCanvas(DiCanvas* canvas) /*Q_DECL_OVERRIDE*/;
-
+  void setCanvas(DiCanvas* canvas) override;
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
+  std::string getEnabledStateKey() const override;
   /// plot map/lat/lon/frame in a specific zorder layer
-  void plot(DiGLPainter* gl, PlotOrder porder);
+  void plot(DiGLPainter* gl, PlotOrder porder) override;
+
   void plotMap(DiGLPainter* gl, int zorder);
 
   /// parse plotinfo
-  bool prepare(const std::string&, bool ifequal =true);
+  bool prepare(const PlotCommand_cp&, bool ifequal =true);
+
+  const std::string& bgcolourname() const { return bgcolourname_; }
 
 private:
   static void referenceFilledMaps(const MapInfo& mi);
