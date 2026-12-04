@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: qtTrajectoryDialog.cc 1008 2009-01-20 06:59:41Z johan.karlsteen@smhi.se $
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,9 +27,9 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "qtMeasurementsDialog.h"
+
+#include "util/qstring_util.h"
 
 #include <QPushButton>
 #include <QLabel>
@@ -42,11 +40,6 @@
 #include <QGridLayout>
 #include <QVBoxLayout>
 
-#include <puDatatypes/miCoordinates.h>
-
-#include "qtUtility.h"
-#include "qtMeasurementsDialog.h"
-
 #include <cmath>
 #include <iomanip>
 #include <sstream>
@@ -54,7 +47,8 @@
 #define MILOGGER_CATEGORY "diana.MeasurementsDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
+
+static const float RAD_TO_DEG = 180 / M_PI;
 
 MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   : QDialog(parent), contr(llctrl)
@@ -69,11 +63,11 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   connect( deleteButton, SIGNAL(clicked()),SLOT(deleteClicked()));
 
   //push button to hide dialog
-  QPushButton * Hide = NormalPushButton(tr("Hide"), this);
+  QPushButton* Hide = new QPushButton(tr("Hide"), this);
   connect( Hide, SIGNAL(clicked()), SIGNAL(MeasurementsHide()));
 
   //push button to quit, deletes all trajectoryPlot objects
-  QPushButton * quit = NormalPushButton( tr("Quit"), this);
+  QPushButton* quit = new QPushButton(tr("Quit"), this);
   connect(quit, SIGNAL(clicked()), SLOT( quitClicked()) );
 
   QFrame *line1 = new QFrame( this );
@@ -86,16 +80,16 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   line3->setFrameStyle( QFrame::HLine | QFrame::Sunken );
 
 
-  startlabel1= new QLabel("Start:",this);
+  startlabel1= new QLabel(tr("Start:"),this);
   startlabel1->setFrameStyle( QFrame::Panel);
   startlabel1->setMinimumSize(startlabel1->sizeHint());
 
 
-  latlabel1= new QLabel("Lat:",this);
+  latlabel1= new QLabel(tr("Lat:"),this);
   latlabel1->setFrameStyle( QFrame::Panel);
   latlabel1->setMinimumSize(latlabel1->sizeHint());
 
-  latbox1= new QLabel("00\xB0""00'N",this); // was "00�00'N"
+  latbox1= new QLabel("00째00'" + diutil::latitudeNorth(), this); // was "00<deg>00'N"
   latbox1->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   latbox1->setMinimumSize(latbox1->sizeHint());
 
@@ -103,12 +97,12 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   lonlabel1->setFrameStyle( QFrame::Panel);
   lonlabel1->setMinimumSize(lonlabel1->sizeHint());
 
-  lonbox1= new QLabel("00\xB0""00'W",this);
+  lonbox1= new QLabel("00째00'" + diutil::longitudeWest(), this);
   lonbox1->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   lonbox1->setMinimumSize(lonbox1->sizeHint());
 
 
-  datelabel1= new QLabel("Date:",this);
+  datelabel1= new QLabel(tr("Date:"),this);
   datelabel1->setFrameStyle( QFrame::Panel);
   datelabel1->setMinimumSize(datelabel1->sizeHint());
 
@@ -116,7 +110,7 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   datebox1->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   datebox1->setMinimumSize(datebox1->sizeHint());
 
-  timelabel1= new QLabel("Time:",this);
+  timelabel1= new QLabel(tr("Time:"),this);
   timelabel1->setFrameStyle( QFrame::Panel);
   timelabel1->setMinimumSize(timelabel1->sizeHint());
 
@@ -124,28 +118,28 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   timebox1->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   timebox1->setMinimumSize(timebox1->sizeHint());
 
-  endlabel1= new QLabel("End:",this);
+  endlabel1= new QLabel(tr("End:"),this);
   endlabel1->setFrameStyle( QFrame::Panel);
   endlabel1->setMinimumSize(endlabel1->sizeHint());
 
 
-  latlabel2= new QLabel("Lat:",this);
+  latlabel2= new QLabel(tr("Lat:"),this);
   latlabel2->setFrameStyle( QFrame::Panel);
   latlabel2->setMinimumSize(latlabel2->sizeHint());
 
-  latbox2= new QLabel("00\xB0""00'N",this);
+  latbox2= new QLabel(tr("00째00'N"),this);
   latbox2->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   latbox2->setMinimumSize(latbox2->sizeHint());
 
-  lonlabel2= new QLabel("Lon:",this);
+  lonlabel2= new QLabel(tr("Lon:"),this);
   lonlabel2->setFrameStyle( QFrame::Panel);
   lonlabel2->setMinimumSize(lonlabel2->sizeHint());
 
-  lonbox2= new QLabel("00\xB0""00'W",this);
+  lonbox2= new QLabel(tr("00째00'W"),this);
   lonbox2->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   lonbox2->setMinimumSize(lonbox2->sizeHint());
 
-  datelabel2= new QLabel("Date:",this);
+  datelabel2= new QLabel(tr("Date:"),this);
   datelabel2->setFrameStyle( QFrame::Panel);
   datelabel2->setMinimumSize(datelabel2->sizeHint());
 
@@ -153,7 +147,7 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   datebox2->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   datebox2->setMinimumSize(datebox2->sizeHint());
 
-  timelabel2= new QLabel("Time:",this);
+  timelabel2= new QLabel(tr("Time:"),this);
   timelabel2->setFrameStyle( QFrame::Panel);
   timelabel2->setMinimumSize(timelabel2->sizeHint());
 
@@ -161,15 +155,15 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   timebox2->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   timebox2->setMinimumSize(timebox2->sizeHint());
 
-  speedlabel1= new QLabel("Velocity:",this);
+  speedlabel1= new QLabel(tr("Velocity:"),this);
   speedlabel1->setFrameStyle( QFrame::Panel);
   speedlabel1->setMinimumSize(speedlabel1->sizeHint());
 
-  speedlabel2= new QLabel("Velocity:",this);
+  speedlabel2= new QLabel(tr("Velocity:"),this);
   speedlabel2->setFrameStyle( QFrame::Panel);
   speedlabel2->setMinimumSize(speedlabel2->sizeHint());
 
-  speedlabel3= new QLabel("Velocity:",this);
+  speedlabel3= new QLabel(tr("Velocity:"),this);
   speedlabel3->setFrameStyle( QFrame::Panel);
   speedlabel3->setMinimumSize(speedlabel3->sizeHint());
 
@@ -185,7 +179,7 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   speedbox3->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   speedbox3->setMinimumSize(speedbox3->sizeHint());
 
-  distancelabel= new QLabel("Distance:",this);
+  distancelabel= new QLabel(tr("Distance:"),this);
   distancelabel->setFrameStyle( QFrame::Panel);
   distancelabel->setMinimumSize(distancelabel->sizeHint());
 
@@ -193,7 +187,7 @@ MeasurementsDialog::MeasurementsDialog( QWidget* parent, Controller* llctrl)
   distancebox->setFrameStyle( QFrame::Panel | QFrame::Sunken );
   distancebox->setMinimumSize(distancebox->sizeHint());
 
-  bearinglabel= new QLabel("Bearing:",this);
+  bearinglabel= new QLabel(tr("Bearing:"),this);
   bearinglabel->setFrameStyle( QFrame::Panel);
   bearinglabel->setMinimumSize(bearinglabel->sizeHint());
 
@@ -249,20 +243,20 @@ void MeasurementsDialog::deleteClicked()
 
   positionVector.clear();
 
-  latbox1->setText("00\xB0""00'N");
-  lonbox1->setText("00\xB0""00'W");
-  latbox2->setText("00\xB0""00'N");
-  lonbox2->setText("00\xB0""00'W");
+  latbox1->setText("00째00'" + diutil::latitudeNorth());
+  lonbox1->setText("00째00'" + diutil::longitudeWest());
+  latbox2->setText("00째00'" + diutil::latitudeNorth());
+  lonbox2->setText("00째00'" + diutil::longitudeWest());
   datebox1->setText("0000-00-00");
   datebox2->setText("0000-00-00");
   timebox1->setText("00:00");
   timebox2->setText("00:00");
   speedbox1->setText("0 m/s");
   speedbox2->setText("0 km/h");
-  speedbox3->setText("0 knots");
+  speedbox3->setText(tr("0 knots"));
   distancebox->setText("0 km");
 
-  contr->measurementsPos(vector<string>(1, "delete"));
+  contr->measurementsPos(std::vector<std::string>(1, "delete"));
   sendAllPositions();
 
   Q_EMIT updateMeasurements();
@@ -299,14 +293,12 @@ void MeasurementsDialog::calculate()
     double distance = start_lonlat.distanceTo(stop_lonlat);
     double distance_in_kilometers = distance/1000.0;
     METLIBS_LOG_INFO(LOGVAL(distance_in_kilometers)<< " km");
-    QString distanceresult;
-    distanceresult.sprintf("%.2f km", (float)distance_in_kilometers);
+    QString distanceresult = QString::number(distance_in_kilometers, 'f', 2) + " km";
     distancebox->setText(distanceresult);
 
     double bearing = start_lonlat.bearingTo(stop_lonlat) * RAD_TO_DEG;
     METLIBS_LOG_INFO(LOGVAL(bearing));
-    QString bearingresult;
-    bearingresult.sprintf("%.2f", (float)bearing);
+    QString bearingresult = QString::number(bearing, 'f', 2);
     bearingbox->setText(bearingresult);
 
     if ( start_time != stop_time ) {
@@ -318,11 +310,9 @@ void MeasurementsDialog::calculate()
       METLIBS_LOG_INFO(LOGVAL(speed_in_kmh)<< " km/h");
       METLIBS_LOG_INFO(LOGVAL(speed_in_knots)<< " knots");
 
-      QString speedresult1, speedresult2, speedresult3;
-
-      speedresult1.sprintf("%.2f m/s", (float)speed_in_ms);
-      speedresult2.sprintf("%.2f km/h", (float)speed_in_kmh);
-      speedresult3.sprintf("%.2f knots", (float)speed_in_knots);
+      QString speedresult1 = QString::number(speed_in_ms, 'f', 2) + " m/s";
+      QString speedresult2 = QString::number(speed_in_kmh, 'f', 2) + " km/h";
+      QString speedresult3 = QString::number(speed_in_knots, 'f', 2) + " " + tr("knots");
 
       speedbox1->setText(speedresult1);
       speedbox2->setText(speedresult2);
@@ -335,7 +325,7 @@ void MeasurementsDialog::calculate()
 
 void MeasurementsDialog::quitClicked()
 {
-  contr->measurementsPos(vector<string>(1, "quit"));
+  contr->measurementsPos(std::vector<std::string>(1, "quit"));
   Q_EMIT markMeasurementsPos(false);
   Q_EMIT MeasurementsHide();
 }
@@ -349,7 +339,7 @@ void MeasurementsDialog::helpClicked()
 static void insertlatlon(std::ostream& str, float lat, float lon)
 {
 #if 0
-  str << setw(5) << setprecision(2)<< setiosflags(ios::fixed);
+  str << std::setw(5) << std::setprecision(2)<< std::setiosflags(std::ios::fixed);
   str << "latitudelongitude=" << lat << "," << lon;
 #else
   lat = roundf(lat*60)/60;
@@ -366,10 +356,7 @@ void MeasurementsDialog::mapPos(float lat, float lon)
   posStruct pos;
   pos.lat=lat;
   pos.lon=lon;
-
-  miutil::miTime t;
-  contr->getPlotTime(t);
-  pos.time = t;
+  pos.time = contr->getPlotTime();
 
   if (positionVector.size() < 3) {
     positionVector.push_back(pos);
@@ -377,57 +364,32 @@ void MeasurementsDialog::mapPos(float lat, float lon)
 
   //Make string and insert in posList
   if ((positionVector.size() == 1) || (positionVector.size() == 2)) {
-    update_posList(lat,lon,t, positionVector.size());
+    update_posList(lat, lon, pos.time, positionVector.size());
   } else {
     return;
   }
 
   //  //Make string and send to measuremenPlot
-  ostringstream str;
+  std::ostringstream str;
   insertlatlon(str, lat, lon);
   str << ' ';
   insertlatlon(str, lat, lon); // TODO why is the same lat-lon sent twice?
   str <<" numpos="<<1;
   str <<" time="<<pos.time;
 
-  contr->measurementsPos(vector<string>(1, str.str()));
+  contr->measurementsPos(std::vector<std::string>(1, str.str()));
 
   Q_EMIT updateMeasurements();
 }
 
 
-void MeasurementsDialog::update_posList(float lat, float lon, miutil::miTime t, int index)
+void MeasurementsDialog::update_posList(float lat, float lon, const miutil::miTime& t, int index)
 {
   METLIBS_LOG_SCOPE();
-
-  int latdeg, latmin, londeg, lonmin;
-  std::string latdir, londir;
-  QString latstr, lonstr, timestr, datestr;
-
-  latmin= int(fabsf(lat)*60.+0.5);
-  latdeg= latmin/60;
-  latmin= latmin%60;
-
-  if (lat>=0.0) {
-    latdir = "N";
-  } else {
-    latdir = "S";
-  }
-
-  lonmin= int(fabsf(lon)*60.+0.5);
-  londeg= lonmin/60;
-  lonmin= lonmin%60;
-
-  if (lon>=0.0) {
-    londir = "E";
-  } else {
-    londir = "W";
-  }
-
-  latstr.sprintf("%d\xB0%d '%s", latdeg, latmin, latdir.c_str());
-  lonstr.sprintf("%d\xB0%d '%s", londeg, lonmin, londir.c_str());
-  datestr.sprintf("%s", t.isoDate().c_str());
-  timestr.sprintf("%s", t.isoClock().c_str());
+  const QString latstr = diutil::formatLatitudeDegMin(lat);
+  const QString lonstr = diutil::formatLongitudeDegMin(lon);
+  const QString datestr = QString::fromStdString(t.isoDate());
+  const QString timestr = QString::fromStdString(t.isoClock());
 
   switch (index) {
   case 1:
@@ -453,12 +415,11 @@ void MeasurementsDialog::sendAllPositions()
 {
   METLIBS_LOG_SCOPE();
 
-  vector<string> vstr;
+  std::vector<std::string> vstr;
 
-  const int npos=positionVector.size();
-  for (int i=0; i<npos; i++) {
-    ostringstream str;
-    insertlatlon(str, positionVector[i].lat, positionVector[i].lon);
+  for (const posStruct& p : positionVector) {
+    std::ostringstream str;
+    insertlatlon(str, p.lat, p.lon);
     vstr.push_back(str.str());
   }
   contr->measurementsPos(vstr);
@@ -478,8 +439,7 @@ void MeasurementsDialog::showplus()
   Q_EMIT updateMeasurements();
 }
 
-
-bool MeasurementsDialog::close(bool alsoDelete)
+bool MeasurementsDialog::close(bool /*alsoDelete*/)
 {
   Q_EMIT markMeasurementsPos(false);
   Q_EMIT MeasurementsHide();
@@ -503,6 +463,4 @@ void MeasurementsDialog::focusOutEvent(QFocusEvent *)
   Q_EMIT markMeasurementsPos(false);
 }
 
-void MeasurementsDialog::focusChanged(QWidget* old, QWidget* now)
-{
-}
+void MeasurementsDialog::focusChanged(QWidget* /*old*/, QWidget* /*now*/) {}

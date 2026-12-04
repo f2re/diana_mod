@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include <QPushButton>
 #include <QLabel>
@@ -45,7 +43,6 @@
 #define MILOGGER_CATEGORY "diana.SpectrumModelDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 //#define HEIGHTLISTBOX 100
 
@@ -72,29 +69,29 @@ SpectrumModelDialog::SpectrumModelDialog( QWidget* parent,SpectrumManager * vm )
   selectedModelsWidget = new QListWidget(this);
 
   //push button to show help
-  QPushButton * modelhelp = NormalPushButton(tr("Help"), this);
+  QPushButton* modelhelp = new QPushButton(tr("Help"), this);
   connect(modelhelp, SIGNAL(clicked()), SLOT(helpClicked()));
 
   //push button to delete
-  QPushButton * deleteButton = NormalPushButton(tr("Delete"), this);
+  QPushButton* deleteButton = new QPushButton(tr("Delete"), this);
   connect(deleteButton, SIGNAL(clicked()), SLOT(deleteClicked()));
-  QPushButton * deleteAllButton = NormalPushButton(tr("Delete all"), this);
+  QPushButton* deleteAllButton = new QPushButton(tr("Delete all"), this);
   connect(deleteAllButton, SIGNAL(clicked()), SLOT(deleteAllClicked()));
 
   //push button to refresh
-  QPushButton * refresh = NormalPushButton(tr("Refresh"), this);
+  QPushButton* refresh = new QPushButton(tr("Refresh"), this);
   connect(refresh, SIGNAL(clicked()), SLOT(refreshClicked()));
 
   //push button to hide dialog
-  QPushButton * modelhide = NormalPushButton(tr("Hide"), this);
+  QPushButton* modelhide = new QPushButton(tr("Hide"), this);
   connect(modelhide, SIGNAL(clicked()), SIGNAL(ModelHide()));
 
   //push button to apply the selected command and then hide dialog
-  QPushButton * modelapplyhide = NormalPushButton(tr("Apply+Hide"), this);
+  QPushButton* modelapplyhide = new QPushButton(tr("Apply+Hide"), this);
   connect(modelapplyhide, SIGNAL(clicked()), SLOT(applyhideClicked()));
 
   //push button to apply the selected command
-  QPushButton * modelapply = NormalPushButton(tr("Apply"), this);
+  QPushButton* modelapply = new QPushButton(tr("Apply"), this);
   connect(modelapply, SIGNAL(clicked()), SLOT(applyClicked()));
 
   // ************ place all the widgets in layouts ****************
@@ -128,7 +125,7 @@ SpectrumModelDialog::SpectrumModelDialog( QWidget* parent,SpectrumManager * vm )
 void SpectrumModelDialog::modelfilelistClicked(QListWidgetItem* item)
 {
   reftimeWidget->clear();
-  vector<std::string> rfv = spectrumm->getReferencetimes(item->text().toStdString());
+  std::vector<std::string> rfv = spectrumm->getReferencetimes(item->text().toStdString());
   for ( size_t i=0; i<rfv.size(); ++i){
     reftimeWidget->addItem(rfv[i].c_str());
   }
@@ -146,7 +143,6 @@ void SpectrumModelDialog::modelfilelistClicked(QListWidgetItem* item)
 
 void SpectrumModelDialog::reftimeWidgetClicked(QListWidgetItem* item)
 {
-
   if ( selectedModelsWidget->count() && selectedModelsWidget->currentItem()->text().contains(modelfileList->currentItem()->text())) {
     QString qstr = getSelectedModelString();
     QListWidgetItem* ii = selectedModelsWidget->item(selectedModelsWidget->currentRow());
@@ -178,6 +174,7 @@ void SpectrumModelDialog::deleteAllClicked()
 {
   METLIBS_LOG_SCOPE();
   selectedModelsWidget->clear();
+  reftimeWidget->clear();
 }
 
 /*********************************************/
@@ -214,7 +211,7 @@ void SpectrumModelDialog::setModel()
 {
   METLIBS_LOG_SCOPE();
 
-  vector<std::string> selectedModels;
+  std::vector<std::string> selectedModels;
   int n = selectedModelsWidget->count();
   for (int i = 0; i < n; i++) {
     selectedModels.push_back(selectedModelsWidget->item(i)->text().toStdString());
@@ -240,7 +237,7 @@ void SpectrumModelDialog::updateModelfileList()
 
   //want to keep the selected models
   int n = modelfileList->count();
-  set<std::string> current;
+  std::set<std::string> current;
   for (int i = 0; i < n; i++)
     if (modelfileList->item(i)->isSelected())
       current.insert(std::string(modelfileList->item(i)->text().toStdString()));
@@ -248,8 +245,8 @@ void SpectrumModelDialog::updateModelfileList()
   //clear box with list of files
   modelfileList->clear();
 
-  vector<std::string> modelnames = spectrumm->getModelNames();
-  vector<std::string> modelfiles = spectrumm->getModelFiles();
+  std::vector<std::string> modelnames = spectrumm->getModelNames();
+  std::vector<std::string> modelfiles = spectrumm->getModelFiles();
   size_t nr_models = modelnames.size();
   bool tooltip = nr_models == modelfiles.size();
   for ( size_t i = 0; i < nr_models; i++) {
@@ -258,8 +255,7 @@ void SpectrumModelDialog::updateModelfileList()
       item->setToolTip(modelfiles[i].c_str());
   }
 
-
-  set<std::string>::iterator pend = current.end();
+  std::set<std::string>::iterator pend = current.end();
   n = modelfileList->count();
   for (int i = 0; i < n; i++)
     if (current.find(std::string(modelfileList->item(i)->text().toStdString()))

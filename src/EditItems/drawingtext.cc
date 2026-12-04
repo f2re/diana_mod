@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2014 met.no
+  Copyright (C) 2014-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,11 +27,14 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include "diDrawingManager.h"
 #include "EditItems/drawingtext.h"
 #include "EditItems/drawingstylemanager.h"
-#include "diPlotModule.h"
+#include "diDrawingManager.h"
 #include "diGLPainter.h"
+#include "diPlotModule.h"
+#include "diPlotOptions.h"
+#include "diStaticPlot.h"
+#include <qmath.h>
 
 #define MILOGGER_CATEGORY "diana.DrawingItem.Text"
 #include <miLogger/miLogging.h>
@@ -44,8 +47,10 @@ Text::Text(int id)
   propertiesRef().insert("style:margin", defaultMargin());
   propertiesRef().insert("style:spacing", defaultSpacing());
   propertiesRef().insert("style:fontname", QString::fromStdString(PlotOptions::defaultFontName()));
-  propertiesRef().insert("style:fontface", QString::fromStdString(PlotOptions::defaultFontFace()));
+  propertiesRef().insert("style:fontface", QString::fromStdString(diutil::fontFaceToString(PlotOptions::defaultFontFace())));
   propertiesRef().insert("style:fontsize", PlotOptions::defaultFontSize());
+  propertiesRef().insert("style:cornersegments", 0);
+  propertiesRef().insert("style:cornerradius", defaultMargin());
 }
 
 Text::~Text()
@@ -59,9 +64,7 @@ void Text::draw(DiGLPainter* gl)
 
   DrawingStyleManager *styleManager = DrawingStyleManager::instance();
 
-  QRectF bbox = drawingRect();
-  QList<QPointF> points;
-  points << bbox.bottomLeft() << bbox.bottomRight() << bbox.topRight() << bbox.topLeft();
+  QList<QPointF> points = styleManager->linesForBBox(this);
 
   // Use the fill colour defined in the style to fill the text area.
   styleManager->beginFill(gl, this);
@@ -78,6 +81,29 @@ void Text::draw(DiGLPainter* gl)
 }
 
 /**
+ * Get the string bounding rectangle in viewport/screen units.
+ */
+QRectF Text::getStringRect(const QString &text, int index) const
+{
+  if (index == -1)
+    index = text.size();
+
+  DrawingStyleManager *styleManager = DrawingStyleManager::instance();
+  styleManager->setFont(this);
+
+  // Obtain the width and height of the text in plot coordinates.
+  float x = 0, y = 0, width = 0, height = 0;
+  if (DiCanvas* canvas = styleManager->canvas()) {
+    canvas->getTextRect(text.left(index), x, y, width, height);
+    if (height == 0)
+      canvas->getTextRect("X", x, y, width, height);
+  }
+
+  const double scale = 1/PlotModule::instance()->getStaticPlot()->getPhysToMapScaleX();
+  return QRectF(scale * x, scale * y, scale * width, scale * height);
+}
+
+/**
  * Get the string size in viewport/screen units.
  */
 QSizeF Text::getStringSize(const QString &text, int index) const
@@ -91,13 +117,13 @@ QSizeF Text::getStringSize(const QString &text, int index) const
   // Obtain the width and height of the text in plot coordinates.
   float width = 0, height = 0;
   if (DiCanvas* canvas = styleManager->canvas()) {
-    canvas->getTextSize(text.left(index).toStdString(), width, height);
+    canvas->getTextSize(text.left(index), width, height);
     if (height == 0)
       canvas->getTextSize("X", width, height);
   }
 
-  const float scale = 1/PlotModule::instance()->getStaticPlot()->getPhysToMapScaleX();
-  return QSize(scale * width, scale * height);
+  const double scale = 1/PlotModule::instance()->getStaticPlot()->getPhysToMapScaleX();
+  return QSizeF(scale * width, scale * height);
 }
 
 float Text::margin() const
@@ -142,36 +168,47 @@ QRectF Text::drawingRect() const
 void Text::updateRect()
 {
   float x = points_.at(0).x();
-  float y = points_.at(0).y();
+  float y = points_.at(0).y() - margin();
   qreal width = 0;
+  qreal height = fontSize();
+
   QStringList lines_ = text();
 
   for (int i = 0; i < lines_.size(); ++i) {
     QString text = lines_.at(i);
     QSizeF size = getStringSize(text);
     width = qMax(width, size.width());
-    size.setHeight(qMax(size.height(), qreal(fontSize())));
-    y -= size.height();
+    height = fontSize();
+    if (i == 0 || i == lines_.size() - 1)
+      height = qMax(size.height(), height);
+
+    y -= height;
     if (i < lines_.size() - 1)
-      y -= size.height() * spacing();
+      y -= height * spacing();
   }
 
-  points_[1] = QPointF(x + width + 2 * margin(), y - 2 * margin());
+  points_[1] = QPointF(x + width + (2 * margin()), y - margin());
 }
 
-bool Text::hit(const QPointF &pos, bool selected) const
+DrawingItemBase::HitType Text::hit(const QPointF &pos, bool selected) const
 {
   QRectF textbox = drawingRect();
-  return textbox.contains(pos);
+  if (textbox.contains(pos))
+    return Area;
+  else
+    return None;
 }
 
-bool Text::hit(const QRectF &bbox) const
+DrawingItemBase::HitType Text::hit(const QRectF &bbox) const
 {
   if (points_.size() < 2)
-    return false;
+    return None;
 
   QRectF textbox = drawingRect();
-  return textbox.intersects(bbox);
+  if (textbox.intersects(bbox))
+    return Area;
+  else
+    return None;
 }
 
 void Text::setText(const QStringList &lines)

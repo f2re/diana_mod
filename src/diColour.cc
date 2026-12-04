@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2014 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diColour.h"
 
@@ -41,55 +39,50 @@
 #define MILOGGER_CATEGORY "diana.Colour"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
 
-map<std::string,Colour> Colour::cmap;
-vector<Colour::ColourInfo> Colour::colours;
+std::map<std::string, Colour> Colour::cmap;
+std::vector<Colour::ColourInfo> Colour::colours;
 
+Colour Colour::BLACK(0, 0, 0, maxv);
+Colour Colour::WHITE(maxv, maxv, maxv, maxv);
+Colour Colour::RED(maxv, 0, 0, maxv);
+Colour Colour::GREEN(0, maxv, 0, maxv);
+Colour Colour::BLUE(0, 0, maxv, maxv);
+Colour Colour::YELLOW(maxv, maxv, 0, maxv);
+Colour Colour::CYAN(0, maxv, maxv, maxv);
 
 Colour::Colour(const values& va) : v(va){
 }
 
-Colour::Colour(unsigned long int hexv)
+Colour::Colour()
 {
-  unsigned long int h= hexv;
-
-  unsigned char a= 255;
-  if (h>0xFFFFFF){
-    a= (h & 0xFF); h = (h >> 8);
-  }
-  unsigned char b= (h & 0xFF); h = (h >> 8);
-  unsigned char g= (h & 0xFF); h = (h >> 8);
-  unsigned char r= (h & 0xFF);
-
-  set(r,g,b,a);
+  set(0, 0, 0);
+  name = "black";
 }
 
 Colour::Colour(const std::string& name_)
 {
-  //  METLIBS_LOG_DEBUG(name_);
-
-  std::string lname= miutil::to_lower(name_);
-  vector<std::string> vstr = miutil::split(lname, ":");
-  int n = vstr.size();
-  if (n<2){
-    if(cmap.count(lname))
-      memberCopy(cmap[lname]);
-    else{
+  const std::string lname = miutil::to_lower(name_);
+  const std::vector<std::string> vstr = miutil::split(lname, ":");
+  const size_t n = vstr.size();
+  if (n < 2) {
+    std::map<std::string, Colour>::const_iterator it = cmap.find(lname);
+    if (it != cmap.end())
+      memberCopy(it->second);
+    else {
       METLIBS_LOG_DEBUG("Colour:"<<lname<<" unknown");
       set(0,0,0);
       name = "black";
     }
-  } else if(n<3) {
+  } else if (n < 3) {
     memberCopy(cmap[vstr[0]]);
-    v.rgba[alpha]= atoi(vstr[1].c_str());
-  } else if(n<4){
-    set(atoi(vstr[0].c_str()),atoi(vstr[1].c_str()),atoi(vstr[2].c_str()));
+    v.rgba[alpha] = miutil::to_int(vstr[1]);
+  } else if (n < 4) {
+    set(miutil::to_int(vstr[0]), miutil::to_int(vstr[1]), miutil::to_int(vstr[2]));
     name = lname;
   } else {
-    set(atoi(vstr[0].c_str()),atoi(vstr[1].c_str()),
-        atoi(vstr[2].c_str()),atoi(vstr[3].c_str()));
+    set(miutil::to_int(vstr[0]), miutil::to_int(vstr[1]), miutil::to_int(vstr[2]), miutil::to_int(vstr[3]));
     name = lname;
   }
 }
@@ -135,38 +128,36 @@ bool Colour::operator==(const Colour &rhs) const
 
 void Colour::memberCopy(const Colour& rhs)
 {
-  v= rhs.v;
-  name= rhs.name;
-  colourindex= rhs.colourindex;
+  v = rhs.v;
+  name = rhs.name;
 }
 
-void Colour::define(const std::string& name_,
-    unsigned char r, unsigned char g, unsigned char b, unsigned char a)
+void Colour::define(const std::string& name_, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
   Colour c(r,g,b,a);
-  std::string lname= miutil::to_lower(name_);
-  c.name= lname;
-  cmap[lname]= c;
+  const std::string lname = miutil::to_lower(name_);
+  c.name = lname;
+  cmap[lname] = c;
 }
 
 void Colour::define(const std::string name_, const values& va)
 {
   Colour c(va);
-  std::string lname= miutil::to_lower(name_);
-  c.name= lname;
-  cmap[lname]= c;
+  const std::string lname = miutil::to_lower(name_);
+  c.name = lname;
+  cmap[lname] = c;
 }
 
 void Colour::defineColourFromString(const std::string& rgba_string)
 {
   unsigned char r,g,b,a;
-  vector<std::string> stokens = miutil::split(rgba_string, ":");
+  std::vector<std::string> stokens = miutil::split(rgba_string, ":");
   if (stokens.size()>2 ) {
-    r= atoi(stokens[0].c_str());
-    g= atoi(stokens[1].c_str());
-    b= atoi(stokens[2].c_str());
+    r = miutil::to_int(stokens[0]);
+    g = miutil::to_int(stokens[1]);
+    b = miutil::to_int(stokens[2]);
     if (stokens.size()>3) {
-      a= atoi(stokens[3].c_str());
+      a = miutil::to_int(stokens[3]);
     } else {
       a= 255;
     }
@@ -175,19 +166,12 @@ void Colour::defineColourFromString(const std::string& rgba_string)
 
 }
 
-// hack: colourindex is platform-dependent
-void Colour::setindex(const std::string& name_, const unsigned char index)
-{
-  std::string lname= miutil::to_lower(name_);
-  cmap[lname].colourindex= index;
-}
-
 void Colour::addColourInfo(const ColourInfo& ci)
 {
-  if (not ci.name.empty()) {
-    for (unsigned int q=0; q<colours.size(); q++)
-      if (colours[q].name == ci.name) {
-        colours[q] = ci;
+  if (!ci.name.empty()) {
+    for (ColourInfo& q : colours)
+      if (q.name == ci.name) {
+        q = ci;
         return;
       }
   }
@@ -196,20 +180,19 @@ void Colour::addColourInfo(const ColourInfo& ci)
 
 Colour Colour::contrastColour() const
 {
-  const int sum = R() + G() + B();
+  const unsigned int sum = R() + G() + B();
   if (sum > 255 * 3 / 2)
     return Colour(0, 0, 0);
   else
     return Colour(255, 255, 255);
 }
 
-ostream& operator<<(ostream& out, const Colour& rhs)
+std::ostream& operator<<(std::ostream& out, const Colour& rhs)
 {
-  return out <<
-    " name: "  << rhs.name <<
-    " red: "   << setw(3) << setfill('0') << int(rhs.v.rgba[0]) <<
-    " green: " << setw(3) << setfill('0') << int(rhs.v.rgba[1]) <<
-    " blue: "  << setw(3) << setfill('0') << int(rhs.v.rgba[2]) <<
-    " alpha: " << setw(3) << setfill('0') << int(rhs.v.rgba[3]) <<
-    " Index: " << int(rhs.colourindex) ;
+  out << " name: " << rhs.name                                                  // name
+      << " red: " << std::setw(3) << std::setfill('0') << int(rhs.v.rgba[0])    // r
+      << " green: " << std::setw(3) << std::setfill('0') << int(rhs.v.rgba[1])  // g
+      << " blue: " << std::setw(3) << std::setfill('0') << int(rhs.v.rgba[2])   // b
+      << " alpha: " << std::setw(3) << std::setfill('0') << int(rhs.v.rgba[3]); // alpha
+  return out;
 }

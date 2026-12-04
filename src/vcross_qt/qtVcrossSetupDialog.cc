@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include <QPushButton>
 #include <QLabel>
@@ -40,14 +38,11 @@
 #include <QGridLayout>
 #include <QVBoxLayout>
 
-#include "qtUtility.h"
 #include "vcross_v2/VcrossOptions.h"
 #define DISABLE_UNUSED_OPTIONS 1
 
 #include "qtVcrossSetup.h"
 #include "qtVcrossSetupDialog.h"
-#include <boost/make_shared.hpp>
-#include <puTools/mi_boost_compatibility.hh>
 #include <puTools/miStringFunctions.h>
 
 #define MILOGGER_CATEGORY "diana.VcrossSetupDialog"
@@ -67,23 +62,23 @@ VcrossSetupDialog::VcrossSetupDialog( QWidget* parent, vcross::QtManager_p vm )
   //Press enter -> apply and hide. Must declare setupapplyhide first.
 
   // push button to apply the selected setup and then hide dialog
-  QPushButton * setupapplyhide = NormalPushButton( tr("Apply+Hide"), this );
+  QPushButton* setupapplyhide = new QPushButton(tr("Apply+Hide"), this);
   connect( setupapplyhide, SIGNAL(clicked()), SLOT(applyhideClicked()));
 
   // push button to show help
-  QPushButton * setuphelp = NormalPushButton( tr("Help"), this );
+  QPushButton* setuphelp = new QPushButton(tr("Help"), this);
   connect(setuphelp, SIGNAL(clicked()), SLOT( helpClicked()));
 
   // push button to set to default
-  QPushButton * standard = NormalPushButton( tr("Default"), this );
+  QPushButton* standard = new QPushButton(tr("Default"), this);
   connect(  standard, SIGNAL(clicked()), SLOT( standardClicked()));
 
   // push button to hide dialog
-  QPushButton * setuphide = NormalPushButton( tr("Hide"), this );
+  QPushButton* setuphide = new QPushButton(tr("Hide"), this);
   connect(setuphide, SIGNAL(clicked()), SLOT(reject()));
 
   // push button to apply the selected setup
-  QPushButton * setupapply = NormalPushButton( tr("Apply"), this );
+  QPushButton* setupapply = new QPushButton(tr("Apply"), this);
   connect(setupapply, SIGNAL(clicked()), SLOT( applyClicked()) );
 
   // *********** place all the widgets in layouts ****************
@@ -105,6 +100,7 @@ VcrossSetupDialog::VcrossSetupDialog( QWidget* parent, vcross::QtManager_p vm )
   vlayout->addLayout(hlayout1);
   vlayout->addLayout(hlayout2);
 
+  connect(vcrossm.get(), SIGNAL(vcrossOptionsChanged()), this, SLOT(onVcrossOptionsChanged()));
   isInitialized=false;
 }
 
@@ -207,8 +203,12 @@ void VcrossSetupDialog::initOptions()
   vchoice.push_back("Standard/FL");
   vchoice.push_back("Pressure/hPa");
   vchoice.push_back("Pressure/FL");
+  vchoice.push_back("Amble/hPa");
   vchoice.push_back("Altitude/m");
   vchoice.push_back("Altitude/Ft");
+  vchoice.push_back("Height/m");
+  vchoice.push_back("Height/Ft");
+  vchoice.push_back("Depth/m");
   mSetupVERTICALTYPE->defineTextChoice(vchoice,0);
 
   nrow++;
@@ -261,12 +261,8 @@ void VcrossSetupDialog::standardClicked()
 
 void VcrossSetupDialog::start()
 {
-  if (isInitialized)
-    return;
-
-  // pointer to logged options (the first time)
-  vcross::VcrossOptions* vcopt = vcrossm->getOptions();
-  setup(vcopt);
+  if (!isInitialized)
+    onVcrossOptionsChanged();
   isInitialized = true;
 }
 
@@ -478,6 +474,9 @@ void VcrossSetupDialog::applySetup()
       if ( tokens[0] == "Standard" ) {
         vcopt->verticalScale = "exner";
         vcopt->verticalCoordinate = "Pressure";
+      } else if (tokens[0] == "Amble") {
+        vcopt->verticalScale = "amble";
+        vcopt->verticalCoordinate = "Pressure";
       } else {
         vcopt->verticalScale = "linear";
         vcopt->verticalCoordinate = tokens[0];
@@ -533,4 +532,10 @@ void VcrossSetupDialog::applyhideClicked()
 {
   applyClicked();
   hide();
+}
+
+void VcrossSetupDialog::onVcrossOptionsChanged()
+{
+  if (vcrossm && vcrossm->getOptions())
+    setup(vcrossm->getOptions());
 }

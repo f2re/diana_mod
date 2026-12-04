@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,18 +29,13 @@
 #ifndef diSatManager_h
 #define diSatManager_h
 
-#include "diAnnotationPlot.h"
-#include "diSat.h"
-#include "diCommonTypes.h"
+#include "diSatManagerBase.h"
 
-#include <puCtools/stat.h>
-#include <diField/TimeFilter.h>
+#include "diSatTypes.h"
+
+#include <puTools/TimeFilter.h>
 
 #include <map>
-#include <set>
-#include <vector>
-
-class SatPlot;
 
 /**
   \brief Managing satellite and radar images
@@ -51,30 +46,24 @@ class SatPlot;
   - read data
   - making rgb images, mosaic of images
 */
-class SatManager {
+class SatManager : public SatManagerBase
+{
 
 public:
   struct subProdInfo {
     std::vector<std::string> pattern;
-    std::vector<bool> archive;
-    std::vector<TimeFilter> filter;
+    std::vector<miutil::TimeFilter> filter;
     std::string formattype; //holds mitiff or hdf5
     std::string metadata;
-    std::string proj4string;
+    Projection projection;
     std::string channelinfo;
     std::string paletteinfo;
     int hdf5type;
     std::vector<SatFileInfo> file;
     std::vector<std::string> channel;
     std::vector<Colour> colours;
-    // HK variable to tell whether this list has been updated since
-    //last time we clicked "refresh"
-    bool updated;
-    //time of last update in seconds since Jan 1, 1970. 00:00:00
-    unsigned long updateTime;
-    //archive files read, files must be removed if useArchive=false
-    bool archiveFiles;
     bool mosaic; //ok to make mosaic
+    bool archive;
   };
 
   typedef std::map<std::string, subProdInfo> SubProd_t;
@@ -82,124 +71,63 @@ public:
 
 private:
   Prod_t Prod;
-  SatDialogInfo Dialog;
+  SatImage_v Dialog;
 
   typedef std::map<std::string,std::string> channelmap_t;
   channelmap_t channelmap; // ex: name:1+2+3 -> channelmap[name]=1+2+3
 
   bool useArchive; //read archive files too.
 
-/************************************************************************/
+  std::vector<SatFileInfo> getMosaicfiles(Sat* satdata, const miutil::miTime& t);
+  void addMosaicfiles(Sat* satdata, const std::vector<SatFileInfo>& mosaicfiles);
 
-  int updateFreq;   //Max time between filelist updates in seconds
-  miutil::miTime ztime;     //zero time = 00:00:00 UTC Jan 1 1970
-
-  void getMosaicfiles(Sat* satdata);
-  void addMosaicfiles(Sat* satdata);
-  std::vector<SatFileInfo> mosaicfiles;
-
-  void cutImage(Sat* satdata, unsigned char*, float, int&, int&);
   void setRGB(Sat* satdata);
-  void setPalette(Sat* satdata, SatFileInfo &);
+  void calcRGBstrech(unsigned char *image, const int& size, const float& cut);
+  void setPalette(Sat* satdata);
   void listFiles(subProdInfo &subp);
-  bool readHeader(SatFileInfo &, std::vector<std::string> &);
+  void readHeader(SatFileInfo&, const std::vector<std::string>&);
 
-  bool _isafile(const std::string name);
-  unsigned long _modtime(const std::string fname);
-  int _filestat(const std::string fname, pu_struct_stat& filestat);
-  bool parseChannels(Sat* satdata, SatFileInfo &info);
-  bool readSatFile(Sat* satdata);
+  bool parseChannels(Sat* satdata, const SatFileInfo& info);
+  bool readSatFile(Sat* satdata, const miutil::miTime& t);
+  bool doReadSatFile(Sat* satdata);
 
-  bool init(const std::vector<std::string>&);
   void init_rgbindex(Sat& sd);
   void init_rgbindex_Meteosat(Sat& sd);
 
   //cut index from first picture,can be reused in other pictures
-  struct ColourStretchInfo{
-    std::string channels;
-    int index1[3];
-    int index2[3];
-  };
-  ColourStretchInfo colourStretchInfo;
+  int colourStretchInfo[6];
 
-  typedef std::vector<SatPlot*> SatPlot_xv;
-  SatPlot_xv vsp;   // vector of satellite plots
+  int getFileName(subProdInfo* subp, const std::string&);
+  int getFileName(subProdInfo* subp, const miutil::miTime&, int maxDiff);
 
-  bool fileListChanged;
-
-  bool setData(SatPlot *satp);
-  void cutImageRGBA(Sat* satdata, unsigned char *image, float cut, int *index);
-  int getFileName(Sat* satdata, std::string &);
-  int getFileName(Sat* satdata, const miutil::miTime&);
+  /*! Find product, \returns nullptr if not found. */
+  subProdInfo* findProduct(const SatImageAndSubType& sist);
 
 public:
   SatManager();
 
-  /// handles images plot info strings
-  void prepareSat(const std::vector<std::string>& inp);
+  SatPlotBase* createPlot(SatPlotCommand_cp cmd) override;
 
-  void addPlotElements(std::vector<PlotElement>& pel);
-  void enablePlotElement(const PlotElement& pe);
-  void addSatAnnotations(std::vector<AnnotationPlot::Annotation>& annotations);
-  void getSatAnnotations(std::vector<std::string>& anno);
-  void plot(DiGLPainter* gl, Plot::PlotOrder porder);
-  void clear();
-  bool getGridResolution(float& rx, float& ry);
+  //! Try to reuse plot for showing cmd
+  //! return true iff the plot has been reused
+  bool reusePlot(SatPlotBase* plot, SatPlotCommand_cp cmd, bool first) override;
 
-  bool setData();
-  bool getSatArea(Area& a) const;
+  plottimes_t getSatTimes(const SatImageAndSubType& sist) override;
 
-  bool isFileListChanged() const
-    { return fileListChanged; }
-  void setFileListChanged(bool flc)
-    { fileListChanged = flc; }
+  SatFile_v getFiles(const SatImageAndSubType& sist, bool update) override;
 
-  std::vector<miutil::miTime> getSatTimes(bool updateFileList=false, bool openFiles=false);
+  //! Returns colour palette for this subproduct.
+  const std::vector<Colour>& getColours(const SatImageAndSubType& sist) override;
 
-  /// get name++ of current channels (with calibration)
-  std::vector<std::string> getCalibChannels();
-  ///show pixel values in status bar
-  std::vector<SatValues> showValues(float x, float y);
-  ///get satellite name from all SatPlots
-  std::vector <std::string> getSatnames();
-  ///satellite follows main plot time
-  void setSatAuto(bool, const std::string&, const std::string&);
+  const std::vector<std::string>& getChannels(const SatImageAndSubType& sist, int index = -1) override;
 
-  ///returns union or intersection of plot times from all pinfos
-  void getCapabilitiesTime(std::vector<miutil::miTime>& progTimes,
-			   int& timediff,
-			   const std::string& pinfo);
+  const SatImage_v& initDialog() override { return Dialog; }
 
-  const std::vector<SatFileInfo> & getFiles(const std::string &,
-				       const std::string &,
-				       bool =false);
-  const std::vector<Colour> & getColours(const std::string &,
-				       const std::string &);
+  bool parseSetup() override;
 
-  const std::vector<std::string>& getChannels(const std::string &satellite,
-				      const std::string & file,
-				      int index=-1);
-  bool isMosaic(const std::string &satellite, const std::string & file);
+  void archiveMode(bool on) override { useArchive = on; }
 
-  SatDialogInfo initDialog()
-    { return Dialog; }
-  bool parseSetup();
-
-  //  Sat * findSatdata(const std::string & filename);//search vsatdata
-  void updateFiles();
-
-  void archiveMode(bool on)
-    { useArchive = on; updateFiles(); }
-
-  std::vector <std::string> vUffdaClass;
-  std::vector <std::string> vUffdaClassTip;
-  std::string uffdaMailAddress;
-  bool uffdaEnabled;
-
-  const Prod_t& getProductsInfo() const;
-
-  const std::vector<SatPlot*>& getSatellitePlots() const
-    { return vsp; }
+  void setData(Sat* satdata, const miutil::miTime& satptime);
 };
 
 #endif

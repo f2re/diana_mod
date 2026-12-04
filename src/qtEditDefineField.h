@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -38,7 +36,6 @@
 #include <vector>
 #include <map>
 
-class Controller;
 class EditManager;
 class QLabel;
 class QComboBox;
@@ -58,7 +55,7 @@ class EditDefineFieldDialog: public QDialog
   Q_OBJECT
 
 public:
-  EditDefineFieldDialog(QWidget* parent, Controller*,int n, EditProduct ep);
+  EditDefineFieldDialog(QWidget* parent, EditManager* editm, int n, EditProduct ep);
 
   bool fieldSelected()
     {return not selectedfield.empty();}
@@ -74,7 +71,7 @@ private:
   void fillList();
   void updateFilenames();
   std::string selectedObjectTypes(); //fronts /symbols/areas ?
-  void setCheckedCbs(std::map<std::string,bool> useEditobject);
+  void setCheckedCbs(const std::map<std::string, bool>& useEditobject);
   void initCbs();
 
 private slots:
@@ -87,7 +84,6 @@ private slots:
   void Refresh();
 
 private:
-  Controller* m_ctrl;
   EditManager* m_editm;
 
   QComboBox* prodnamebox;   //list of available products

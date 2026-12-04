@@ -27,12 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "qtButtonLayout.h"
-#include "qtUtility.h"
 
 #include <puTools/miStringFunctions.h>
 
@@ -42,248 +37,92 @@
 #define MILOGGER_CATEGORY "diana.ButtonLayout"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
-ButtonLayout::ButtonLayout(QWidget* parent, vector<ObsDialogInfo::Button>& buttons, int nr_col)
-  : QWidget(parent)
+ButtonLayout::ButtonLayout(QWidget* parent, const std::vector<ObsDialogInfo::Button>& button_infos, int nr_col)
+    : QWidget(parent)
+    , bgroup(new QButtonGroup(this))
+    , button_infos_(button_infos)
 {
-  buttonList  =  buttons;
-  int nr_buttons = buttonList.size();
-
-  // number of lines of buttons
-  int nr_lines = nr_buttons/nr_col;
-  if( nr_buttons % nr_col )
-    nr_lines++;
-
-  bgroup = new QButtonGroup( this );
-  b      = new ToggleButton*[nr_buttons];
-  buttonOn.insert(buttonOn.end(),nr_buttons,false);
-  buttonRightOn.insert(buttonRightOn.end(),nr_buttons,false);
-
-  for( int i=0; i< nr_buttons; i++ ){
-    b[i] = new ToggleButton(this, QString::fromStdString(buttonList[i].name));
-    connect(b[i], SIGNAL(rightButtonClicked(ToggleButton*)), SLOT(rightButtonClicked(ToggleButton*)));
-    bgroup->addButton( b[i] ,i);
-    if(!buttonList[i].tooltip.empty())
-      b[i]->setToolTip(buttonList[i].tooltip.c_str());
-  }
-
-  bgroup->setExclusive(false);
-  for( int i=0; i< nr_buttons; i++ ){
-    b[i]->setCheckable(true);
-  }
-
-  //  bgroup->hide();
-
   QGridLayout *layoutgrid = new QGridLayout(this);
   layoutgrid->setSpacing(1);
-  for( int k=0; k<nr_lines; k++){
-    for( int i=0; i<nr_col;i++ ){
-      int index = i + k*nr_col;
-      if( index >= nr_buttons )
-        break;
-      layoutgrid->addWidget(b[index], k, i );
+
+  bgroup->setExclusive(false);
+  togglebuttons_.reserve(button_infos_.size());
+
+  int col = 0, row = 0, id = 0;
+  for (const ObsDialogInfo::Button& binfo : button_infos_) {
+    ToggleButton* tb = new ToggleButton(this, QString::fromStdString(binfo.name));
+    connect(tb, &ToggleButton::rightButtonClicked, this, &ButtonLayout::rightButtonClicked);
+    bgroup->addButton(tb, id++);
+    tb->setToolTip(QString::fromStdString(binfo.tooltip));
+    tb->setCheckable(true);
+    tb->setEnabled(true);
+    togglebuttons_.push_back(tb);
+
+    layoutgrid->addWidget(tb, row, col);
+    col += 1;
+    if (col >= nr_col) {
+      col = 0;
+      row += 1;
     }
   }
 
-  connect(bgroup, SIGNAL(buttonClicked(int)), SLOT(groupClicked(int)));
+  connect(bgroup, static_cast<void (QButtonGroup::*)(int)>(&QButtonGroup::buttonClicked), this, &ButtonLayout::buttonClicked);
 }
 
-
-bool ButtonLayout::isChecked(int id){
-  int nr_buttons = buttonList.size();
-  if(id<nr_buttons)
-    return b[id]->isChecked();
-
-  return false;
+void ButtonLayout::setEnabled(bool enabled)
+{
+  for (ToggleButton* tb : togglebuttons_)
+    tb->setEnabled(enabled);
 }
 
+void ButtonLayout::ALLClicked()
+{
+  for (ToggleButton* tb : togglebuttons_)
+    tb->setChecked(true);
+}
 
-void ButtonLayout::setEnabled( bool enabled ){
-  /* Sets the buttons in this grid to enabled if the parameter enabled is true,
-   else set the buttons in this grid to disabled if the parameter enabled is
-   false.
-   */
-#ifdef dButLay
-  METLIBS_LOG_DEBUG("ButtonLayout::setEnabled called");
-#endif
-  int nr_buttons = buttonList.size();
+void ButtonLayout::NONEClicked()
+{
+  for (ToggleButton* tb : togglebuttons_)
+    tb->setChecked(false);
+}
 
-  if( enabled==true){
-    for( int i=0; i<nr_buttons; i++){
-      b[i]->setEnabled( true );
-      if(buttonOn[i]){
-        b[i]->setChecked( true);
-      }
-    }
+bool ButtonLayout::noneChecked()
+{
+  for (ToggleButton* tb : togglebuttons_) {
+    if (tb->isChecked())
+      return false;
   }
-
-  if( enabled==false){
-    for( int i=0; i<nr_buttons; i++){
-      b[i]->setChecked( false );
-      b[i]->setEnabled( false );
-    }
-  }
-
+  return true;
 }
 
-
-void ButtonLayout::ALLClicked(){
-  // A call to this function pushes all the buttons in
-
-  int nr_buttons = buttonList.size();
-  for( int k=0; k< nr_buttons; k++ ){
-    if(b[k]->isEnabled()){
-      b[k]->setChecked(true);
-      buttonOn[k] = true;
-    }
-  }
-}
-
-
-void ButtonLayout::NONEClicked(){
-  // A call to this function pushes all the buttons out
-
-  int nr_buttons = buttonList.size();
-  for( int k=0; k< nr_buttons; k++ ){
-    b[k]->setChecked(false);
-    buttonOn[k]=false;
-  }
-}
-
-
-void ButtonLayout::DEFAULTClicked(){
-  // A call to this function sets the buttons in their default position
-
-  int nr_buttons = buttonList.size();
-  for( int k=0; k < nr_buttons; k++ ){
-    if( buttonList[k].Default && b[k]->isEnabled()){
-      b[k]->setChecked(true);
-      buttonOn[k]=true;
-    }
-    else{
-      b[k]->setChecked(false);
-      buttonOn[k]=false;
+void ButtonLayout::setButtonOn(const std::string& buttonName)
+{
+  const std::string buttonName_l = miutil::to_lower(buttonName);
+  for (size_t j = 0; j < button_infos_.size(); ++j) {
+    if (buttonName_l == miutil::to_lower(button_infos_[j].name)) {
+      togglebuttons_[j]->setChecked(true);
+      break;
     }
   }
 }
 
-
-int ButtonLayout::setButtonOn( std::string buttonName ){
-
-  int n = buttonList.size();
-
-  for( int j=0; j<n; j++){
-    if(miutil::to_lower(buttonName)==miutil::to_lower(buttonList[j].name)){
-      if(b[j]->isEnabled()){
-        b[j]->setChecked( true );
-        buttonOn[j]=true;
-      } else {
-        buttonOn[j]=true;
-      }
-      return j;
-    }
-  }
-
-  return -1;
-}
-
-
-void ButtonLayout::setButton( int tt ){
-
-  b[tt]->setChecked(true);
-  buttonOn[tt]=true;
-  groupClicked( tt );
-
-
-}
-
-
-
-
-void ButtonLayout::enableButtons(vector<bool> bArr){
-
-  unsigned int nr_buttons = buttonList.size();
-
-  if(bArr.size()!=nr_buttons) return;
-  for( unsigned int i=0; i < nr_buttons; i++ )
-    if( bArr[i] == true  ){
-      b[i]->setEnabled(true);
-      if(buttonOn[i]){
-        b[i]->setChecked(true);
-      }else{
-        b[i]->setChecked(false);
-      }
-    }
-}
-
-
-vector<std::string> ButtonLayout::getOKString(bool forLog) {
-
-  vector<std::string> str;
-  int nr_buttons = buttonList.size();
-
-  if(forLog){
-    for( int k=0; k < nr_buttons; k++ )
-      if( buttonOn[k] )
-        str.push_back(buttonList[k].name);
-  }else {
-    for( int k=0; k < nr_buttons; k++ )
-      if( b[k]->isChecked()  )
-        str.push_back(buttonList[k].name);
+std::vector<std::string> ButtonLayout::getOKString()
+{
+  std::vector<std::string> str;
+  for (size_t j = 0; j < button_infos_.size(); ++j) {
+    if (togglebuttons_[j]->isChecked())
+      str.push_back(button_infos_[j].name);
   }
   return str;
 }
 
-
-void ButtonLayout::setRightClicked(std::string name,bool on  )
-{
-  //  METLIBS_LOG_DEBUG("setRightClicked:"<<name);
-
-  int n = buttonList.size();
-
-  if(name=="ALL_PARAMS"){
-
-    for( int j=0; j<n; j++){
-      buttonRightOn[j] = on;
-      if(b[j]->isEnabled() && buttonOn[j]){
-      }
-    }
-  } else {
-    for( int j=0; j<n; j++){
-      if(name==buttonList[j].name){
-        buttonRightOn[j]=on;
-        if(b[j]->isEnabled() && buttonOn[j]){
-        }
-        return;
-      }
-    }
-  }
-}
-
-
 void ButtonLayout::rightButtonClicked(ToggleButton* butto  )
 {
-  //  METLIBS_LOG_DEBUG("rightButtonClicked");
-
-  unsigned int id = bgroup->id(butto);
-  if(buttonList.size() > id){
-    std::string name = buttonList[id].name;
-    if( !buttonOn[id] ) return;
-    emit rightClickedOn(name);
-  }
-
-}
-
-void ButtonLayout::groupClicked( int id )
-// This function is called when a button is clicked
-{
-  if(b[id]->isChecked() ){
-    buttonOn[id]=true;
-    emit inGroupClicked( id );
-  }
-  else{
-    buttonOn[id]=false;
-    emit outGroupClicked( id );
+  const int id = bgroup->id(butto);
+  if (id >= 0 && id < (int)button_infos_.size()) {
+    const std::string& name = button_infos_[id].name;
+    Q_EMIT rightClickedOn(name);
   }
 }

@@ -2,7 +2,7 @@
 
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -40,69 +40,107 @@
 // fields
 //--------------------------------------------------
 
-/**
-   \brief  detailed data for one variable
-*/
-struct FieldInfo {
-  std::string fieldName;
-  std::string groupName;
-  std::string standard_name;
-  std::string units;
-  std::vector<std::string>  vlevels;
-  std::vector<std::string> elevels; //(EPS clusters, EPS single runs etc.)
-  std::string default_vlevel;
-  std::string default_elevel;
-  std::string vcoord;
-  std::string ecoord;
-};
-/**
-   \brief GUI detailed data for one fieldgroup
-*/
-struct FieldGroupInfo {
-  std::string groupName;
-  bool plotDefinitions;
-  std::vector<std::string> fieldNames;
-  std::map<std::string,FieldInfo> fields;
-  FieldGroupInfo() : plotDefinitions(true) {}
+struct FieldPlotAxis
+{
+  std::string name;
+  std::vector<std::string> values;
+  int default_value_index;
+
+  FieldPlotAxis();
+  const std::string& default_value() const;
 };
 
+typedef std::shared_ptr<FieldPlotAxis> FieldPlotAxis_p;
+typedef std::shared_ptr<const FieldPlotAxis> FieldPlotAxis_cp;
+
 /**
-   \brief GUI data for one file/model group
+   \brief data for one plot/variable
 */
-struct FieldDialogInfo {
+struct FieldPlotInfo
+{
+  std::string fieldName;
+  std::string variableName;
   std::string groupName;
-  std::string groupType;
-  std::vector<std::string> modelNames;
+  std::string standard_name;
+
+  std::string units; // TODO should be one unit per component (for combined plots, like wind+temp)
+
+  FieldPlotAxis_cp time_axis;
+  FieldPlotAxis_cp vertical_axis;
+  FieldPlotAxis_cp realization_axis; //(EPS clusters, EPS single runs etc.)
+
+  const std::vector<std::string>& vlevels() const;
+  const std::vector<std::string>& elevels() const;
+  const std::string& default_vlevel() const;
+  const std::string& default_elevel() const;
+  const std::string& vcoord() const;
+  const std::string& ecoord() const;
 };
+typedef std::shared_ptr<const FieldPlotInfo> FieldPlotInfo_cp;
+typedef std::vector<FieldPlotInfo> FieldPlotInfo_v;
+
+/**
+   \brief data for one plot group
+*/
+struct FieldPlotGroupInfo
+{
+  FieldPlotInfo_v plots;
+  FieldPlotGroupInfo();
+  const std::string& groupName() const;
+};
+typedef std::vector<FieldPlotGroupInfo> FieldPlotGroupInfo_v;
+
+/**
+   \brief data for one model
+*/
+struct FieldModelInfo
+{
+  std::string modelName;
+  std::string setupInfo;
+  FieldModelInfo(const std::string& mn, const std::string& si);
+};
+typedef std::vector<FieldModelInfo> FieldModelInfo_v;
+
+/**
+   \brief data for one file/model group
+*/
+struct FieldModelGroupInfo
+{
+  std::string groupName;
+  enum { STANDARD_GROUP, ARCHIVE_GROUP } groupType;
+  FieldModelInfo_v models;
+};
+typedef std::vector<FieldModelGroupInfo> FieldModelGroupInfo_v;
 
 struct FieldRequest {
   std::string modelName;
-  std::string paramName;
-  std::string zaxis;;
-  std::string eaxis;;
-  std::string taxis;;
-  std::string plevel;
-  std::string elevel;
-  std::string grid;
-  std::string version;
   std::string refTime;
-  miutil::miTime ptime;
+  int refhour;
+  int refoffset;
+
+  std::string paramName;
+  bool standard_name;
+  bool predefinedPlot;
   std::string unit;
-  std::string palette;
+
+  std::string zaxis;
+  std::string plevel;
+  bool flightlevel;
+
+  std::string eaxis;
+  std::string elevel;
+
+  std::string taxis;
+  miutil::miTime ptime;
   int hourOffset;
   int minOffset;
   int time_tolerance;
-  int refhour;
-  int refoffset;
   std::string output_time;
   bool allTimeSteps;
-  bool standard_name;
-  bool plotDefinition;
-  bool checkSourceChanged;
-  bool flightlevel;
-  FieldRequest() : hourOffset(0), minOffset(0), time_tolerance(0), refhour(-1),
-      refoffset(0), allTimeSteps(false), standard_name(false),
-      plotDefinition(true), checkSourceChanged(true), flightlevel(false){}
+
+  std::string palette;
+
+  FieldRequest();
 };
 
 #endif

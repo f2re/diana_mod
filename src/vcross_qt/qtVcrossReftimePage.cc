@@ -7,7 +7,7 @@
 #include <QStringList>
 #include <QStringListModel>
 
-#include "vcross_reftimepage.ui.h"
+#include "ui_vcross_reftimepage.h"
 
 #define MILOGGER_CATEGORY "diana.VcrossAddPlotDialog"
 #include <miLogger/miLogging.h>
@@ -25,6 +25,10 @@ VcrossReftimePage::VcrossReftimePage(QWidget* parent)
       this, SLOT(checkComplete()));
   connect(ui->reftimeList, SIGNAL(activated(const QModelIndex&)),
       this, SLOT(listActivated()));
+}
+
+VcrossReftimePage::~VcrossReftimePage()
+{
 }
 
 void VcrossReftimePage::setManager(vcross::QtManager_p vm)

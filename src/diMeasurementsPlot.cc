@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,12 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diMeasurementsPlot.h"
 
 #include "diGLPainter.h"
+#include "diStaticPlot.h"
 
 #include <puTools/miStringFunctions.h>
 #include <diField/diField.h>
@@ -43,7 +42,6 @@
 #define MILOGGER_CATEGORY "diana.MeasurementsPlot"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
 
 MeasurementsPlot::MeasurementsPlot()
@@ -69,13 +67,12 @@ void MeasurementsPlot::clearXY()
   needReprojection = true;
 }
 
-
-void MeasurementsPlot::changeProjection()
+void MeasurementsPlot::changeProjection(const Area& mapArea, const Rectangle& /*plotSize*/, const diutil::PointI& /*physSize*/)
 {
   METLIBS_LOG_SCOPE();
-  if (oldProjection != getStaticPlot()->getMapArea().P()) {
+  if (oldProjection != mapArea.P()) {
     needReprojection = true;
-    oldProjection = getStaticPlot()->getMapArea().P();
+    oldProjection = mapArea.P();
   }
 }
 
@@ -95,28 +92,20 @@ void MeasurementsPlot::reproject()
   getStaticPlot()->GeoToMap(nlon, xpos, ypos);
 }
 
-void MeasurementsPlot::measurementsPos(const vector<string>& vstr)
+void MeasurementsPlot::measurementsPos(const std::vector<std::string>& vstr)
 {
   METLIBS_LOG_SCOPE();
 
-  int nvstr = vstr.size();
-  for(int k=0; k<nvstr; k++){
-    METLIBS_LOG_DEBUG(LOGVAL(vstr[k]));
-
-    const std::string& pin = vstr[k];
-    const vector<std::string> tokens = miutil::split_protected(pin, '"','"');
-    const int n = tokens.size();
-
-    for(int i=0; i<n; i++) {
-      const vector<std::string> stokens = miutil::split(tokens[i], 0, "=");
+  for (const std::string& pin : vstr) {
+    METLIBS_LOG_DEBUG(LOGVAL(pin));
+    for (const std::string& tok : miutil::split_protected(pin, '"', '"')) {
+      const std::vector<std::string> stokens = miutil::split(tok, 0, "=");
       if (stokens.empty())
         continue;
       const std::string key = miutil::to_lower(stokens[0]);
       if (stokens.size() == 1) {
         if (key == "clear") {
-          //          clearData();
-        }
-        else if (key == "delete"){
+        } else if (key == "delete") {
           lat.clear();
           lon.clear();
           clearXY();
@@ -124,7 +113,7 @@ void MeasurementsPlot::measurementsPos(const vector<string>& vstr)
       } else if (stokens.size() == 2) {
         const std::string value = miutil::to_lower(stokens[1]);
         if (key == "longitudelatitude" ||key == "latitudelongitude") {
-          const vector<std::string> ll = miutil::split(value, 0, ",");
+          const std::vector<std::string> ll = miutil::split(value, 0, ",");
           const int npos = ll.size()/2;
           if (key == "longitudelatitude" ) {
             for (int i=0; i<npos; i++) {
@@ -150,11 +139,16 @@ void MeasurementsPlot::measurementsPos(const vector<string>& vstr)
   }
 }
 
-void MeasurementsPlot::plot(DiGLPainter* gl, Plot::PlotOrder porder)
+std::string MeasurementsPlot::getEnabledStateKey() const
+{
+  return std::string();
+}
+
+void MeasurementsPlot::plot(DiGLPainter* gl, PlotOrder porder)
 {
   METLIBS_LOG_SCOPE();
 
-  if (!isEnabled() || porder != LINES)
+  if (!isEnabled() || porder != PO_LINES)
     return;
 
   if (needReprojection)

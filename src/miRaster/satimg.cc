@@ -1,9 +1,7 @@
 /*
   libmiRaster - met.no tiff interface
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -26,7 +24,6 @@
   License along with this library; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
-
 
 /* Changed by Lisbeth Bergholt 1999
  * RETURN VALUES:
@@ -57,311 +54,82 @@
  * AUTHOR: Oystein Godoy, DNMI, 05/05/1995, changed by LB
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "satimg.h"
-#include <tiffio.h>
-#include <iostream>
-#include <stdio.h>
-#include <stdlib.h>
-#include <math.h>
 
-#include <puTools/miStringFunctions.h>
+#include "diProjection.h"
 
-using namespace std;
+#define MILOGGER_CATEGORY "metno.satimg"
+#include "miLogger/miLogging.h"
+
 using namespace miutil;
 
-int satimg::MITIFF_read_diana(const std::string& infile, unsigned char *image[],
-    int nchan, int chan[], dihead &ginfo)
+static const float DEG_TO_RAD = M_PI / 180;
+static const float RAD_TO_DEG = 180 / M_PI;
+
+bool satimg::proj4_value(std::string& proj4, const std::string& key, double& value, bool remove_key)
 {
+  const size_t pos = proj4.find(key);
+  if (pos == std::string::npos)
+    return false;
 
-
-  int i,status,size;
-  int pal;
-  int compression = COMPRESSION_NONE;
-
-  TIFF *in;
-
-  ginfo.noofcl = 0;
-
-  // read header
-  pal = MITIFF_head_diana(infile,ginfo);
-  if(pal == -1)
-    return(-1);
-
-  if( nchan == 0 ){
-    return(1);
+  value = atof(proj4.c_str() + pos + key.size());
+  if (remove_key) {
+    size_t pos_end = proj4.find(" ", pos);
+    if (pos_end == std::string::npos)
+      pos_end = proj4.size() - 1; // proj4 cannot be not empty
+    proj4.erase(pos, pos_end - pos + 1);
   }
 
-  // Open TIFF files
-
-  in=TIFFOpen(infile.c_str(), "rc");
-  if (!in) {
-    printf(" This is no TIFF file! (2)\n");
-    return(-1);
-  }
-
-
-  // Read image data into matrix.
-  TIFFGetField(in, 256, &ginfo.xsize);
-  TIFFGetField(in, 257, &ginfo.ysize);
-  size = ginfo.xsize*ginfo.ysize;
-
-  /*
-   * Memory allocated for image data in this function (*image) is freed
-   * in function main process.
-   */
-  if (ginfo.zsize > MAXCHANNELS) {
-    printf("\n\tNOT ENOUGH POINTERS AVAILABLE TO HOLD DATA!\n");
-    TIFFClose(in);
-    return(-1);
-  }
-
-  for (i=0; i<nchan; i++) {
-    if(i!=0 || chan[0]!=0){ /*TIFFsetDirectory chrashes if chan[0]=0,why??*/
-      if (TIFFSetDirectory(in, chan[i]) == 0) {
-        TIFFClose(in);
-        return(-1);
-      }
-    }
-    image[i] = new unsigned char [size+1];
-    if (!image[i]) {
-      TIFFClose(in);
-      return(-1);
-    }
-
-    status = TIFFGetField(in, TIFFTAG_COMPRESSION, &compression);
-    if ( !status ) {
-      compression = COMPRESSION_NONE;
-    }
-
-    if ( compression == COMPRESSION_NONE ) {
-      status = TIFFReadRawStrip(in, 0, image[i], size);
-    } else {
-      status = TIFFReadEncodedStrip(in, 0, image[i], size);
-    }
-    if (status == -1) {
-      TIFFClose(in);
-      return(-1);
-    }
-  }
-
-  TIFFClose(in);
-
-  return(pal);
-
+  return true;
 }
 
+namespace {
+typedef unsigned short int usi;
 
-int satimg::MITIFF_head_diana(const std::string& infile, dihead &ginfo) {
-
-  int j,status;
-  TIFF *in;
-  short pmi;
-  unsigned short int *red, *green, *blue;
-  char *description;
-  char *description_o;
-  const std::string fieldname[FIELDS]={
-      "Satellite:",
-      "Date and Time:",
-      "SatDir:",
-      "Channels:",
-      "In this file:",
-      "Xsize:",
-      "Ysize:",
-      "Map projection:",
-      "Proj string:",
-      "TrueLat:",
-      "GridRot:",
-      "Xunit:",
-      "Yunit:",
-      "NPX:",
-      "NPY:",
-      "Ax:",
-      "Ay:",
-      "Bx:",
-      "By:",
-      "Calibration VIS:",
-      "Calibration IR:",
-      "Table_calibration:",
-      "COLOR INFO:",
-      "NWP INFO:"
-  };
-
-  ginfo.trueLat= 60.0;
-  ginfo.gridRot=  0.0;
-  ginfo.noofcl = 0;
-
-
-  // Open TIFF files and initialize IFD
-
-
-  in=TIFFOpen(infile.c_str(), "rc");
-  if (!in) {
-    printf(" This is no TIFF file! (2)\n");
-    return(-1);
-  }
-
-  //    Test whether this is a color palette image or not.
-  //    pmi= 3 : color palette
-
-  status = TIFFGetField(in, 262, &pmi);
-  if(pmi==3){
-
-    status = TIFFGetField(in, 320, &red, &green, &blue);
-    if (status != 1) {
-      TIFFClose(in);
-      return(2);
-    }
-    for (int i=0; i<256; i++) {
-      ginfo.cmap[0][i] = red[i];
-      ginfo.cmap[1][i] = green[i];
-      ginfo.cmap[2][i] = blue[i];
-    }
-  }
-
-  description_o = (char *) malloc(TIFFHEAD*sizeof(char));
-  if (!description_o) {
-    TIFFClose(in);
-    return(-1);
-  }
-  description = description_o;
-  TIFFGetField(in, 270, &description);
-  std::string desc_str(description);
-
-
-
-  // read all common fields
-
-  while(true){
-    //Find key word
-    int i= 0;
-    size_t nn = desc_str.npos;
-    while (nn==desc_str.npos && i<FIELDS) {
-      nn = desc_str.find(fieldname[i]);
-      i++;
-    }
-    if(i==FIELDS) break; //no key word found
-    i--;
-    nn += fieldname[i].size();
-    desc_str = desc_str.substr(nn,desc_str.size()-nn+1);
-    //find next key word
-    j= 0;
-    size_t mm = desc_str.npos;
-    while (mm==desc_str.npos && j<FIELDS) {
-      mm = desc_str.find(fieldname[j]);
-      j++;
-    }
-    std::string value;
-    if(j<FIELDS+1)
-      value = desc_str.substr(0,mm);
-    else
-      value = desc_str;
-
-    miutil::trim(value);
-    fillhead_diana(value, fieldname[i], ginfo);
-  }
-
-
-  free(description_o);
-  TIFFClose(in);
-
-  if(pmi==3)
-    return(2);
-  else
-    return(0);
-}
-
-/*
- * PURPOSE:
- * Fillhead extracts the standard information in the header.
- */
-int satimg::fillhead_diana(const std::string& str, const std::string& tag, dihead &ginfo) {
-
-  if (tag == "Satellite:")  ginfo.satellite = str;
-
-  else if (tag == "Date and Time:") {
-    //Format hour:min day/month-year
-    int hour,minute,day,month,year;
-    if(sscanf(str.c_str(), "%2d:%2d %2d/%2d-%4d", &hour,&minute,&day, &month,&year)!=5)
-      return 0;//invalid time
-    if( hour == 24 ){
-      hour = 0;
-      ginfo.time = miTime(year,month,day,hour,minute,0);
-      ginfo.time.addDay(1);
-    }
-    if( year == 0 ) year = 2000;
-    ginfo.time = miTime(year,month,day,hour,minute,0);
-  }
-
-  else if (tag =="Channels:")
-    ginfo.zsize = (unsigned short int) atoi(str.c_str());
-
-  else if (tag == "In this file:") ginfo.channel = str;
-
-  else if (tag == "Xsize:") ginfo.xsize = atoi(str.c_str());
-  else if (tag == "Ysize:") ginfo.ysize = atoi(str.c_str());
-  else if (tag == "Map projection:") ginfo.projection = str;
-  else if (tag == "Proj string:") ginfo.proj_string = str;
-  else if (tag == "TrueLat:") {
-    ginfo.trueLat= (float) atof(str.c_str());
-    if (miutil::contains(str, "S")) ginfo.trueLat *= -1.0;
-  }
-  else if (tag == "GridRot:") ginfo.gridRot= (float) atof(str.c_str());
-  else if (tag == "Bx:") ginfo.Bx = (float) atof(str.c_str());
-  else if (tag == "By:") ginfo.By = (float) atof(str.c_str());
-  else if (tag == "Ax:") ginfo.Ax = (float) atof(str.c_str());
-  else if (tag == "Ay:") ginfo.Ay = (float) atof(str.c_str());
-  else if (tag == "Calibration VIS:") ginfo.cal_vis = str;
-  else if (tag == "Calibration IR:")  ginfo.cal_ir  = str;
-  else if (tag == "Table_calibration:")  ginfo.cal_table.push_back(str);
-  else if (tag == "COLOR INFO:"){
-    vector<std::string> token = miutil::split(str, "\n",false);
-    int ntoken=token.size();
-    if(ntoken<3) return 1;
-    ginfo.name = token[0];
-    ginfo.noofcl = atoi(token[1].c_str());
-    if(ntoken-2<ginfo.noofcl) ginfo.noofcl = ntoken-2;
-    if(ntoken-2>ginfo.noofcl) ntoken = ginfo.noofcl+2;
-    for (int i=2; i<ntoken; i++)
-      ginfo.clname.push_back(token[i]);
-  }
-
-  return(0);
-}
-
-
-int satimg::day_night(const std::string& infile)
+// structs dto and ucs are used only by SatManager day_night, in a call to selalg
+struct dto
 {
+  usi ho; /* satellite hour */
+  usi mi; /* satellite minute */
+  usi dd; /* satellite day */
+  usi mm; /* satellite month */
+  usi yy; /* satellite year */
+};
 
-  dihead sinfo;
+struct ucs
+{
+  float corner_x[4]; //!< x => lon_deg
+  float corner_y[4]; //!< y => lat_deg
+};
 
-  if( MITIFF_head_diana(infile, sinfo)!= 0){
-    cerr <<" satimg: Error reading met.no/TIFF file:" << infile << endl;
-    return -1;
+short selalg(const dto& d, const ucs& upos, const float& hmax, const float& hmin);
+} // namespace
+
+
+int satimg::day_night(const dihead& sinfo)
+{
+  ucs upos;
+  unsigned int countx = 0, county = 0;
+  for (int i = 0; i < 4; i++) {
+    upos.corner_x[i] = sinfo.Bx + sinfo.Ax * countx;
+    upos.corner_y[i] = sinfo.By + sinfo.Ay * county;
+
+    countx += sinfo.xsize;
+    if (countx > sinfo.xsize) {
+      countx = 0;
+      county += sinfo.ysize;
+    }
   }
-  ;
+  sinfo.projection.convertToGeographic(4, upos.corner_x, upos.corner_y);
 
-
-  struct ucs upos;
   struct dto d;
-  upos.Ax = sinfo.Ax;
-  upos.Ay = sinfo.Ay;
-  upos.Bx = sinfo.Bx;
-  upos.By = sinfo.By;
-  upos.iw = sinfo.xsize;
-  upos.ih = sinfo.ysize;
   d.ho = sinfo.time.hour();
   d.mi = sinfo.time.min();
   d.dd = sinfo.time.day();
   d.mm = sinfo.time.month();
   d.yy = sinfo.time.year();
 
-  int aa = selalg(d, upos, 5., -2.); //Why 5 and -2? From satsplit.c
-
-  return aa;
+  return selalg(d, upos, 5., -2.); // Why 5 and -2? From satsplit.c
 }
 
 /*
@@ -375,26 +143,28 @@ int satimg::day_night(const std::string& infile)
  * Returns the Julian Day.
  */
 
+static const unsigned short int days_after_month[12] = {
+  31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365
+};
 
-int satimg::JulianDay(usi yy, usi mm, usi dd) {
-  static unsigned short int daytab[2][13]=
-  {{0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31},
-      {0, 31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31}};
-  unsigned short int i, leap;
-  int dn;
+int satimg::JulianDay(usi yy, usi mm, usi dd)
+{
+  int dn = dd;
+  if (mm >= 2 && mm < 12) {
+    const int index = mm - 1 /* previous month */ - 1 /* 0-based */;
+    dn += days_after_month[index];
 
-  leap = 0;
-  if (yy%4 == 0 && yy%100 != 0 || yy%400 == 0) leap=1;
+    if (mm >= 3) {
+      const bool is_leap = ((yy%4 == 0 && yy%100 != 0) || yy%400 == 0);
+      if (is_leap)
+        dn += 1;
+    }
+  }
 
-  dn = (int) dd;
-  for (i=1; i<mm; i++)
-  {dn += (int) daytab[leap][i];}
-
-  return(dn);
+  return dn;
 }
 
-
-
+namespace {
 /*
  * NAME:
  * selalg
@@ -410,83 +180,34 @@ int satimg::JulianDay(usi yy, usi mm, usi dd) {
  * Oystein Godoy, met.no/FOU, 06/10/1998
  * Selection conditions changed. Error in nighttime test removed.
  */
+short selalg(const dto& d, const ucs& upos, const float& hmax, const float& hmin)
+{
+  float max = 0, min = 0;
 
+  // Decode day and time information for use in formulas.
+  const float daynr = satimg::JulianDay(d.yy, d.mm, d.dd);
+  const float gmttime = d.ho + d.mi / 60.0;
 
-short satimg::selalg(const dto& d, const ucs& upos, const float& hmax, const float& hmin) {
+  const float theta0 = (2 * M_PI * daynr) / 365;
+  const float inclination = 0.006918 - (0.399912 * cos(theta0)) + (0.070257 * sin(theta0)) - (0.006758 * cos(2 * theta0)) + (0.000907 * sin(2 * theta0)) -
+                            (0.002697 * cos(3 * theta0)) + (0.001480 * sin(3 * theta0));
 
-  int i, countx, county, overcompensated[2];
-  int size;
-  float inclination, hourangle, coszenith, sunh, xval, yval;
-  float max = 0., min = 0.;
-  float northings,  eastings,  latitude,  longitude;
-  float DistPolEkv, daynr, gmttime;
-  float Pi = 3.141592654;
-  float TrueScaleLat = 60.;
-  float CentralMer = 0.;
-  float theta0, lat;
-  double radian, Rp, TrueLatRad;
+  for (int i = 0; i < 4; i++) {
+    const float lon_deg = upos.corner_x[i];
+    const float lat_deg = upos.corner_y[i], lat_rad = lat_deg * DEG_TO_RAD;
 
-  radian = Pi/180.;
-  TrueLatRad = TrueScaleLat*radian;
-  DistPolEkv = 6378.*(1.+sin(TrueLatRad));
-  size = upos.iw*upos.ih;
+    // Estimates zenith angle in the pixel
+    const float lat = gmttime + lon_deg * 0.0667;
+    const float hourangle = std::abs(lat - 12.) * 0.2618;
 
-  /*
-   * Decode day and time information for use in formulas.
-   */
-  daynr = (float) JulianDay((int) d.yy, (int) d.mm, (int) d.dd);
-  gmttime = (float) d.ho+((float) d.mi/60.);
-
-  theta0 = (2*Pi*daynr)/365;
-  inclination = 0.006918-(0.399912*cos(theta0))+(0.070257*sin(theta0))
-  -(0.006758*cos(2*theta0))+(0.000907*sin(2*theta0))
-  -(0.002697*cos(3*theta0))+(0.001480*sin(3*theta0));
-
-  for (i = 0; i < 2; i++) {
-    overcompensated[i] = 0;
-  }
-
-  /*
-   Estimates latitude and longitude for the corner pixels.
-   */
-  countx = 0;
-  county = 0;
-  for (i = 0; i < 4; i++) {
-    xval = upos.Bx + upos.Ax*((float) countx + 0.5);
-    yval = upos.By - fabsf(upos.Ay)*((float) county + 0.5);
-
-    countx += upos.iw;
-    if (countx > upos.iw) {
-      countx = 0;
-      county += upos.ih;
-    }
-    northings = yval;
-    eastings  = xval;
-
-    Rp = pow(double(eastings*eastings + northings*northings),0.5);
-
-    latitude = 90.-(1./radian)*atan(Rp/DistPolEkv)*2.;
-    longitude = CentralMer+(1./radian)*atan2(eastings,-northings);
-
-    latitude=latitude*radian;
-    longitude=longitude*radian;
-
-    /*
-     * Estimates zenith angle in the pixel.
-     */
-    lat = gmttime+((longitude/radian)*0.0667);
-    hourangle = fabsf(lat-12.)*0.2618;
-
-    coszenith = (cos(latitude)*cos(hourangle)*cos(inclination)) +
-    (sin(latitude)*sin(inclination));
-    sunh = 90.-(acosf(coszenith)/radian);
+    const float coszenith = (cos(lat_rad) * cos(hourangle) * cos(inclination)) + (sin(lat_rad) * sin(inclination));
+    const float sunh = 90. - acosf(coszenith) * RAD_TO_DEG;
 
     if (sunh < min) {
       min = sunh;
     } else if ( sunh > max) {
       max = sunh;
     }
-
   }
 
   /*
@@ -502,14 +223,11 @@ short satimg::selalg(const dto& d, const ucs& upos, const float& hmax, const flo
    2= daytime algorithm.
    */
   if (max > hmax && fabs(max) > (fabs(min)+hmax)) {
-    return(2);
+    return 2;
   } else if (min < hmin && fabs(min) > (fabs(max)+hmin)) {
-    return(1);
+    return 1;
   } else {
-    return(0);
+    return 0;
   }
-  return(0);
 }
-
-
-
+} // namespace

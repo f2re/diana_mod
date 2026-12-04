@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,235 +27,209 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtMainWindow.h"
 
-#include "qtTimeSlider.h"
-#include "qtTimeControl.h"
-#include "qtTimeStepSpinbox.h"
+#include "qtAddtoMenu.h"
+#include "qtAnnotationDialog.h"
+#include "qtBrowserBox.h"
+#include "qtDataDialog.h"
+#include "qtEditDialog.h"
+#include "qtFieldDialog.h"
+#include "qtFieldDialogData.h"
+#include "qtImageGallery.h"
+#include "qtMainUiEventHandler.h"
+#include "qtMapDialog.h"
+#include "qtMeasurementsDialog.h"
+#include "qtObjectDialog.h"
+#include "qtObsDialog.h"
+#include "qtQuickMenu.h"
+#include "qtSatDialog.h"
+#include "qtSatDialogData.h"
+#include "qtSetupDialog.h"
+#include "qtShowSatValues.h"
+#include "qtSpectrumWindow.h"
+#include "qtStationDialog.h"
 #include "qtStatusGeopos.h"
 #include "qtStatusPlotButtons.h"
-#include "qtShowSatValues.h"
 #include "qtTextDialog.h"
-#include "qtImageGallery.h"
+#include "qtTextView.h"
+#include "qtTimeNavigator.h"
+#include "qtTrajectoryDialog.h"
 #include "qtUtility.h"
 #include "qtWorkArea.h"
-#include "qtVprofWindow.h"
-#include "qtSpectrumWindow.h"
-#include "qtDataDialog.h"
-#include "qtQuickMenu.h"
-#include "qtObsDialog.h"
-#include "qtSatDialog.h"
-#include "qtStationDialog.h"
-#include "qtMapDialog.h"
-#include "qtFieldDialog.h"
-#include "qtEditDialog.h"
-#include "qtObjectDialog.h"
-#include "qtTrajectoryDialog.h"
-#include "qtMeasurementsDialog.h"
-#include "qtSetupDialog.h"
-#include "qtPrintManager.h"
-#include "qtBrowserBox.h"
-#include "qtAddtoMenu.h"
-#include "qtUffdaDialog.h"
-#include "qtAnnotationDialog.h"
-#include "qtTextView.h"
-#include "qtMailDialog.h"
 
 #include "diBuild.h"
 #include "diController.h"
 #include "diEditItemManager.h"
-#include "diPaintGLPainter.h"
-#include "diPrintOptions.h"
+#include "diLabelPlotCommand.h"
 #include "diLocalSetupParser.h"
-#include "diStationManager.h"
-#include "diStationPlot.h"
 #include "diLocationData.h"
 #include "diLogFile.h"
+#include "diMainPaintable.h"
+#include "diPaintGLPainter.h"
+#include "diStationManager.h"
+#include "diStationPlot.h"
+#include "miSetupParser.h"
 
+#include "util/misc_util.h"
+#include "util/qstring_util.h"
+#include "util/string_util.h"
 #include "vcross_qt/qtVcrossInterface.h"
+#include "vprof/qtVprofWindow.h"
 #include "wmsclient/WebMapDialog.h"
 #include "wmsclient/WebMapManager.h"
 
+#include "export/DianaImageSource.h"
+#include "export/PrinterDialog.h"
+#include "export/qtExportImageDialog.h"
+
 #include <qUtilities/qtHelpDialog.h>
 
-#include <coserver/ClientButton.h>
+#include <coserver/ClientSelection.h>
 #include <coserver/miMessage.h>
 #include <coserver/QLetterCommands.h>
 
 #include <puDatatypes/miCoordinates.h>
 
-#include <puTools/miSetupParser.h>
+#include <puTools/miStringFunctions.h>
+
+#include <puCtools/stat.h>
 
 #include <QAction>
 #include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDesktopWidget>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFocusEvent>
 #include <QFontDialog>
 #include <QFrame>
 #include <QIcon>
 #include <QLabel>
+#include <QLayout>
+#include <QList>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPixmap>
-#include <QPrintDialog>
-#include <QPrinter>
-#include <QProgressDialog>
 #include <QShortcut>
 #include <QStatusBar>
-#include <QSvgGenerator>
-#include <QTimerEvent>
+#include <QStringList>
 #include <QToolBar>
 #include <QToolButton>
+#include <QToolTip>
 #include <QUrl>
 #include <QWhatsThis>
 
-#include "qtMainWindow.h"
-#include "qtWorkArea.h"
-#include "qtVprofWindow.h"
-#include "vcross_qt/qtVcrossInterface.h"
-#include "qtSpectrumWindow.h"
-#include "diController.h"
-#include "diPrintOptions.h"
-#include "diLocalSetupParser.h"
-#include "diStationManager.h"
-#include "diStationPlot.h"
-#include "diLocationData.h"
-#include "diLogFile.h"
-
-#include "qtDataDialog.h"
-#include "qtQuickMenu.h"
-#include "qtObsDialog.h"
-#include "qtSatDialog.h"
-#include "qtStationDialog.h"
-#include "qtMapDialog.h"
-#include "qtFieldDialog.h"
-#include "qtEditDialog.h"
-#include "qtObjectDialog.h"
-#include "qtTrajectoryDialog.h"
-#include "qtMeasurementsDialog.h"
-#include "qUtilities/qtHelpDialog.h"
-#include "qtSetupDialog.h"
-#include "qtPrintManager.h"
-#include "qtBrowserBox.h"
-#include "qtAddtoMenu.h"
-#include "qtUffdaDialog.h"
-#include "qtAnnotationDialog.h"
-#include <coserver/ClientButton.h>
-#include "qtTextView.h"
-#include <coserver/miMessage.h>
-#include <coserver/QLetterCommands.h>
-#include <puDatatypes/miCoordinates.h>
-#include <QErrorMessage>
-
-#include <boost/algorithm/string.hpp>
+#include <boost/algorithm/string/classification.hpp>
 #include <boost/algorithm/string/split.hpp>
-
-#include <sys/types.h>
-#include <sys/time.h>
 
 #include <fstream>
 #include <iomanip>
-
-#include <diField/diFieldManager.h>
+#include <sstream>
 
 #include "EditItems/drawingdialog.h"
 #include "EditItems/kml.h"
 #include "EditItems/toolbar.h"
 
 #define MILOGGER_CATEGORY "diana.MainWindow"
-#include <miLogger/miLogging.h>
+#include <qUtilities/miLoggingQt.h>
 
+#include <Tool_32_draw.xpm>
+#include <autoupdate_off.xpm>
+#include <autoupdate_on.xpm>
+#include <autoupdate_warn.xpm>
+#include <balloon.xpm>
 #include <diana_icon.xpm>
-#include <pick.xpm>
+#include <drawing.xpm>
 #include <earth3.xpm>
-//#include <fileprint.xpm>
-//#include <question.xpm>
-#include <forover.xpm>
-#include <bakover.xpm>
-#include <start.xpm>
-#include <stopp.xpm>
-#include <slutt.xpm>
-#include <thumbs_up.xpm>
-#include <thumbs_down.xpm>
-#include <loop.xpm>
+#include <editdrawing.xpm>
+#include <felt.xpm>
+#include <front.xpm>
+#include <idnumDown.xpm>
+#include <idnumUp.xpm>
+#include <info.xpm>
+#include <levelDown.xpm>
+#include <levelUp.xpm>
+#include <pick.xpm>
+#include <ruler.xpm>
+#include <sat.xpm>
+#include <spectrum.xpm>
+#include <station.xpm>
 #include <synop.xpm>
 #include <synop_red.xpm>
-#include <felt.xpm>
-#include <Tool_32_draw.xpm>
-#include <sat.xpm>
-#include <station.xpm>
-#include <clock.xpm>
-#include <levelUp.xpm>
-#include <levelDown.xpm>
-#include <idnumUp.xpm>
-#include <idnumDown.xpm>
-#include <front.xpm>
-#include <balloon.xpm>
-#include <vcross.xpm>
-#include <spectrum.xpm>
+#include <thumbs_down.xpm>
+#include <thumbs_up.xpm>
 #include <traj.xpm>
-#include <ruler.xpm>
-#include <info.xpm>
-#include <autoupdate.xpm>
-#include <drawing.xpm>
-#include <editdrawing.xpm>
+#include <vcross.xpm>
 
+#define DIANA_RESTORE_DIALOG_POSITIONS
 //#define DISABLE_VPROF 1
 //#define DISABLE_VCROSS 1
 //#define DISABLE_WAVESPEC 1
 
-using namespace std;
 
 DianaMainWindow *DianaMainWindow::self = 0;
 
-DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
-  : QMainWindow(),
-    push_command(true),browsing(false),
-    markTrajPos(false), markMeasurementsPos(false), vpWindow(0)
-  , vcInterface(0)
-  , vcrossEditManagerConnected(false)
-  , spWindow(0), contr(co)
-  , timeron(0),timeout_ms(100),timeloop(false),showelem(true), autoselect(false)
+DianaMainWindow::DianaMainWindow(Controller* co, const QString& instancename)
+    : QMainWindow()
+    , browsing(false)
+    , markTrajPos(false)
+    , markMeasurementsPos(false)
+    , vpWindow(0)
+    , vcrossEditManagerConnected(false)
+    , spWindow(0)
+    , exportImageDialog_(0)
+    , pluginB(0)
+    , contr(co)
+    , showelem(true)
+    , autoselect(false)
+    , handlingTimeMessage(false)
 {
   METLIBS_LOG_SCOPE();
 
   setWindowIcon(QIcon(QPixmap(diana_icon_xpm)));
-  setWindowTitle(tr(dianaTitle.c_str()));
 
   self = this;
+
+  createHelpDialog();
+
+  timeNavigator = new TimeNavigator(this);
+  connect(timeNavigator, &TimeNavigator::timeSelected, this, &DianaMainWindow::setPlotTime);
+
+  addStandardDialog(fm = new FieldDialog(this, new DianaFieldDialogData(contr->getFieldPlotManager())));
+  addStandardDialog(om = new ObsDialog(this, contr));
+  addStandardDialog(sm = new SatDialog(new DianaSatDialogData(contr->getSatelliteManager()), this));
+  addStandardDialog(stm = new StationDialog(this, contr));
+  addStandardDialog(objm = new ObjectDialog(this, contr));
+  connect(timeNavigator, &TimeNavigator::lastStep, om, &ObsDialog::updateTimes);
+  connect(timeNavigator, &TimeNavigator::lastStep, sm, &SatDialog::updateTimes);
+  connect(timeNavigator, &TimeNavigator::lastStep, objm, &ObjectDialog::updateTimes);
+  connect(timeNavigator, &TimeNavigator::lastStep, this, &DianaMainWindow::checkAutoUpdate);
 
   //-------- The Actions ---------------------------------
 
   // file ========================
   // --------------------------------------------------------------------
-  fileSavePictAction = new QAction( tr("&Save picture..."),this );
+  QAction* fileSavePictAction = new QAction(tr("&Export image/movie..."), this);
+  fileSavePictAction->setShortcut(tr("Ctrl+Shift+P"));
   connect( fileSavePictAction, SIGNAL( triggered() ) , SLOT( saveraster() ) );
   // --------------------------------------------------------------------
-  emailPictureAction = new QAction( tr("&Email picture..."),this );
-  connect( emailPictureAction, SIGNAL( triggered() ) , SLOT( emailPicture() ) );
-  // --------------------------------------------------------------------
-  saveAnimationAction = new QAction( tr("Save &animation..."),this );
-  connect( saveAnimationAction, SIGNAL( triggered() ) , SLOT( saveAnimation() ) );
-  // --------------------------------------------------------------------
-  filePrintAction = new QAction( tr("&Print..."),this );
+  QAction* filePrintAction = new QAction(tr("&Print..."), this);
   filePrintAction->setShortcut(Qt::CTRL+Qt::Key_P);
   connect( filePrintAction, SIGNAL( triggered() ) , SLOT( hardcopy() ) );
   // --------------------------------------------------------------------
-  filePrintPreviewAction = new QAction( tr("Print pre&view..."),this );
+  QAction* filePrintPreviewAction = new QAction(tr("Print pre&view..."), this);
   connect( filePrintPreviewAction, SIGNAL( triggered() ) , SLOT( previewHardcopy() ) );
   // --------------------------------------------------------------------
-  readSetupAction = new QAction( tr("Read setupfile"),this );
-  connect( readSetupAction, SIGNAL( triggered() ) , SLOT( parseSetup() ) );
+  QAction* readSetupAction = new QAction(tr("Read setupfile"), this);
+  connect(readSetupAction, &QAction::triggered, this, &DianaMainWindow::parseSetup);
   // --------------------------------------------------------------------
-  fileQuitAction = new QAction( tr("&Quit..."), this );
+  QAction* fileQuitAction = new QAction(tr("&Quit..."), this);
   fileQuitAction->setShortcut(Qt::CTRL+Qt::Key_Q);
   fileQuitAction->setShortcutContext(Qt::ApplicationShortcut);
   connect( fileQuitAction, SIGNAL( triggered() ) , SLOT( filequit() ) );
@@ -274,7 +248,6 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   optAutoElementAction = new QAction( tr("&Automatic element choice"), this );
   optAutoElementAction->setShortcut(Qt::Key_Space);
   optAutoElementAction->setCheckable(true);
-  connect( optAutoElementAction, SIGNAL( triggered() ), SLOT( autoElement() ) );
   // --------------------------------------------------------------------
   optAnnotationAction = new QAction( tr("A&nnotations"), this );
   optAnnotationAction->setCheckable(true);
@@ -290,28 +263,28 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   // show ======================
   // --------------------------------------------------------------------
-  showResetAreaAction = new QAction(QIcon( QPixmap(thumbs_up_xpm)),tr("Reset area and replot"), this );
+  QAction* showResetAreaAction = new QAction(QIcon(QPixmap(thumbs_up_xpm)), tr("Reset area and replot"), this);
   showResetAreaAction->setIconVisibleInMenu(true);
   connect( showResetAreaAction, SIGNAL( triggered() ) ,  SLOT( resetArea() ) );
   //----------------------------------------------------------------------
-  showResetAllAction = new QAction( QIcon(QPixmap(thumbs_down_xpm)),tr("Reset all"), this );
+  QAction* showResetAllAction = new QAction(QIcon(QPixmap(thumbs_down_xpm)), tr("Reset all"), this);
   showResetAllAction->setIconVisibleInMenu(true);
   connect( showResetAllAction, SIGNAL( triggered() ) ,  SLOT( resetAll() ) );
   // --------------------------------------------------------------------
-  showApplyAction = new QAction( tr("&Apply plot"), this );
+  QAction* showApplyAction = new QAction(tr("&Apply plot"), this);
   showApplyAction->setShortcut(Qt::CTRL+Qt::Key_U);
   connect( showApplyAction, SIGNAL( triggered() ) ,  SLOT( MenuOK() ) );
   // --------------------------------------------------------------------
-  showAddQuickAction = new QAction( tr("Add to q&uickmenu"), this );
+  QAction* showAddQuickAction = new QAction(tr("Add to q&uickmenu"), this);
   showAddQuickAction->setShortcutContext(Qt::ApplicationShortcut);
   showAddQuickAction->setShortcut(Qt::Key_F9);
   connect( showAddQuickAction, SIGNAL( triggered() ) ,  SLOT( addToMenu() ) );
   // --------------------------------------------------------------------
-  showPrevPlotAction = new QAction( tr("P&revious plot"), this );
+  QAction* showPrevPlotAction = new QAction(tr("P&revious plot"), this);
   showPrevPlotAction->setShortcut(Qt::Key_F10);
   connect( showPrevPlotAction, SIGNAL( triggered() ) ,  SLOT( prevHPlot() ) );
   // --------------------------------------------------------------------
-  showNextPlotAction = new QAction( tr("&Next plot"), this );
+  QAction* showNextPlotAction = new QAction(tr("&Next plot"), this);
   showNextPlotAction->setShortcut(Qt::Key_F11);
   connect( showNextPlotAction, SIGNAL( triggered() ) ,  SLOT( nextHPlot() ) );
   // --------------------------------------------------------------------
@@ -334,41 +307,11 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showMapDialogAction->setIconVisibleInMenu(true);
   connect( showMapDialogAction, SIGNAL( triggered() ) ,  SLOT( mapMenu() ) );
   // --------------------------------------------------------------------
-  showFieldDialogAction = new QAction( QIcon(QPixmap(felt_xpm )),tr("&Fields"), this );
-  showFieldDialogAction->setShortcut(Qt::ALT+Qt::Key_F);
-  showFieldDialogAction->setCheckable(true);
-  showFieldDialogAction->setIconVisibleInMenu(true);
-  connect( showFieldDialogAction, SIGNAL( triggered() ) ,  SLOT( fieldMenu() ) );
-  // --------------------------------------------------------------------
-  showObsDialogAction = new QAction( QIcon(QPixmap(synop_xpm )),tr("&Observations"), this );
-  showObsDialogAction->setShortcut(Qt::ALT+Qt::Key_O);
-  showObsDialogAction->setCheckable(true);
-  showObsDialogAction->setIconVisibleInMenu(true);
-  connect( showObsDialogAction, SIGNAL( triggered() ) ,  SLOT( obsMenu() ) );
-  // --------------------------------------------------------------------
-  showSatDialogAction = new QAction( QIcon(QPixmap(sat_xpm )),tr("&Satellites and Radar"), this );
-  showSatDialogAction->setShortcut(Qt::ALT+Qt::Key_S);
-  showSatDialogAction->setCheckable(true);
-  showSatDialogAction->setIconVisibleInMenu(true);
-  connect( showSatDialogAction, SIGNAL( triggered() ) ,  SLOT( satMenu() ) );
-  // --------------------------------------------------------------------
-  showStationDialogAction = new QAction( QIcon(QPixmap(station_xpm )),tr("Toggle Stations"), this );
-  showStationDialogAction->setShortcut(Qt::ALT+Qt::Key_A);
-  showStationDialogAction->setCheckable(true);
-  showStationDialogAction->setIconVisibleInMenu(true);
-  connect( showStationDialogAction, SIGNAL( triggered() ) ,  SLOT( stationMenu() ) );
-  // --------------------------------------------------------------------
   showEditDialogAction = new QAction( QPixmap(editmode_xpm ),tr("&Product Editing"), this );
   showEditDialogAction->setShortcut(Qt::ALT+Qt::Key_E);
   showEditDialogAction->setCheckable(true);
   showEditDialogAction->setIconVisibleInMenu(true);
   connect( showEditDialogAction, SIGNAL( triggered() ) ,  SLOT( editMenu() ) );
-  // --------------------------------------------------------------------
-  showObjectDialogAction = new QAction( QIcon(QPixmap(front_xpm )),tr("O&bjects"), this );
-  showObjectDialogAction->setShortcut(Qt::ALT+Qt::Key_J);
-  showObjectDialogAction->setCheckable(true);
-  showObjectDialogAction->setIconVisibleInMenu(true);
-  connect( showObjectDialogAction, SIGNAL( triggered() ) ,  SLOT( objMenu() ) );
   // --------------------------------------------------------------------
   showTrajecDialogAction = new QAction( QIcon(QPixmap( traj_xpm)),tr("&Trajectories"), this );
   showTrajecDialogAction->setShortcut(Qt::ALT+Qt::Key_T);
@@ -382,7 +325,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showAnnotationDialogAction->setIconVisibleInMenu(true);
   connect( showAnnotationDialogAction, SIGNAL( triggered() ) ,  SLOT( AnnotationMenu() ) );
   // --------------------------------------------------------------------
-  showProfilesDialogAction = new QAction( QIcon(QPixmap(balloon_xpm )),tr("&Vertical Profiles"), this );
+  QAction* showProfilesDialogAction = new QAction(QIcon(QPixmap(balloon_xpm)), tr("&Vertical Profiles"), this);
   showProfilesDialogAction->setIconVisibleInMenu(true);
 #ifndef DISABLE_VPROF
   showProfilesDialogAction->setShortcut(Qt::ALT+Qt::Key_V);
@@ -392,7 +335,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showProfilesDialogAction->setEnabled(false);
 #endif
   // --------------------------------------------------------------------
-  showCrossSectionDialogAction = new QAction(QIcon( QPixmap(vcross_xpm )),tr("Vertical &Cross sections"), this );
+  QAction* showCrossSectionDialogAction = new QAction(QIcon(QPixmap(vcross_xpm)), tr("Vertical &Cross sections"), this);
   showCrossSectionDialogAction->setIconVisibleInMenu(true);
 #ifndef DISABLE_VCROSS
   showCrossSectionDialogAction->setShortcut(Qt::ALT+Qt::Key_C);
@@ -402,7 +345,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showCrossSectionDialogAction->setEnabled(false);
 #endif
   // --------------------------------------------------------------------
-  showWaveSpectrumDialogAction = new QAction(QIcon( QPixmap(spectrum_xpm )),tr("&Wave spectra"), this );
+  QAction* showWaveSpectrumDialogAction = new QAction(QIcon(QPixmap(spectrum_xpm)), tr("&Wave spectra"), this);
   showWaveSpectrumDialogAction->setIconVisibleInMenu(true);
 #ifndef DISABLE_WAVESPEC
   showWaveSpectrumDialogAction->setShortcut(Qt::ALT+Qt::Key_W);
@@ -413,107 +356,48 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 #endif
 
   // --------------------------------------------------------------------
-  zoomOutAction = new QAction( tr("Zoom out"), this );
+  QAction* zoomOutAction = new QAction(tr("Zoom out"), this);
   zoomOutAction->setVisible(false);
   connect( zoomOutAction, SIGNAL( triggered() ), SLOT( zoomOut() ) );
-  // --------------------------------------------------------------------
-  showUffdaDialogAction = new QAction( tr("&Uffda Service"), this );
-  showUffdaDialogAction->setShortcut(Qt::ALT+Qt::Key_U);
-  showUffdaDialogAction->setCheckable(true);
-  connect( showUffdaDialogAction, SIGNAL( triggered() ), SLOT( uffMenu() ) );
   // --------------------------------------------------------------------
   showMeasurementsDialogAction = new QAction( QPixmap( ruler),tr("&Measurements"), this );
   showMeasurementsDialogAction->setShortcut(Qt::ALT+Qt::Key_M);
   showMeasurementsDialogAction->setCheckable(true);
   connect( showMeasurementsDialogAction, SIGNAL( triggered() ) ,  SLOT( measurementsMenu() ) );
   // ----------------------------------------------------------------
-  //uffdaAction = new QShortcut(Qt::CTRL+Qt::Key_X,this );
-  //connect( uffdaAction, SIGNAL( activated() ), SLOT( showUffda() ) );
-  // ----------------------------------------------------------------
-
-  toggleEditDrawingModeAction = new QAction( tr("Edit Drawing Mode"), this );
+  QAction* toggleEditDrawingModeAction = new QAction(tr("Edit Drawing Mode"), this);
   toggleEditDrawingModeAction->setShortcut(Qt::CTRL+Qt::Key_B);
   connect(toggleEditDrawingModeAction, SIGNAL(triggered()), SLOT(toggleEditDrawingMode()));
 
   // help ======================
   // --------------------------------------------------------------------
-  helpDocAction = new QAction( tr("Documentation"), this );
+  QAction* helpDocAction = new QAction(tr("Documentation"), this);
   helpDocAction->setShortcutContext(Qt::ApplicationShortcut);
   helpDocAction->setShortcut(Qt::Key_F1);
   helpDocAction->setCheckable(false);
   connect( helpDocAction, SIGNAL( triggered() ) ,  SLOT( showHelp() ) );
   // --------------------------------------------------------------------
-  helpAccelAction = new QAction( tr("&Accelerators"), this );
+  QAction* helpAccelAction = new QAction(tr("&Accelerators"), this);
   helpAccelAction->setCheckable(false);
   connect( helpAccelAction, SIGNAL( triggered() ) ,  SLOT( showAccels() ) );
   // --------------------------------------------------------------------
-  helpNewsAction = new QAction( tr("&News"), this );
+  QAction* helpNewsAction = new QAction(tr("&News"), this);
   helpNewsAction->setCheckable(false);
   connect( helpNewsAction, SIGNAL( triggered() ) ,  SLOT( showNews() ) );
   // --------------------------------------------------------------------
-  helpTestAction = new QAction( tr("Test &results"), this );
+  QAction* helpTestAction = new QAction(tr("Test &results"), this);
   helpTestAction->setCheckable(false);
   connect( helpTestAction, SIGNAL( triggered() ) ,  SLOT( showUrl() ) );
   // --------------------------------------------------------------------
-  helpAboutAction = new QAction( tr("About Diana"), this );
+  QAction* helpAboutAction = new QAction(tr("About Diana"), this);
   helpAboutAction->setCheckable(false);
   connect( helpAboutAction, SIGNAL( triggered() ) ,  SLOT( about() ) );
   // --------------------------------------------------------------------
 
 
-  // timecommands ======================
-  // --------------------------------------------------------------------
-  timeBackwardAction = new QAction(QIcon( QPixmap(start_xpm )),tr("Run Backwards"), this);
-  timeBackwardAction->setShortcutContext(Qt::ApplicationShortcut);
-  timeBackwardAction->setShortcut(Qt::SHIFT+Qt::CTRL+Qt::Key_Left);
-  timeBackwardAction->setCheckable(true);
-  timeBackwardAction->setIconVisibleInMenu(true);
-  connect( timeBackwardAction, SIGNAL( triggered() ) ,  SLOT( animationBack() ) );
-  // --------------------------------------------------------------------
-  timeForewardAction = new QAction(QIcon( QPixmap(slutt_xpm )),tr("Run Forewards"), this );
-  timeForewardAction->setShortcutContext(Qt::ApplicationShortcut);
-  timeForewardAction->setShortcut(Qt::SHIFT+Qt::CTRL+Qt::Key_Right);
-  timeForewardAction->setCheckable(true);
-  timeForewardAction->setIconVisibleInMenu(true);
-  connect( timeForewardAction, SIGNAL( triggered() ) ,  SLOT( animation() ) );
-  // --------------------------------------------------------------------
-  timeStepBackwardAction = new QAction(QIcon( QPixmap(bakover_xpm )),tr("Step Backwards"), this );
-  timeStepBackwardAction->setShortcut(Qt::CTRL+Qt::Key_Left);
-  timeStepBackwardAction->setCheckable(false);
-  timeStepBackwardAction->setIconVisibleInMenu(true);
-  connect( timeStepBackwardAction, SIGNAL( triggered() ) ,  SLOT( stepback() ) );
-  // --------------------------------------------------------------------
-  timeStepForewardAction = new QAction(QIcon( QPixmap(forward_xpm )),tr("Step Forewards"), this );
-  timeStepForewardAction->setShortcut(Qt::CTRL+Qt::Key_Right);
-  timeStepForewardAction->setCheckable(false);
-  timeStepForewardAction->setIconVisibleInMenu(true);
-  connect( timeStepForewardAction, SIGNAL( triggered() ) ,  SLOT( stepforward() ) );
-  // --------------------------------------------------------------------
-  timeStopAction = new QAction(QIcon( QPixmap(stop_xpm )),tr("Stop"), this );
-  timeStopAction->setShortcutContext(Qt::ApplicationShortcut);
-  timeStopAction->setShortcut(Qt::SHIFT+Qt::CTRL+Qt::Key_Down);
-  timeStopAction->setCheckable(false);
-  timeStopAction->setIconVisibleInMenu(true);
-  connect( timeStopAction, SIGNAL( triggered() ) ,  SLOT( animationStop() ) );
-  // --------------------------------------------------------------------
-  timeLoopAction = new QAction(QIcon( QPixmap(loop_xpm )),tr("Run in loop"), this );
-  timeLoopAction->setShortcutContext(Qt::ApplicationShortcut);
-  timeLoopAction->setShortcut(Qt::SHIFT+Qt::CTRL+Qt::Key_Up);
-  timeLoopAction->setCheckable(true);
-  timeLoopAction->setIconVisibleInMenu(true);
-  connect( timeLoopAction, SIGNAL( triggered() ) ,  SLOT( animationLoop() ) );
-  // --------------------------------------------------------------------
-  timeControlAction = new QAction(QIcon( QPixmap( clock_xpm )),tr("Time control"), this );
-  timeControlAction->setCheckable(true);
-  timeControlAction->setEnabled(false);
-  timeControlAction->setIconVisibleInMenu(true);
-  connect( timeControlAction, SIGNAL( triggered() ) ,  SLOT( timecontrolslot() ) );
-  // --------------------------------------------------------------------
-
-
   // other tools ======================
   // --------------------------------------------------------------------
-  toolLevelUpAction = new QAction(QIcon( QPixmap(levelUp_xpm )),tr("Level up"), this );
+  toolLevelUpAction = new QAction(QIcon( QPixmap(levelUp_xpm )),tr("Vertical level up"), this );
   toolLevelUpAction->setShortcutContext(Qt::ApplicationShortcut);
   toolLevelUpAction->setShortcut(Qt::CTRL+Qt::Key_PageUp);
   toolLevelUpAction->setCheckable(false);
@@ -521,7 +405,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   toolLevelUpAction->setIconVisibleInMenu(true);
   connect( toolLevelUpAction, SIGNAL( triggered() ) ,  SLOT( levelUp() ) );
   // --------------------------------------------------------------------
-  toolLevelDownAction = new QAction(QIcon( QPixmap(levelDown_xpm )),tr("Level down"), this );
+  toolLevelDownAction = new QAction(QIcon( QPixmap(levelDown_xpm )),tr("Vertical level down"), this );
   toolLevelDownAction->setShortcutContext(Qt::ApplicationShortcut);
   toolLevelDownAction->setShortcut(Qt::CTRL+Qt::Key_PageDown);
   toolLevelDownAction->setCheckable(false);
@@ -530,7 +414,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   connect( toolLevelDownAction, SIGNAL( triggered() ) ,  SLOT( levelDown() ) );
   // --------------------------------------------------------------------
   toolIdnumUpAction = new QAction(QIcon( QPixmap(idnumUp_xpm )),
-      tr("EPS cluster/member etc up"), this );
+      tr("Extra level up (EPS member, probability, …)"), this );
   toolIdnumUpAction->setShortcutContext(Qt::ApplicationShortcut);
   toolIdnumUpAction->setShortcut(Qt::SHIFT+Qt::Key_PageUp);
   toolIdnumUpAction->setCheckable(false);
@@ -539,7 +423,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   connect( toolIdnumUpAction, SIGNAL( triggered() ) ,  SLOT( idnumUp() ) );
   // --------------------------------------------------------------------
   toolIdnumDownAction = new QAction(QIcon( QPixmap(idnumDown_xpm )),
-      tr("EPS cluster/member etc down"), this );
+      tr("Extra level down (EPS member, probability, …)"), this );
   toolIdnumDownAction->setShortcutContext(Qt::ApplicationShortcut);
   toolIdnumDownAction->setShortcut(Qt::SHIFT+Qt::Key_PageDown);
   toolIdnumDownAction->setEnabled ( false );
@@ -548,35 +432,25 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   // Status ===============================
   // --------------------------------------------------------------------
-  obsUpdateAction = new QAction(QIcon( QPixmap(synop_red_xpm)),
-      tr("Update observations"), this );
+  QAction* obsUpdateAction = new QAction(QIcon(QPixmap(synop_red_xpm)), tr("Update observations"), this);
   obsUpdateAction->setIconVisibleInMenu(true);
   connect( obsUpdateAction, SIGNAL( triggered() ), SLOT(updateObs()));
 
-  // Autoupdate ===============================
-  // --------------------------------------------------------------------
-  autoUpdateAction = new QAction(QIcon( QPixmap(autoupdate_xpm)),
-      tr("Automatic updates"), this );
-  autoUpdateAction->setCheckable(true);
-  autoUpdateAction->setIconVisibleInMenu(true);
-  doAutoUpdate = false;
-  connect( autoUpdateAction, SIGNAL( triggered() ), SLOT(autoUpdate()));
-
   // edit  ===============================
   // --------------------------------------------------------------------
-  undoAction = new QAction(this);
+  QAction* undoAction = new QAction(this);
   undoAction->setShortcutContext(Qt::ApplicationShortcut);
   undoAction->setShortcut(Qt::CTRL+Qt::Key_Z);
   connect(undoAction, SIGNAL( triggered() ), SLOT(undo()));
   addAction( undoAction );
   // --------------------------------------------------------------------
-  redoAction = new QAction(this);
+  QAction* redoAction = new QAction(this);
   redoAction->setShortcutContext(Qt::ApplicationShortcut);
   redoAction->setShortcut(Qt::CTRL+Qt::Key_Y);
   connect(redoAction, SIGNAL( triggered() ), SLOT(redo()));
   addAction( redoAction );
   // --------------------------------------------------------------------
-  saveAction = new QAction(this);
+  QAction* saveAction = new QAction(this);
   saveAction->setShortcutContext(Qt::ApplicationShortcut);
   saveAction->setShortcut(Qt::CTRL+Qt::Key_S);
   connect(saveAction, SIGNAL( triggered() ), SLOT(save()));
@@ -585,20 +459,15 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   // Browsing quick menus ===============================
   // --------------------------------------------------------------------
-  leftBrowsingAction = new QShortcut( Qt::ALT+Qt::Key_Left,this );
+  QShortcut* leftBrowsingAction = new QShortcut(Qt::ALT + Qt::Key_Left, this);
   connect( leftBrowsingAction, SIGNAL( activated() ), SLOT( startBrowsing()));
-  rightBrowsingAction = new QShortcut( Qt::ALT+Qt::Key_Right,this );
+  QShortcut* rightBrowsingAction = new QShortcut(Qt::ALT + Qt::Key_Right, this);
   connect( rightBrowsingAction, SIGNAL( activated() ), SLOT( startBrowsing()));
-  upBrowsingAction = new QShortcut( Qt::ALT+Qt::Key_Up,this );
+  QShortcut* upBrowsingAction = new QShortcut(Qt::ALT + Qt::Key_Up, this);
   connect( upBrowsingAction, SIGNAL( activated() ), SLOT( startBrowsing()));
-  downBrowsingAction = new QShortcut( Qt::ALT+Qt::Key_Down,this );
+  QShortcut* downBrowsingAction = new QShortcut(Qt::ALT + Qt::Key_Down, this);
   connect( downBrowsingAction, SIGNAL( activated() ), SLOT( startBrowsing()));
 
-  //Time step up/down
-  timeStepUpAction = new QShortcut( Qt::CTRL+Qt::Key_Up,this );
-  connect( timeStepUpAction, SIGNAL( activated() ), SLOT( increaseTimeStep()));
-  timeStepDownAction = new QShortcut( Qt::CTRL+Qt::Key_Down,this );
-  connect( timeStepDownAction, SIGNAL( activated() ), SLOT( decreaseTimeStep()));
   /*
     ----------------------------------------------------------
     Menu Bar
@@ -606,17 +475,15 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
    */
 
   //-------File menu
-  filemenu = menuBar()->addMenu(tr("File"));
+  QMenu* filemenu = menuBar()->addMenu(tr("File"));
   filemenu->addAction( fileSavePictAction );
-  filemenu->addAction( emailPictureAction );
-  filemenu->addAction( saveAnimationAction );
   filemenu->addAction( filePrintAction );
   filemenu->addAction( filePrintPreviewAction );
   filemenu->addSeparator();
   filemenu->addAction( fileQuitAction );
 
   //-------Options menu
-  optmenu = menuBar()->addMenu(tr("O&ptions"));
+  QMenu* optmenu = menuBar()->addMenu(tr("O&ptions"));
   optmenu->addAction( optOnOffAction );
   optmenu->addAction( optArchiveAction );
   optmenu->addAction( optAutoElementAction );
@@ -630,18 +497,6 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   optAutoElementAction->setChecked( autoselect );
   optAnnotationAction->setChecked( true );
 
-
-  rightclickmenu = new QMenu(this);
-  rightclickmenu->addAction(zoomOutAction);
-  for (int i=0; i<MaxSelectedAreas; i++){
-    selectAreaAction[i] = new QAction(this);
-    selectAreaAction[i]->setVisible(false);
-    connect(selectAreaAction[i], SIGNAL( triggered() ), SLOT(selectedAreas()));
-    rightclickmenu->addAction(selectAreaAction[i]);
-  }
-
-  uffda=contr->getUffdaEnabled();
-
   QMenu* infomenu= new QMenu(tr("Info"),this);
   infomenu->setIcon(QPixmap(info_xpm));
   connect(infomenu, SIGNAL(triggered(QAction *)),
@@ -654,6 +509,9 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   }
   //  infoB->setAccel(Qt::ALT+Qt::Key_N);
 
+  initCoserverClient();
+  setInstanceName(instancename);
+
   //   //-------Show menu
   showmenu = menuBar()->addMenu(tr("Show"));
   showmenu->addAction( showApplyAction              );
@@ -664,12 +522,12 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showmenu->addAction( showHideAllAction            );
   showmenu->addAction( showQuickmenuAction          );
   showmenu->addAction( showMapDialogAction          );
-  showmenu->addAction( showFieldDialogAction        );
-  showmenu->addAction( showObsDialogAction          );
-  showmenu->addAction( showSatDialogAction          );
-  showmenu->addAction( showStationDialogAction      );
+  showmenu->addAction(fm->action());
+  showmenu->addAction(om->action());
+  showmenu->addAction(sm->action());
+  showmenu->addAction(stm->action());
   showmenu->addAction( showEditDialogAction         );
-  showmenu->addAction( showObjectDialogAction       );
+  showmenu->addAction(objm->action());
   showmenu->addAction( showTrajecDialogAction       );
   showmenu->addAction( showAnnotationDialogAction       );
   showmenu->addAction( showMeasurementsDialogAction    );
@@ -677,15 +535,12 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   showmenu->addAction( showCrossSectionDialogAction );
   showmenu->addAction( showWaveSpectrumDialogAction );
 
-  if (uffda){
-    showmenu->addAction( showUffdaDialogAction );
-  }
   showmenu->addMenu( infomenu );
 
   showmenu->addAction(toggleEditDrawingModeAction);
 
   //   //-------Help menu
-  helpmenu = menuBar()->addMenu(tr("&Help"));
+  QMenu* helpmenu = menuBar()->addMenu(tr("&Help"));
   helpmenu->addAction ( helpDocAction );
   helpmenu->addSeparator();
   helpmenu->addAction ( helpAccelAction );
@@ -694,78 +549,20 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   helpmenu->addSeparator();
   helpmenu->addAction ( helpAboutAction );
 
-
   /*
     ----------------------------------------------------------
     Tool Bars
     ----------------------------------------------------------
    */
 
-  // ----------------Timer widgets -------------------------
-
-  tslider= new TimeSlider(Qt::Horizontal,this);
-  tslider->setMinimumWidth(90);
-  //tslider->setMaximumWidth(90);
-  connect(tslider,SIGNAL(valueChanged(int)),SLOT(TimeSliderMoved()));
-  connect(tslider,SIGNAL(sliderReleased()),SLOT(TimeSelected()));
-  connect(tslider,SIGNAL(sliderSet()),SLOT(SliderSet()));
-
-  timestep= new TimeStepSpinbox(this);
-  connect(tslider,SIGNAL(minInterval(int)),
-      timestep,SLOT(setValue(int)));
-  connect(tslider,SIGNAL(timeSteps(int,int)),
-      timestep,SLOT(setTimeSteps(int,int)));
-  connect(tslider,SIGNAL(enableSpin(bool)),
-      timestep,SLOT(setEnabled(bool)));
-  connect(timestep,SIGNAL(valueChanged(int)),
-      tslider,SLOT(setInterval(int)));
-  connect(tslider,SIGNAL(enableSpin(bool)),
-      timeControlAction,SLOT(setEnabled(bool)));
-
-
-  timelabel= new QLabel("000%0-00-00 00:00:00",this);
-  timelabel->setFrameStyle( QFrame::Panel | QFrame::Sunken );
-  timelabel->setMinimumSize(timelabel->sizeHint());
-
-  timecontrol = new TimeControl(this);
-  connect(timecontrol, SIGNAL(timeoutChanged(float)),
-      SLOT(timeoutChanged(float)));
-  connect(timecontrol, SIGNAL(minmaxValue(const miutil::miTime&, const miutil::miTime&)),
-      tslider, SLOT(setMinMax(const miutil::miTime&, const miutil::miTime&)));
-  connect(timecontrol, SIGNAL(clearMinMax()),
-      tslider, SLOT(clearMinMax()));
-  connect(tslider, SIGNAL(newTimes(std::vector<miutil::miTime>&)),
-      timecontrol, SLOT(setTimes(std::vector<miutil::miTime>&)));
-  connect(timecontrol, SIGNAL(data(std::string)),
-      tslider, SLOT(useData(std::string)));
-  connect(timecontrol, SIGNAL(timecontrolHide()),
-      SLOT(timecontrolslot()));
-
-  timerToolbar= new QToolBar("TimerToolBar",this);
-  timeSliderToolbar= new QToolBar("TimeSliderToolBar",this);
   levelToolbar= new QToolBar("levelToolBar",this);
   mainToolbar = new QToolBar("mainToolBar",this);
-  timerToolbar->setObjectName("TimerToolBar");
-  timeSliderToolbar->setObjectName("TimeSliderToolBar");
   levelToolbar->setObjectName("levelToolBar");
   mainToolbar->setObjectName("mainToolBar");
   addToolBar(Qt::RightToolBarArea,mainToolbar);
   addToolBar(Qt::TopToolBarArea,levelToolbar);
-  insertToolBar(levelToolbar,timeSliderToolbar);
-  insertToolBar(timeSliderToolbar,timerToolbar);
+  insertToolBar(levelToolbar, timeNavigator->toolbar());
 
-  timerToolbar->addAction( timeBackwardAction    );
-  timerToolbar->addAction( timeStepBackwardAction );
-  timerToolbar->addAction( timeStepForewardAction );
-  timerToolbar->addAction( timeForewardAction  );
-  timerToolbar->addAction( timeStopAction      );
-  timerToolbar->addAction( timeLoopAction        );
-
-  timeSliderToolbar->addWidget( tslider );
-
-  levelToolbar->addAction( timeControlAction );
-  levelToolbar->addWidget( timestep );
-  levelToolbar->addWidget( timelabel );
   levelToolbar->addAction( toolLevelUpAction );
   levelToolbar->addAction( toolLevelDownAction );
   levelToolbar->addSeparator();
@@ -773,16 +570,22 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   levelToolbar->addAction( toolIdnumDownAction );
   levelToolbar->addSeparator();
   levelToolbar->addAction( obsUpdateAction );
-#ifdef SMHI
-  levelToolbar->addAction( autoUpdateAction );
-#endif
-  /**************** Toolbar Buttons *********************************************/
 
-  //  mainToolbar = new QToolBar(this);
-  //  addToolBar(Qt::RightToolBarArea,mainToolbar);
+  // Autoupdate button / functionality is enabled via setup file
+  if (LocalSetupParser::basicValue("autoupdate") == "true") {
+    autoUpdateAction = new QAction(tr("Automatic updates"), this);
+    showAutoUpdateStatus(AUTOUPDATE_OFF);
+    autoUpdateAction->setCheckable(true);
+    autoUpdateAction->setIconVisibleInMenu(true);
+    doAutoUpdate = false;
+    connect(autoUpdateAction, &QAction::triggered, this, &DianaMainWindow::autoUpdate);
 
-  mainToolbar->addAction( showResetAreaAction         );
+    levelToolbar->addAction(autoUpdateAction);
+  } else {
+    autoUpdateAction = nullptr;
+  }
 
+  mainToolbar->addAction(showResetAreaAction);
 
   /****************** Status bar *****************************/
 
@@ -794,11 +597,12 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   statusBar()->addWidget(statusbuttons);
   if (!showelem) statusbuttons->hide();
 
+  connect(contr, &Controller::repaintNeeded, this, &DianaMainWindow::updatePlotElements);
 
   showsatval = new ShowSatValues();
   statusBar()->addPermanentWidget(showsatval);
 
-  sgeopos= new StatusGeopos();
+  sgeopos = new StatusGeopos(contr);
   statusBar()->addPermanentWidget(sgeopos);
 
 
@@ -811,16 +615,11 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   statusBar()->addPermanentWidget(archiveL);
   archiveL->hide();
 
-  hqcTo = -1;
-  qsocket = false;
-  const std::string server = LocalSetupParser::basicValue("qserver");
-  pluginB = new ClientButton(tr("Diana"), QString::fromStdString(server),statusBar());
-  //   pluginB->setMinimumWidth( hpixbutton );
-  //   pluginB->setMaximumWidth( hpixbutton );
-  connect(pluginB, SIGNAL(receivedMessage(const miMessage&)),
-      SLOT(processLetter(const miMessage&)));
-  connect(pluginB, SIGNAL(connectionClosed()),SLOT(connectionClosed()));
-  statusBar()->addPermanentWidget(pluginB);
+  QToolButton* clientbutton = new QToolButton(statusBar());
+  clientbutton->setDefaultAction(pluginB->getToolButtonAction());
+  statusBar()->addPermanentWidget(clientbutton);
+  optmenu->addSeparator();
+  optmenu->addAction(pluginB->getMenuBarAction());
 
   QtImageGallery ig;
   QImage f_img(felt_xpm);
@@ -850,7 +649,7 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   std::string avatarpath = LocalSetupParser::basicValue("avatars");
   if (not avatarpath.empty()) {
-    const vector<std::string> vs = miutil::split(avatarpath, ":");
+    const std::vector<std::string> vs = miutil::split(avatarpath, ":");
     for ( unsigned int i=0; i<vs.size(); i++ ){
       ig.addImagesInDirectory(vs[i]);
     }
@@ -860,59 +659,46 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   w= new WorkArea(contr,this);
   setCentralWidget(w);
+  const int w_margin = 1;
+  centralWidget()->layout()->setContentsMargins(w_margin, w_margin, w_margin, w_margin);
 
-  connect(w->Glw(), SIGNAL(mouseGridPos(QMouseEvent*)),
-      SLOT(catchMouseGridPos(QMouseEvent*)));
-
-  connect(w->Glw(), SIGNAL(mouseRightPos(QMouseEvent*)),
-      SLOT(catchMouseRightPos(QMouseEvent*)));
-
-  connect(w->Glw(), SIGNAL(mouseMovePos(QMouseEvent*,bool)),
-      SLOT(catchMouseMovePos(QMouseEvent*,bool)));
-
-  connect(w->Glw(), SIGNAL(keyPress(QKeyEvent*)),
-      SLOT(catchKeyPress(QKeyEvent*)));
-
-  connect(w->Glw(), SIGNAL(mouseDoubleClick(QMouseEvent*)),
-      SLOT(catchMouseDoubleClick(QMouseEvent*)));
+  connect(w->Gli(), &MainUiEventHandler::mouseGridPos, this, &DianaMainWindow::catchMouseGridPos);
+  connect(w->Gli(), &MainUiEventHandler::mouseRightPos, this, &DianaMainWindow::catchMouseRightPos);
+  connect(w->Gli(), &MainUiEventHandler::mouseMovePos, this, &DianaMainWindow::catchMouseMovePos);
+  connect(w->Gli(), &MainUiEventHandler::mouseDoubleClick, this, &DianaMainWindow::catchMouseDoubleClick);
+  connect(w->Gli(), &MainUiEventHandler::keyPress, this, &DianaMainWindow::catchKeyPress);
 
   // ----------- init dialog-objects -------------------
 
-  qm= new QuickMenu(this, contr);
+  std::vector<QuickMenuDefs> qdefs;
+  LocalSetupParser::getQuickMenus(qdefs);
+  qm = new QuickMenu(this, qdefs);
   qm->hide();
   mainToolbar->addAction( showQuickmenuAction         );
 
   mm= new MapDialog(this, contr);
-  mm->hide();
+  mmdock = new QDockWidget(tr("Map and Area"), this);
+  mmdock->setObjectName("dock_map");
+  mmdock->setWidget(mm);
+  addDockWidget(Qt::RightDockWidgetArea, mmdock);
+  mmdock->hide();
   mainToolbar->addAction( showMapDialogAction         );
 
-  fm= new FieldDialog(this, contr);
-  fm->hide();
-  mainToolbar->addAction( showFieldDialogAction       );
+  mainToolbar->addAction(fm->action());
 
-  om= new ObsDialog(this, contr);
-  om->hide();
-  mainToolbar->addAction( showObsDialogAction         );
+  mainToolbar->addAction(om->action());
 
-  sm= new SatDialog(this, contr);
-  sm->hide();
-  mainToolbar->addAction( showSatDialogAction         );
+  mainToolbar->addAction(sm->action());
 
-  stm= new StationDialog(this, contr);
-  stm->hide();
-  mainToolbar->addAction( showStationDialogAction     );
+  mainToolbar->addAction(stm->action());
 
-  objm = new ObjectDialog(this,contr);
-  objm->hide();
-  mainToolbar->addAction( showObjectDialogAction      );
+  mainToolbar->addAction(objm->action());
 
   trajm = new TrajectoryDialog(this,contr);
-  trajm->setFocusPolicy(Qt::StrongFocus);
   trajm->hide();
   mainToolbar->addAction( showTrajecDialogAction      );
 
   annom = new AnnotationDialog(this,contr);
-  annom->setFocusPolicy(Qt::StrongFocus);
   annom->hide();
 
   measurementsm = new MeasurementsDialog(this,contr);
@@ -920,33 +706,20 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   measurementsm->hide();
   mainToolbar->addAction( showMeasurementsDialogAction   );
 
-  uffm = new UffdaDialog(this,contr);
-  uffm->hide();
-
-  mailm = new MailDialog(this,contr);
-  mailm->hide();
-
   EditItems::DrawingDialog *drawingDialog = new EditItems::DrawingDialog(this, contr);
-  drawingDialog->hide();
   addDialog(drawingDialog);
 
-  { WebMapDialog* wmd = new WebMapDialog(this, contr);
-    wmd->hide();
-    addDialog(wmd);
+  addDialog(new WebMapDialog(this, contr));
 
-    connect(WebMapManager::instance(), SIGNAL(webMapsReady()), w, SLOT(updateGL()));
-  }
-
-  editDrawingToolBar = EditItems::ToolBar::instance();
+  editDrawingToolBar = EditItems::ToolBar::instance(this);
   editDrawingToolBar->setObjectName("PaintToolBar");
   addToolBar(Qt::BottomToolBarArea, editDrawingToolBar);
   editDrawingToolBar->hide();
-  connect(editDrawingToolBar, SIGNAL(visible(bool)), SLOT(editDrawingToolBarVisible(bool)));
   EditItemManager *editm = EditItemManager::instance();
   connect(editm, SIGNAL(setWorkAreaCursor(const QCursor &)), SLOT(setWorkAreaCursor(const QCursor &)));
   connect(editm, SIGNAL(unsetWorkAreaCursor()), SLOT(unsetWorkAreaCursor()));
   connect(editm, SIGNAL(itemStatesReplaced()), SLOT(updatePlotElements()));
-  connect(drawingDialog, SIGNAL(editingMode(bool)), editDrawingToolBar, SLOT(setVisible(bool)));
+  connect(drawingDialog, SIGNAL(editingMode(bool)), SLOT(setEditDrawingMode(bool)));
 
   textview = new TextView(this);
   textview->setMinimumWidth(300);
@@ -957,16 +730,8 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   em->hide();
   mainToolbar->addAction( showEditDialogAction );
 
-  //used for testing qickMenus without dialogs
-  //connect(qm, SIGNAL(Apply(const vector<std::string>&,bool)),
-  //  	  SLOT(quickMenuApply(const vector<std::string>&)));
-
-
-  connect(qm, SIGNAL(Apply(const std::vector<std::string>&,bool)),
-      SLOT(recallPlot(const std::vector<std::string>&,bool)));
-  connect(em, SIGNAL(Apply(const std::vector<std::string>&,bool)),
-      SLOT(recallPlot(const std::vector<std::string>&,bool)));
-
+  connect(qm, &QuickMenu::Apply, this, &DianaMainWindow::recallPlot);
+  connect(em, &EditDialog::Apply, this, &DianaMainWindow::recallPlot);
 
   // Mark trajectory positions
   connect(trajm, SIGNAL(markPos(bool)), SLOT(trajPositions(bool)));
@@ -976,14 +741,135 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
   connect(measurementsm, SIGNAL(markMeasurementsPos(bool)), SLOT(measurementsPositions(bool)));
   connect(measurementsm, SIGNAL(updateMeasurements()),SLOT(updateGLSlot()));
 
-  connect(em, SIGNAL(editUpdate()), SLOT(editUpdate()));
+  connect(em, SIGNAL(editUpdate()), SLOT(requestBackgroundBufferUpdate()));
   connect(em, SIGNAL(editMode(bool)), SLOT(inEdit(bool)));
 
-  connect(uffm, SIGNAL(stationPlotChanged()), SLOT(updateGLSlot()));
+  connect( mm, SIGNAL(MapApply()),   SLOT(MenuOK()));
+  connect( em, SIGNAL(editApply()),  SLOT(editApply()));
+  connect( annom, SIGNAL(AnnotationApply()),  SLOT(MenuOK()));
 
-  connect(mailm, SIGNAL(saveImage(QString)), SLOT(saveRasterImage(QString)));
-  // Documentation and Help
+  connect( mm, SIGNAL(MapHide()),    SLOT(mapMenu()));
+  connect( mmdock, SIGNAL(visibilityChanged(bool)),  SLOT(mapDockVisibilityChanged(bool)));
+  connect( em, SIGNAL(EditHide()),   SLOT(editMenu()));
+  connect( qm, SIGNAL(QuickHide()),  SLOT(quickMenu()));
+  connect( qm, SIGNAL(finished(int)),  SLOT(quickMenu(int)));
+  connect( trajm, SIGNAL(TrajHide()),SLOT(trajMenu()));
+  connect( trajm, SIGNAL(finished(int)),  SLOT(trajMenu(int)));
+  connect( annom, SIGNAL(AnnotationHide()),SLOT(AnnotationMenu()));
+  connect( annom, SIGNAL(finished(int)),  SLOT(AnnotationMenu(int)));
+  connect( measurementsm, SIGNAL(MeasurementsHide()),SLOT(measurementsMenu()));
+  connect( measurementsm, SIGNAL(finished(int)),  SLOT(measurementsMenu(int)));
 
+  // update field dialog when editing field
+  connect(em, &EditDialog::emitFieldEditUpdate, fm, &FieldDialog::fieldEditUpdate);
+
+  // HELP
+  connect( stm, SIGNAL(showsource(const std::string, const std::string)),
+      help,SLOT(showsource(const std::string, const std::string)));
+  connect( mm, SIGNAL(showsource(const std::string, const std::string)),
+      help,SLOT(showsource(const std::string, const std::string)));
+  connect( em, SIGNAL(showsource(const std::string, const std::string)),
+      help,SLOT(showsource(const std::string, const std::string)));
+  connect( qm, SIGNAL(showsource(const std::string, const std::string)),
+      help,SLOT(showsource(const std::string, const std::string)));
+  connect( trajm, SIGNAL(showsource(const std::string, const std::string)),
+      help,SLOT(showsource(const std::string, const std::string)));
+
+  connect(w->Gli(), &MainUiEventHandler::objectsChanged, em, &EditDialog::undoFrontsEnable);
+  connect(w->Gli(), &MainUiEventHandler::fieldsChanged, em, &EditDialog::undoFieldsEnable);
+
+  mainToolbar->addSeparator();
+
+  // vertical profiles
+  // create a new main window
+#ifndef DISABLE_VPROF
+  vpWindow = new VprofWindow();
+  connect(vpWindow, &VprofWindow::VprofHide, this, &DianaMainWindow::hideVprofWindow);
+  connect(vpWindow, &VprofWindow::showsource, help, &HelpDialog::showsource);
+  connect(vpWindow, &VprofWindow::stationChanged, this, &DianaMainWindow::stationChangedSlot);
+  connect(vpWindow, &VprofWindow::modelChanged, this, &DianaMainWindow::modelChangedSlot);
+  mainToolbar->addAction(showProfilesDialogAction);
+#endif
+
+  // vertical crossections
+  // create a new main window
+#ifndef DISABLE_VCROSS
+  vcInterface.reset(new VcrossWindowInterface);
+  if (VcrossInterface* vc = vcInterface.get()) {
+    connect(vc, &VcrossInterface::VcrossHide, this, &DianaMainWindow::hideVcrossWindow);
+    connect(vc, &VcrossInterface::requestHelpPage, help, &HelpDialog::showsource);
+    connect(vc, &VcrossInterface::requestVcrossEditor, this, &DianaMainWindow::onVcrossRequestEditManager);
+    connect(vc, &VcrossInterface::crossectionChanged, this, &DianaMainWindow::crossectionChangedSlot);
+    connect(vc, &VcrossInterface::crossectionSetChanged, this, &DianaMainWindow::crossectionSetChangedSlot);
+    connect(vc, &VcrossInterface::quickMenuStrings, this, &DianaMainWindow::updateVcrossQuickMenuHistory);
+    connect(vc, &VcrossInterface::vcrossHistoryPrevious, this, &DianaMainWindow::prevHVcrossPlot);
+    connect(vc, &VcrossInterface::vcrossHistoryNext, this, &DianaMainWindow::nextHVcrossPlot);
+  }
+  mainToolbar->addAction(showCrossSectionDialogAction);
+#endif
+
+  // Wave spectrum
+  // create a new main window
+#ifndef DISABLE_WAVESPEC
+  spWindow = new SpectrumWindow();
+  connect(spWindow, &SpectrumWindow::SpectrumHide, this, &DianaMainWindow::hideSpectrumWindow);
+  connect(spWindow, &SpectrumWindow::showsource, help, &HelpDialog::showsource);
+  connect(spWindow, &SpectrumWindow::spectrumChanged, this, &DianaMainWindow::spectrumChangedSlot);
+  connect(spWindow, &SpectrumWindow::spectrumSetChanged, this, &DianaMainWindow::spectrumSetChangedSlot);
+  mainToolbar->addAction( showWaveSpectrumDialogAction);
+#endif
+
+  // browse plots
+  browser= new BrowserBox(this);
+  connect(browser, &BrowserBox::selectplot, this, &DianaMainWindow::browserSelect);
+  connect(browser, &BrowserBox::cancel, this, &DianaMainWindow::browserCancel);
+  connect(browser, &BrowserBox::prevplot, this, &DianaMainWindow::prevQPlot);
+  connect(browser, &BrowserBox::nextplot, this, &DianaMainWindow::nextQPlot);
+  connect(browser, &BrowserBox::prevlist, this, &DianaMainWindow::prevList);
+  connect(browser, &BrowserBox::nextlist, this, &DianaMainWindow::nextList);
+  browser->hide();
+
+  connect(fm, &FieldDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  connect(om, &ObsDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  connect(sm, &SatDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  connect(em, &EditDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  connect(objm, &ObjectDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  if (vpWindow) {
+    connect(vpWindow, &VprofWindow::sendTimes, timeNavigator, &TimeNavigator::insert);
+    connect(vpWindow, &VprofWindow::setTime, timeNavigator, &TimeNavigator::setTimeForDataType);
+  }
+  if (VcrossInterface* vc = vcInterface.get()) {
+    connect(vc, &VcrossInterface::sendTimes, timeNavigator, &TimeNavigator::insert);
+    connect(vc, &VcrossInterface::setTime, timeNavigator, &TimeNavigator::setTimeForDataType);
+  }
+  if (spWindow) {
+    connect(spWindow, &SpectrumWindow::sendTimes, timeNavigator, &TimeNavigator::insert);
+    connect(spWindow, &SpectrumWindow::setTime, timeNavigator, &TimeNavigator::setTimeForDataType);
+  }
+
+  mainToolbar->addSeparator();
+  mainToolbar->addAction( showResetAllAction );
+
+  setAcceptDrops(true);
+
+  METLIBS_LOG_INFO("Creating DianaMainWindow done");
+}
+
+void DianaMainWindow::initCoserverClient()
+{
+  qsocket = false;
+  pluginB = new ClientSelection("Diana", this);
+  pluginB->client()->setServerCommand(QString::fromStdString(LocalSetupParser::basicValue("qserver")));
+  connect(pluginB, SIGNAL(receivedMessage(int, const miQMessage&)),
+      SLOT(processLetter(int, const miQMessage&)));
+  connect(pluginB, SIGNAL(disconnected()),
+      SLOT(connectionClosed()));
+  connect(pluginB, SIGNAL(renamed(const QString&)),
+      SLOT(setInstanceName(const QString&)));
+}
+
+void DianaMainWindow::createHelpDialog()
+{
   HelpDialog::Info info;
   HelpDialog::Info::Source helpsource;
   info.path= LocalSetupParser::basicValue("docpath");
@@ -1004,175 +890,13 @@ DianaMainWindow::DianaMainWindow(Controller *co, const std::string& dianaTitle)
 
   help= new HelpDialog(this, info);
   help->hide();
-
-  connect( fm, SIGNAL(FieldApply()), SLOT(MenuOK()));
-  connect( om, SIGNAL(ObsApply()),   SLOT(MenuOK()));
-  connect( sm, SIGNAL(SatApply()),   SLOT(MenuOK()));
-  connect( stm, SIGNAL(StationApply()), SLOT(MenuOK()));
-  connect( mm, SIGNAL(MapApply()),   SLOT(MenuOK()));
-  connect( objm, SIGNAL(ObjApply()), SLOT(MenuOK()));
-  connect( em, SIGNAL(editApply()),  SLOT(editApply()));
-  connect( annom, SIGNAL(AnnotationApply()),  SLOT(MenuOK()));
-
-  connect( fm, SIGNAL(FieldHide()),  SLOT(fieldMenu()));
-  connect( om, SIGNAL(ObsHide()),    SLOT(obsMenu()));
-  connect( sm, SIGNAL(SatHide()),    SLOT(satMenu()));
-  connect( stm, SIGNAL(StationHide()), SLOT(stationMenu()));
-  connect( mm, SIGNAL(MapHide()),    SLOT(mapMenu()));
-  connect( em, SIGNAL(EditHide()),   SLOT(editMenu()));
-  connect( qm, SIGNAL(QuickHide()),  SLOT(quickMenu()));
-  connect( objm, SIGNAL(ObjHide()),  SLOT(objMenu()));
-  connect( trajm, SIGNAL(TrajHide()),SLOT(trajMenu()));
-  connect( annom, SIGNAL(AnnotationHide()),SLOT(AnnotationMenu()));
-  connect( measurementsm, SIGNAL(MeasurementsHide()),SLOT(measurementsMenu()));
-  connect( uffm, SIGNAL(uffdaHide()),SLOT(uffMenu()));
-
-  // update field dialog when editing field
-  connect( em, SIGNAL(emitFieldEditUpdate(std::string)),
-      fm, SLOT(fieldEditUpdate(std::string)));
-
-  // resize main window according to the active map area when using
-  // an editing tool
-  connect( em, SIGNAL(emitResize(int, int)),
-      this, SLOT(winResize(int, int)));
-
-  // HELP
-  connect( fm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( om, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( sm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( stm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( mm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( em, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( qm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( objm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( trajm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect( uffm, SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-
-  connect(w->Glw(),SIGNAL(objectsChanged()),em, SLOT(undoFrontsEnable()));
-  connect(w->Glw(),SIGNAL(fieldsChanged()), em, SLOT(undoFieldsEnable()));
-
-  mainToolbar->addSeparator();
-
-  // vertical profiles
-  // create a new main window
-#ifndef DISABLE_VPROF
-  vpWindow = new VprofWindow();
-  connect(vpWindow,SIGNAL(VprofHide()),SLOT(hideVprofWindow()));
-  connect(vpWindow,SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect(vpWindow,SIGNAL(stationChanged(const std::vector<std::string> &)),
-      SLOT(stationChangedSlot(const std::vector<std::string> &)));
-  connect(vpWindow,SIGNAL(modelChanged()),SLOT(modelChangedSlot()));
-  mainToolbar->addAction( showProfilesDialogAction    );
-#endif
-
-  // vertical crossections
-  // create a new main window
-#ifndef DISABLE_VCROSS
-  vcInterface.reset(new VcrossWindowInterface);
-  if (vcInterface.get()) {
-    connect(vcInterface.get(), SIGNAL(VcrossHide()),
-        SLOT(hideVcrossWindow()));
-    connect(vcInterface.get(), SIGNAL(requestHelpPage(const std::string&, const std::string&)),
-        help, SLOT(showsource(const std::string&, const std::string&)));
-    connect(vcInterface.get(), SIGNAL(requestVcrossEditor(bool, bool)),
-        SLOT(onVcrossRequestEditManager(bool, bool)));
-    connect(vcInterface.get(), SIGNAL(crossectionChanged(const QString &)),
-        SLOT(crossectionChangedSlot(const QString &)));
-    connect(vcInterface.get(), SIGNAL(crossectionSetChanged(const LocationData&)),
-        SLOT(crossectionSetChangedSlot(const LocationData&)));
-    connect(vcInterface.get(), SIGNAL(quickMenuStrings(const std::string&, const std::vector<std::string>&)),
-        SLOT(updateVcrossQuickMenuHistory(const std::string&, const std::vector<std::string>&)));
-    connect (vcInterface.get(), SIGNAL(vcrossHistoryPrevious()),
-        SLOT(prevHVcrossPlot()));
-    connect (vcInterface.get(), SIGNAL(vcrossHistoryNext()),
-        SLOT(nextHVcrossPlot()));
-  }
-  mainToolbar->addAction( showCrossSectionDialogAction);
-#endif
-
-  // Wave spectrum
-  // create a new main window
-#ifndef DISABLE_WAVESPEC
-  spWindow = new SpectrumWindow();
-  connect(spWindow,SIGNAL(SpectrumHide()),SLOT(hideSpectrumWindow()));
-  connect(spWindow,SIGNAL(showsource(const std::string, const std::string)),
-      help,SLOT(showsource(const std::string, const std::string)));
-  connect(spWindow,SIGNAL(spectrumChanged(const QString &)),
-      SLOT(spectrumChangedSlot(const QString &)));
-  connect(spWindow,SIGNAL(spectrumSetChanged()),
-      SLOT(spectrumSetChangedSlot()));
-  mainToolbar->addAction( showWaveSpectrumDialogAction);
-#endif
-
-  // browse plots
-  browser= new BrowserBox(this);
-  connect(browser, SIGNAL(selectplot()),this,SLOT(browserSelect()));
-  connect(browser, SIGNAL(cancel()),   this, SLOT(browserCancel()));
-  connect(browser, SIGNAL(prevplot()), this, SLOT(prevQPlot()));
-  connect(browser, SIGNAL(nextplot()), this, SLOT(nextQPlot()));
-  connect(browser, SIGNAL(prevlist()), this, SLOT(prevList()));
-  connect(browser, SIGNAL(nextlist()), this, SLOT(nextList()));
-  browser->hide();
-
-  connect(fm, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-          tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-
-  connect(om, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-          tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-
-  connect(sm, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&,bool)),
-          tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&,bool)));
-
-  connect(em, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-          tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-
-  connect(objm, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&,bool)),
-          tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&,bool)));
-
-  if (vpWindow) {
-    connect(vpWindow, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-            tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-
-    connect(vpWindow, SIGNAL(setTime(const std::string&, const miutil::miTime&)),
-            tslider, SLOT(setTime(const std::string&, const miutil::miTime&)));
-  }
-  if (vcInterface.get()) {
-    connect(vcInterface.get(), SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-        tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-    
-    connect(vcInterface.get(), SIGNAL(setTime(const std::string&, const miutil::miTime&)),
-        tslider, SLOT(setTime(const std::string&, const miutil::miTime&)));
-  }
-  if (spWindow) {
-    connect(spWindow, SIGNAL(emitTimes(const std::string&, const std::vector<miutil::miTime>&)),
-            tslider, SLOT(insert(const std::string&, const std::vector<miutil::miTime>&)));
-
-    connect( spWindow ,SIGNAL(setTime(const std::string&, const miutil::miTime&)),
-        tslider,SLOT(setTime(const std::string&, const miutil::miTime&)));
-  }
-
-  mainToolbar->addSeparator();
-  mainToolbar->addAction( showResetAllAction );
-
-  setAcceptDrops(true);
-
-  METLIBS_LOG_INFO("Creating DianaMainWindow done");
 }
-
 
 void DianaMainWindow::start()
 {
+  if (DiCanvas* c = w->Glw()->canvas())
+    c->parseFontSetup();
+
   // read the log file
   readLogFile();
 
@@ -1186,8 +910,6 @@ void DianaMainWindow::start()
   MenuOK();
 
   //statusBar()->message( tr("Ready"), 2000 );
-
-  dialogChanged = false;
 
   if (showelem){
     updatePlotElements();
@@ -1203,7 +925,6 @@ void DianaMainWindow::start()
   w->setGlwFocus();
 }
 
-// -- destructor
 DianaMainWindow::~DianaMainWindow()
 {
   contr->setCanvas(0);
@@ -1216,116 +937,81 @@ void DianaMainWindow::focusInEvent( QFocusEvent * )
   w->setGlwFocus();
 }
 
-void DianaMainWindow::editUpdate(bool enabled)
-{
-  METLIBS_LOG_DEBUG("DianaMainWindow::editUpdate");
-  w->Glw()->forceUnderlay(enabled);
-  w->updateGL();
-}
-
-void DianaMainWindow::quickMenuApply(const vector<string>& s)
-{
-  METLIBS_LOG_SCOPE();
-  diutil::OverrideCursor waitCursor;
-  contr->plotCommands(s);
-
-  map<string,vector<miutil::miTime> > times;
-  contr->getPlotTimes(times);
-
-  map<string,vector<miutil::miTime> >::iterator it = times.begin();
-  while (it != times.end()) {
-    tslider->insert(it->first, it->second);
-    ++it;
-  }
-
-  miutil::miTime t= tslider->Value();
-  contr->setPlotTime(t);
-  contr->updatePlots();
-  w->updateGL();
-  timeChanged();
-
-  dialogChanged=false;
-}
-
 void DianaMainWindow::resetAll()
 {
   mm->useFavorite();
-  vector<string> pstr = mm->getOKString();
+  PlotCommand_cpv pstr = mm->getOKString();
   recallPlot(pstr, true);
   MenuOK();
 }
 
-void DianaMainWindow::recallPlot(const vector<string>& vstr, bool replace)
+void DianaMainWindow::recallPlot(const PlotCommand_cpv& vstr, bool replace)
 {
   METLIBS_LOG_SCOPE();
   diutil::OverrideCursor waitCursor;
 
-  if (!vstr.empty() && vstr[0] == "VCROSS") {
+  if (!vstr.empty() && vstr.front()->commandKey() == "VCROSS") {
     vcrossMenu();
     if (vcInterface.get())
       vcInterface->parseQuickMenuStrings(vstr);
-  } else {
-
-    // strings for each dialog
-    vector<string> mapcom,obscom,satcom,statcom,objcom,labelcom,fldcom;
-    map<std::string, vector<std::string> > dialog_com;
-    int n= vstr.size();
-    // sort strings..
-    for (int i=0; i<n; i++){
-      std::string s= vstr[i];
-      miutil::trim(s);
-      if (s.empty())
-        continue;
-      vector<std::string> vs= miutil::split(s, " ");
-      std::string pre= miutil::to_upper(vs[0]);
-      if (pre=="MAP") mapcom.push_back(s);
-      else if (pre=="AREA") mapcom.push_back(s);
-      else if (pre=="FIELD") fldcom.push_back(s);
-      else if (pre=="OBS") obscom.push_back(s);
-      else if (pre=="SAT") satcom.push_back(s);
-      else if (pre=="STATION") statcom.push_back(s);
-      else if (pre=="OBJECTS") objcom.push_back(s);
-      else if (pre=="LABEL") labelcom.push_back(s);
-      else if (dialogNames.find(pre) != dialogNames.end()) {
-        dialog_com[pre].push_back(s);
-      }
-    }
-
-    // feed strings to dialogs
-    if (replace || mapcom.size()) mm->putOKString(mapcom);
-    if (replace || fldcom.size()) fm->putOKString(fldcom);
-    if (replace || obscom.size()) om->putOKString(obscom);
-    if (replace || satcom.size()) sm->putOKString(satcom);
-    if (replace || statcom.size()) stm->putOKString(statcom);
-    if (replace || objcom.size()) objm->putOKString(objcom);
-    if (replace || labelcom.size()) annom->putOKString(labelcom);
-
-    // Other data sources
-
-    // If the strings are being replaced then update each of the
-    // dialogs whether it has a command or not. Otherwise, only
-    // update those with a corresponding string.
-    map<std::string, DataDialog *>::iterator it;
-    for (it = dialogNames.begin(); it != dialogNames.end(); ++it) {
-      DataDialog *dialog = it->second;
-      if (replace || dialog_com.find(it->first) != dialog_com.end())
-        dialog->putOKString(dialog_com[it->first]);
-    }
-
-    // call full plot
-    push_command= false; // do not push this command on stack
-    MenuOK();
-    push_command= true;
+    return;
   }
+
+  if (!vstr.empty() && vstr.front()->commandKey() == "VPROF") {
+    vprofMenu();
+    vpWindow->applyPlotCommands(vstr);
+    return;
+  }
+
+  // strings for each dialog
+  PlotCommand_cpv mapcom,obscom,satcom,statcom,objcom,labelcom,fldcom;
+  std::map<std::string, PlotCommand_cpv> dialog_com;
+  for (PlotCommand_cp c : vstr) {
+    METLIBS_LOG_DEBUG(LOGVAL(c->toString()));
+    const std::string& pre = c->commandKey();
+    if (pre=="MAP") mapcom.push_back(c);
+    else if (pre=="AREA") mapcom.push_back(c);
+    else if (pre=="FIELD") fldcom.push_back(c);
+    else if (pre=="SAT") satcom.push_back(c);
+    else if (pre=="OBS") obscom.push_back(c);
+    else if (pre=="STATION") statcom.push_back(c);
+    else if (pre=="OBJECTS") objcom.push_back(c);
+    else if (pre=="LABEL") labelcom.push_back(c);
+    else if (dialogNames.find(pre) != dialogNames.end()) {
+      dialog_com[pre].push_back(c);
+    }
+  }
+
+  // feed strings to dialogs
+  if (replace || mapcom.size()) mm->putOKString(mapcom);
+  if (replace || fldcom.size()) fm->putOKString(fldcom);
+  if (replace || satcom.size()) sm->putOKString(satcom);
+  if (replace || obscom.size()) om->putOKString(obscom);
+  if (replace || statcom.size()) stm->putOKString(statcom);
+  if (replace || objcom.size()) objm->putOKString(objcom);
+  if (replace || labelcom.size()) annom->putOKString(labelcom);
+
+  // Other data sources
+
+  // If the strings are being replaced then update each of the
+  // dialogs whether it has a command or not. Otherwise, only
+  // update those with a corresponding string.
+  std::map<std::string, DataDialog*>::iterator it;
+  for (it = dialogNames.begin(); it != dialogNames.end(); ++it) {
+    DataDialog *dialog = it->second;
+    if (replace || dialog_com.find(it->first) != dialog_com.end())
+      dialog->putOKString(dialog_com[it->first]);
+  }
+
+  applyPlotCommandsFromDialogs(false);
 }
 
 void DianaMainWindow::toggleEditDrawingMode()
 {
-  if (editDrawingToolBar->isVisible())
-    editDrawingToolBar->hide();
-  else
-    editDrawingToolBar->show();
-  METLIBS_LOG_DEBUG("DianaMainWindow::toggleEditDrawingMode enabled " << editDrawingToolBar->isVisible());
+  METLIBS_LOG_SCOPE();
+  setEditDrawingMode(!editDrawingToolBar->isVisible());
+
+  METLIBS_LOG_DEBUG("enabled " << editDrawingToolBar->isVisible());
 }
 
 void DianaMainWindow::setEditDrawingMode(bool enabled)
@@ -1334,17 +1020,8 @@ void DianaMainWindow::setEditDrawingMode(bool enabled)
     editDrawingToolBar->show();
   else
     editDrawingToolBar->hide();
-}
 
-void DianaMainWindow::editDrawingToolBarVisible(bool visible)
-{
-  // Inform the editing manager that editing is in progress.
-  EditItemManager::instance()->setEditing(visible);
-}
-
-void DianaMainWindow::winResize(int w, int h)
-{
-  this->resize(w,h);
+  EditItemManager::instance()->setEditing(enabled);
 }
 
 void DianaMainWindow::resetArea()
@@ -1361,133 +1038,107 @@ void DianaMainWindow::resetArea()
 //   to prevent too many (nearly) identical plots on the stack
 void DianaMainWindow::editApply()
 {
-  push_command= false;
-  MenuOK();
-  push_command= true;
+  applyPlotCommandsFromDialogs(false);
 }
 
-void DianaMainWindow::getPlotStrings(vector<string> &pstr, vector<string> &shortnames)
-{
-  vector<string> diagstr;
+namespace {
 
+bool isLabelCommandWithTime(PlotCommand_cp cmd)
+{
+  if (LabelPlotCommand_cp c = std::dynamic_pointer_cast<const LabelPlotCommand>(cmd)) {
+    for (const miutil::KeyValue& kv : c->all()) {
+      if (miutil::contains(kv.value(), "$"))
+        return true;
+    }
+  }
+  return false;
+}
+} // namespace
+
+void DianaMainWindow::getPlotStrings(PlotCommand_cpv& pstr, std::vector<std::string>& shortnames)
+{
   // fields
   pstr = fm->getOKString();
   shortnames.push_back(fm->getShortname());
 
   // Observations
-  diagstr = om->getOKString();
-  pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  diutil::insert_all(pstr, om->getOKString());
   shortnames.push_back(om->getShortname());
 
   //satellite
-  diagstr = sm->getOKString();
-  pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  diutil::insert_all(pstr, sm->getOKString());
   shortnames.push_back(sm->getShortname());
 
   // Stations
-  diagstr = stm->getOKString();
-  pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  diutil::insert_all(pstr, stm->getOKString());
   shortnames.push_back(stm->getShortname());
 
   // objects
-  diagstr = objm->getOKString();
-  pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  diutil::insert_all(pstr, objm->getOKString());
   shortnames.push_back(objm->getShortname());
 
   // map
-  diagstr = mm->getOKString();
-  pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  diutil::insert_all(pstr, mm->getOKString());
   shortnames.push_back(mm->getShortname());
 
   // annotation
-  bool remove = (contr->getMapMode() != normal_mode || tslider->numTimes()==0);
-  diagstr = annom->getOKString();
-  for ( size_t i =0; i< diagstr.size(); i++) {
-    if(!remove || not miutil::contains(diagstr[i], "$")) { //remove labels with time
-      pstr.push_back(diagstr[i]);
-    }
+  const bool remove = (contr->editManagerIsInEdit() || !timeNavigator->hasTimes());
+  for (PlotCommand_cp cmd : annom->getOKString()) {
+    if (!remove || !isLabelCommandWithTime(cmd))
+      pstr.push_back(cmd);
   }
 
   // Other data sources
-  map<QAction*, DataDialog*>::iterator it;
-  for (it = dialogs.begin(); it != dialogs.end(); ++it) {
-    diagstr = it->second->getOKString();
-    pstr.insert(pstr.end(), diagstr.begin(), diagstr.end());
+  for (auto it : dialogs) {
+    diutil::insert_all(pstr, it.second->getOKString());
   }
-
-  // remove empty lines
-  for (unsigned int i = 0; i < pstr.size(); ++i){
-    miutil::trim(pstr[i]);
-    if (pstr[i].empty()) {
-      pstr.erase(pstr.begin()+i);
-      --i;
-      continue;
-    }
-  }
-}
-
-std::vector<PlotElement> DianaMainWindow::getPlotElements() const
-{
-  std::vector<PlotElement> pe = contr->getPlotElements();
-  return pe;
 }
 
 void DianaMainWindow::updatePlotElements()
 {
-  statusbuttons->setPlotElements(getPlotElements());
+  if (showelem)
+    statusbuttons->setPlotElements(contr->getPlotElements());
 }
 
 void DianaMainWindow::MenuOK()
 {
   METLIBS_LOG_SCOPE();
+  applyPlotCommandsFromDialogs(true);
+}
+
+void DianaMainWindow::applyPlotCommandsFromDialogs(bool addToHistory)
+{
+  METLIBS_LOG_SCOPE();
 
   diutil::OverrideCursor waitCursor;
 
-  vector<string> pstr;
-  vector<string> shortnames;
-
+  PlotCommand_cpv pstr;
+  std::vector<std::string> shortnames;
   getPlotStrings(pstr, shortnames);
 
-//init level up/down arrows
+  // init level up/down arrows
   toolLevelUpAction->setEnabled(fm->levelsExists(true,0));
   toolLevelDownAction->setEnabled(fm->levelsExists(false,0));
   toolIdnumUpAction->setEnabled(fm->levelsExists(true,1));
   toolIdnumDownAction->setEnabled(fm->levelsExists(false,1));
 
-  if (METLIBS_LOG_DEBUG_ENABLED()) {
-    string logstr = "------- the final string from all dialogs:\n";
-    for (unsigned int i = 0; i < pstr.size(); ++i)
-      logstr += pstr[i] + "\n";
-    METLIBS_LOG_DEBUG(logstr);
-  }
-
-  miutil::miTime t = tslider->Value();
   contr->plotCommands(pstr);
-  contr->setPlotTime(t);
-  contr->updatePlots();
   METLIBS_LOG_INFO(contr->getMapArea());
-
-  w->updateGL();
-  timeChanged();
-  dialogChanged = false;
+  setPlotTime(timeNavigator->selectedTime());
 
   // push command on history-stack
-  if (push_command){ // only when proper menuok
+  if (addToHistory) { // only when proper menuok
     // make shortname
     std::string plotname;
-    int m= shortnames.size();
-    for (int j=0; j<m; j++)
-      if (not shortnames[j].empty()){
-        plotname+= shortnames[j];
-        if (j!=m-1) plotname+= " ";
-      }
-    qm->pushPlot(plotname,pstr,QuickMenu::MAP);
+    for (const std::string& sn : shortnames)
+      diutil::appendText(plotname, sn);
+    qm->addPlotToHistory(plotname, pstr, QuickMenu::HISTORY_MAP);
   }
 }
 
-void DianaMainWindow::updateVcrossQuickMenuHistory(const std::string& plotname, const std::vector<std::string>& pstr)
+void DianaMainWindow::updateVcrossQuickMenuHistory(const std::string& plotname, const PlotCommand_cpv& pstr)
 {
-  qm->pushPlot(plotname, pstr, QuickMenu::VCROSS);
+  qm->addPlotToHistory(plotname, pstr, QuickMenu::HISTORY_VCROSS);
 }
 
 // recall previous QuickMenu plot (if exists)
@@ -1515,23 +1166,24 @@ void DianaMainWindow::nextQPlot()
 // recall previous plot in plot-stack (if exists)
 void DianaMainWindow::prevHPlot()
 {
-  qm->prevHPlot(QuickMenu::MAP);
+  qm->prevHPlot(QuickMenu::HISTORY_MAP);
 }
 
 // recall next plot in plot-stack (if exists)
 void DianaMainWindow::nextHPlot()
 {
-  qm->nextHPlot(QuickMenu::MAP);
+  qm->nextHPlot(QuickMenu::HISTORY_MAP);
 }
+
 void DianaMainWindow::prevHVcrossPlot()
 {
-  qm->prevHPlot(QuickMenu::VCROSS);
+  qm->prevHPlot(QuickMenu::HISTORY_VCROSS);
 }
 
 // recall next plot in plot-stack (if exists)
 void DianaMainWindow::nextHVcrossPlot()
 {
-  qm->nextHPlot(QuickMenu::VCROSS);
+  qm->nextHPlot(QuickMenu::HISTORY_VCROSS);
 }
 
 // switch to next quick-list
@@ -1553,7 +1205,6 @@ void DianaMainWindow::startBrowsing()
 {
   if (!updateBrowser()) return;
   browsing= true;
-  qm->startBrowsing();
   browser->show();
   browser->grabKeyboard();
 }
@@ -1580,17 +1231,15 @@ void DianaMainWindow::browserCancel()
 // select signal from browser-window
 void DianaMainWindow::browserSelect()
 {
-  browsing= false;
-  browser->hide();
-  browser->releaseKeyboard();
+  browserCancel();
   qm->applyPlot();
 }
 
 // add current plot to a quick-menu
 void DianaMainWindow::addToMenu()
 {
-  AddtoMenu* am= new AddtoMenu(this, qm);
-  am->exec();
+  AddtoMenu am(this, qm);
+  am.exec();
 }
 
 
@@ -1605,80 +1254,63 @@ void DianaMainWindow::toggleDialogs()
   if (b){
     if ((visi[0]= qm->isVisible()))    quickMenu();
     if ((visi[1]= mm->isVisible()))     mapMenu();
-    if ((visi[2]= fm->isVisible()))    fieldMenu();
-    if ((visi[3]= om->isVisible()))    obsMenu();
-    if ((visi[4]= sm->isVisible()))    satMenu();
-//    if ((visi[5]= em->isVisible()))    editMenu();
-    if ((visi[6]= objm->isVisible()))  objMenu();
+    if ((visi[2] = fm->isVisible()))
+      fm->setVisible(false);
+    if ((visi[3] = om->isVisible()))
+      om->setVisible(false);
+    if ((visi[4] = sm->isVisible()))
+      sm->setVisible(false);
+    //    if ((visi[5]= em->isVisible()))    editMenu();
+    if ((visi[6] = objm->isVisible()))
+      objm->setVisible(false);
     if ((visi[7]= trajm->isVisible())) trajMenu();
     if ((visi[8]= measurementsm->isVisible())) measurementsMenu();
-    if ((visi[9]= stm->isVisible())) stationMenu();
+    if ((visi[9] = stm->isVisible()))
+      stm->setVisible(false);
   } else {
     if (visi[0]) quickMenu();
     if (visi[1]) mapMenu();
-    if (visi[2]) fieldMenu();
-    if (visi[3]) obsMenu();
-    if (visi[4]) satMenu();
+    if (visi[2])
+      fm->setVisible(true);
+    if (visi[3])
+      om->setVisible(true);
+    if (visi[4])
+      sm->setVisible(true);
     //    if (visi[5]) editMenu();
-    if (visi[6]) objMenu();
+    if (visi[6])
+      objm->setVisible(true);
     if (visi[7]) trajMenu();
     if (visi[8]) measurementsMenu();
-    if (visi[9]) stationMenu();
+    if (visi[9])
+      stm->setVisible(true);
   }
 }
 
-static void toggleDialogVisibility(QDialog* dialog, QAction* dialogAction)
+static void toggleDialogVisibility(QWidget* dialog, QAction* dialogAction, int result = -1)
 {
   bool visible = dialog->isVisible();
-  dialog->setVisible(!visible);
-  dialogAction->setChecked(!visible);
-}
-
-void DianaMainWindow::quickMenu()
-{
-  toggleDialogVisibility(qm, showQuickmenuAction);
-}
-
-void DianaMainWindow::fieldMenu()
-{
-  toggleDialogVisibility(fm, showFieldDialogAction);
-}
-
-void DianaMainWindow::obsMenu()
-{
-  toggleDialogVisibility(om, showObsDialogAction);
-}
-
-void DianaMainWindow::satMenu()
-{
-  toggleDialogVisibility(sm, showSatDialogAction);
-}
-
-
-void DianaMainWindow::stationMenu()
-{
-  toggleDialogVisibility(stm, showStationDialogAction);
-}
-
-void DianaMainWindow::uffMenu()
-{
-  bool b = uffm->isVisible();
-  if( b ){
-    uffm->hide();
-    uffm->clearSelection();
-    contr->stationCommand("hide","uffda");
+  if (result == -1) {
+    dialog->setVisible(!visible);
+    dialogAction->setChecked(!visible);
   } else {
-    uffm->show();
-    contr->stationCommand("show","uffda");
+    dialog->setVisible(false);
+    dialogAction->setChecked(false);
   }
-  w->updateGL();
-  showUffdaDialogAction->setChecked( !b );
 }
 
-
-void DianaMainWindow::mapMenu()
+void DianaMainWindow::quickMenu(int result)
 {
-  toggleDialogVisibility(mm, showMapDialogAction);
+  toggleDialogVisibility(qm, showQuickmenuAction, result);
+}
+
+void DianaMainWindow::mapMenu(int result)
+{
+  toggleDialogVisibility(mmdock, showMapDialogAction, result);
+}
+
+void DianaMainWindow::mapDockVisibilityChanged(bool visible)
+{
+  showMapDialogAction->setChecked(visible);
 }
 
 void DianaMainWindow::editMenu()
@@ -1695,23 +1327,10 @@ void DianaMainWindow::editMenu()
   showEditDialogAction->setChecked( b );
 }
 
-
-void DianaMainWindow::getFieldPlotOptions(map< std::string, map<std::string,std::string> >& options)
+void DianaMainWindow::trajMenu(int result)
 {
-  if (fm){
-    fm->getEditPlotOptions(options);
-  }
-}
-
-
-void DianaMainWindow::objMenu()
-{
-  toggleDialogVisibility(objm, showObjectDialogAction);
-}
-
-void DianaMainWindow::trajMenu()
-{
-  bool b = trajm->isVisible();
+  // If the dialog returned a non-negative result then it must be open.
+  bool b = trajm->isVisible() | (result != -1);
   if (b){
     trajm->hide();
   } else {
@@ -1721,14 +1340,15 @@ void DianaMainWindow::trajMenu()
   showTrajecDialogAction->setChecked( !b );
 }
 
-void DianaMainWindow::AnnotationMenu()
+void DianaMainWindow::AnnotationMenu(int result)
 {
-  toggleDialogVisibility(annom, showAnnotationDialogAction);
+  toggleDialogVisibility(annom, showAnnotationDialogAction, result);
 }
 
-void DianaMainWindow::measurementsMenu()
+void DianaMainWindow::measurementsMenu(int result)
 {
-  bool b = measurementsm->isVisible();
+  // If the dialog returned a non-negative result then it must be open.
+  bool b = measurementsm->isVisible() | (result != -1);
   if (b){
     measurementsm->hide();
   } else {
@@ -1742,9 +1362,7 @@ void DianaMainWindow::vprofMenu()
 {
   if (!vpWindow)
     return;
-  if (vpWindow->active) {
-    vpWindow->raise();
-  } else {
+  if (!vpWindow->active) {
     vprofStartup();
     updateGLSlot();
   }
@@ -1756,9 +1374,8 @@ void DianaMainWindow::vcrossMenu()
   if (!vcInterface.get())
     return;
 
-  miutil::miTime t;
-  contr->getPlotTime(t);
-  vcInterface->mainWindowTimeChanged(t);
+  const miutil::miTime& t = contr->getPlotTime();
+  vcInterface->mainWindowTimeChanged(!t.undef() ? t : miutil::miTime::nowTime());
   vcInterface->makeVisible(true);
 }
 
@@ -1767,9 +1384,7 @@ void DianaMainWindow::spectrumMenu()
 {
   if (!spWindow)
     return;
-  if (spWindow->active) {
-    spWindow->raise();
-  } else {
+  if (!spWindow->active) {
     spectrumStartup();
     updateGLSlot();
   }
@@ -1778,11 +1393,14 @@ void DianaMainWindow::spectrumMenu()
 
 void DianaMainWindow::info_activated(QAction *action)
 {
-  if (action && infoFiles.count(action->text().toStdString())){
-    if (miutil::contains(infoFiles[action->text().toStdString()].filename, "http")) {
-      QDesktopServices::openUrl(QUrl(infoFiles[action->text().toStdString()].filename.c_str()));
+  const std::string txt = action->text().toStdString();
+  std::map<std::string,InfoFile>::const_iterator it = infoFiles.find(txt);
+  if (action && it != infoFiles.end()) {
+    const InfoFile& ifi = it->second;
+    if (diutil::startswith(ifi.filename, "http")) {
+      QDesktopServices::openUrl(QUrl(QString::fromStdString(ifi.filename)));
     } else {
-      TextDialog* td= new TextDialog(this, infoFiles[action->text().toStdString()]);
+      TextDialog* td= new TextDialog(this, ifi);
       td->show();
     }
   }
@@ -1793,8 +1411,7 @@ void DianaMainWindow::vprofStartup()
 {
   if (!vpWindow)
     return;
-  miutil::miTime t;
-  contr->getPlotTime(t);
+  const miutil::miTime& t = contr->getPlotTime();
   vpWindow->startUp(t);
   vpWindow->show();
   contr->stationCommand("show","vprof");
@@ -1805,10 +1422,7 @@ void DianaMainWindow::spectrumStartup()
 {
   if (!spWindow)
     return;
-  if (spWindow->firstTime)
-    MenuOK();
-  miutil::miTime t;
-  contr->getPlotTime(t);
+  const miutil::miTime& t = contr->getPlotTime();
   spWindow->startUp(t);
   spWindow->show();
   contr->stationCommand("show","spectrum");
@@ -1853,12 +1467,11 @@ void DianaMainWindow::hideSpectrumWindow()
   updateGLSlot();
 }
 
-
-void DianaMainWindow::stationChangedSlot(const vector<std::string>& station)
+void DianaMainWindow::stationChangedSlot(const std::vector<std::string>& station)
 {
   METLIBS_LOG_SCOPE();
   contr->stationCommand("setSelectedStations",station,"vprof");
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
 
 
@@ -1901,14 +1514,14 @@ void DianaMainWindow::onVcrossRequestEditManager(bool on, bool timeGraph)
 {
   if (on) {
     if (timeGraph)
-      EditItems::ToolBar::instance()->setCreateSymbolAction(TIME_GRAPH_TYPE);
+      EditItems::ToolBar::instance(this)->setCreateSymbolAction(TIME_GRAPH_TYPE);
     else
-      EditItems::ToolBar::instance()->setCreatePolyLineAction(CROSS_SECTION_TYPE);
+      EditItems::ToolBar::instance(this)->setCreatePolyLineAction(CROSS_SECTION_TYPE);
 
-    EditItems::ToolBar::instance()->show();
+    setEditDrawingMode(true);
     vcrossEditManagerEnableSignals();
   } else {
-    EditItems::ToolBar::instance()->hide();
+    setEditDrawingMode(false);
   }
 }
 
@@ -1918,7 +1531,7 @@ void DianaMainWindow::crossectionChangedSlot(const QString& name)
   METLIBS_LOG_DEBUG("DianaMainWindow::crossectionChangedSlot to " << name.toStdString());
   std::string s= name.toStdString();
   contr->setSelectedLocation(LOCATIONS_VCROSS, s);
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
 
 
@@ -1941,12 +1554,12 @@ void DianaMainWindow::spectrumChangedSlot(const QString& station)
 {
   //METLIBS_LOG_DEBUG("DianaMainWindow::spectrumChangedSlot to " << name);
   METLIBS_LOG_DEBUG("DianaMainWindow::spectrumChangedSlot");
-  string s =station.toStdString();
-  vector<string> data;
+  std::string s = station.toStdString();
+  std::vector<std::string> data;
   data.push_back(s);
   contr->stationCommand("setSelectedStation",data,"spectrum");
   //  contr->setSelectedStation(s, "spectrum");
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
 
 
@@ -1963,97 +1576,88 @@ void DianaMainWindow::spectrumSetChangedSlot()
   updateGLSlot();
 }
 
+void DianaMainWindow::applyQuickMenu(const QString& menu, const QString& item)
+{
+  qm->applyItem(menu.toStdString(), item.toStdString());
+  qm->applyPlot();
+}
+
+void DianaMainWindow::showAutoUpdateStatus(AutoUpdateStatus aus)
+{
+  if (autoUpdateAction) {
+    const char** icon;
+    QString tooltip;
+    switch (aus) {
+    case AUTOUPDATE_OFF:
+      icon = autoupdate_off_xpm;
+      tooltip = tr("Automatic updates mode is available but off");
+      break;
+    case AUTOUPDATE_ON:
+      icon = autoupdate_on_xpm;
+      tooltip = tr("Automatic updates mode is available and on");
+      break;
+    case AUTOUPDATE_WARN:
+      icon = autoupdate_warn_xpm;
+      tooltip = tr("Automatic updates mode is available but there is a warning");
+      break;
+    }
+    autoUpdateAction->setIcon(QIcon(QPixmap(icon)));
+    autoUpdateAction->setToolTip(tooltip);
+  }
+}
 
 void DianaMainWindow::connectionClosed()
 {
   //  METLIBS_LOG_DEBUG("Connection closed");
   qsocket = false;
+  
+  if (doAutoUpdate) {
+    showAutoUpdateStatus(AUTOUPDATE_WARN);
+  }
 
   contr->stationCommand("delete","all");
-  std::string dummy;
-  contr->areaCommand("delete","all","all",-1);
+  contr->areaObjectsCommand("delete","all", std::vector<std::string>(1, "all"),-1);
 
-  //remove times
-  vector<std::string> type = timecontrol->deleteType(-1);
-  for(unsigned int i=0;i<type.size();i++)
-    tslider->deleteType(type[i]);
+  timeNavigator->removeTimes(-1);
 
   textview->hide();
-  contr->processHqcCommand("remove");
-  om->setPlottype("Hqc_synop",false);
-  om->setPlottype("Hqc_list",false);
   MenuOK();
-  if (showelem) updatePlotElements();
-
+  updatePlotElements();
 }
 
 
-void DianaMainWindow::processLetter(const miMessage &letter)
+void DianaMainWindow::processLetter(int fromId, const miQMessage &qletter)
 {
-  std::string from = miutil::from_number(letter.from);
-    METLIBS_LOG_DEBUG("Command: "<<letter.command<<"  ");
-     METLIBS_LOG_DEBUG(" Description: "<<letter.description<<"  ");
-     METLIBS_LOG_DEBUG(" commonDesc: "<<letter.commondesc<<"  ");
-     METLIBS_LOG_DEBUG(" Common: "<<letter.common<<"  ");
-     for( size_t i=0;i<letter.data.size();i++)
-      if(letter.data[i].length()<80)
-         METLIBS_LOG_DEBUG(" data["<<i<<"]:"<<letter.data[i]);;
-      METLIBS_LOG_DEBUG(" From: "<<from);
-     METLIBS_LOG_DEBUG("To: "<<letter.to);
+  METLIBS_LOG_SCOPE();
+  METLIBS_LOG_DEBUG("message from " << fromId << ": " << qletter);
 
-  if( letter.command == "menuok"){
+  miMessage letter;
+  convert(fromId, 0 /*my id, unused*/, qletter, letter);
+
+  const QString& command = qletter.command();
+  if (command == "menuok") {
     MenuOK();
   }
 
-  else if( letter.command == qmstrings::init_HQC_params){
-    if( contr->initHqcdata(letter.from,
-        letter.commondesc,
-        letter.common,
-        letter.description,
-        letter.data) ){
-      if(letter.common.find("synop") !=std::string::npos )
-        om->setPlottype("Hqc_synop",true);
-      else
-        om->setPlottype("Hqc_list",true);
-      hqcTo = letter.from;
-    }
-  }
-
-  else if( letter.command == qmstrings::update_HQC_params){
-    contr->updateHqcdata(letter.commondesc,letter.common,
-        letter.description,letter.data);
-    MenuOK();
-  }
-
-  else if( letter.command == qmstrings::select_HQC_param){
-    contr->processHqcCommand("flag",letter.common);
-    contr->updatePlots();
-  }
-
-  else   if( letter.command == qmstrings::station){
-    contr->processHqcCommand("station",letter.common);
-    contr->updatePlots();
-  }
-
-  else   if( letter.command == qmstrings::apply_quickmenu){
+  else if (command == qmstrings::apply_quickmenu) {
     //data[0]=menu, data[1]=item
-    if(letter.data.size()==2) {
-      qm->applyItem(letter.data[0],letter.data[1]);
-      qm->applyPlot();
+    if (qletter.countDataRows()==2 && qletter.countDataColumns()>0) {
+      const QString& menu = qletter.getDataValue(0, 0);
+      const QString& item = qletter.getDataValue(1, 0);
+      applyQuickMenu(menu, item);
     } else {
       MenuOK();
     }
   }
 
-  else if( letter.command == qmstrings::vprof){
+  else if (command == qmstrings::vprof) {
     //description: lat:lon
     vprofMenu();
-    if(letter.data.size()){
-      vector<string> tmp;
-      boost::algorithm::split(tmp, letter.data[0], boost::algorithm::is_any_of(":"));
-      if(tmp.size()==2){
-        float lat= atof(tmp[0].c_str());
-        float lon= atof(tmp[1].c_str());
+    if (qletter.countDataRows()>0 && qletter.countDataColumns() == 2) {
+      bool lat_ok = false, lon_ok = false;
+      const float lat = qletter.getDataValue(0, 0).toFloat(&lat_ok);
+      const float lon = qletter.getDataValue(0, 1).toFloat(&lon_ok);
+      if (lon_ok && lat_ok) {
         float x=0, y=0;
         contr->GeoToPhys(lat,lon,x,y);
         int ix= int(x);
@@ -2070,347 +1674,275 @@ void DianaMainWindow::processLetter(const miMessage &letter)
     }
   }
 
-  else if (letter.command == qmstrings::vcross) {
+  else if (command == qmstrings::vcross) {
     //description: name
     vcrossMenu();
-    if (letter.data.size()) {
+    if (qletter.countDataRows() > 0) {
         //tell vcInterface to plot this crossection
-        if (vcInterface.get())
-          vcInterface->changeCrossection(letter.data[0]);
+        if (vcInterface.get()) {
+          const QString& cs = qletter.getDataValue(0, 0);
+          vcInterface->changeCrossection(cs);
+        }
     }
   }
 
-  else if (letter.command == qmstrings::addimage){
+  else if (command == qmstrings::addimage) {
     // description: name:image
 
     QtImageGallery ig;
-    int n = letter.data.size();
-    for(int i=0; i<n; i++){
-      // separate name and data
-      vector<string> vs;
-      boost::algorithm::split(vs, letter.data[i], boost::algorithm::is_any_of(":"));
-      if (vs.size()<2) continue;
-      ig.addImageToGallery(vs[0], vs[1]);
+    const int n = qletter.countDataRows();
+    for (int i=0; i<n; i++) {
+      const QStringList& row = qletter.getDataValues(i);
+      if (row.size() < 2)
+        continue;
+      const std::string imageName = row.at(0).toStdString();
+      const std::string imageStr = row.at(1).toStdString();
+      ig.addImageToGallery(imageName, imageStr);
     }
-
   }
 
-  else if (letter.command == qmstrings::positions ){
+  else if (command == qmstrings::positions) {
     //commondesc: dataSet:image:normal:selected:icon:annotation
     //description: stationname:lat:lon:image:alpha
 
     //positions from diana, nothing to do
-    if(letter.common == "diana") return;
+    if (letter.common == "diana")
+      return;
 
     //obsolete -> new syntax
-    string commondesc = letter.commondesc;
-    string common = letter.common;
-    string description = letter.description;
+    std::string commondesc = letter.commondesc;
+    std::string common = letter.common;
+    std::string description = letter.description;
 
-    if(letter.description.find(";") != letter.description.npos){
-      vector<string> desc;
+    if (letter.description.find(";") != letter.description.npos) {
+      std::vector<std::string> desc;
       boost::algorithm::split(desc, letter.description, boost::algorithm::is_any_of(";"));
-      if( desc.size() < 2 ) return;
+      if (desc.size() < 2)
+        return;
       std::string dataSet = desc[0];
       description=desc[1];
       commondesc = "dataset:" + letter.commondesc;
       common = dataSet + ":" + letter.common;
     }
 
-    contr->makeStationPlot(commondesc,common,
-        description,
-        letter.from,letter.data);
+    contr->makeStationPlot(commondesc, common,
+        description, fromId, letter.data);
 
-    //    sendSelectedStations(qmstrings::selectposition);
     return;
   }
 
-  else if (letter.command == qmstrings::annotation ){
+  else if (command == qmstrings::annotation) {
     //     commondesc = dataset;
     //     description = annotation;
-    contr->stationCommand("annotation",
-        letter.data,letter.common,letter.from);
+    contr->stationCommand("annotation", letter.data, letter.common, fromId);
   }
 
-  else if (letter.command == qmstrings::showpositions ){
+  else if (command == qmstrings::showpositions || command == qmstrings::hidepositions) {
     //description: dataset
-    contr->stationCommand("show",letter.description,letter.from);
-    if (showelem) updatePlotElements();
-
+    const std::string cmd = (command == qmstrings::showpositions) ? "show" : "hide";
+    contr->stationCommand(cmd, letter.description, fromId);
+    updatePlotElements();
   }
 
-  else if (letter.command == qmstrings::hidepositions ){
-    //description: dataset
-    contr->stationCommand("hide",letter.description,letter.from);
-    if (showelem) updatePlotElements();
-
-  }
-
-  else if (letter.command == qmstrings::changeimageandtext ){
+  else if (command == qmstrings::changeimageandtext) {
     //METLIBS_LOG_DEBUG("Change text and image\n");
     //description: dataSet;stationname:image:text:alignment
     //find name of data set from description
-    vector<string> desc;
+    std::vector<std::string> desc;
     boost::algorithm::split(desc, letter.description, boost::algorithm::is_any_of(";"));
-    if( desc.size() == 2 ) { //obsolete syntax
+    if (desc.size() == 2) { //obsolete syntax
       contr->stationCommand("changeImageandText",
-          letter.data,desc[0],letter.from,desc[1]);
+          letter.data,desc[0],fromId,desc[1]);
     } else { //new syntax
       //commondesc: name of dataset
       //description: stationname:image:image2:text
       //             :alignment:rotation (0-7):alpha
 
       contr->stationCommand("changeImageandText",
-          letter.data,letter.common,letter.from,
-          letter.description);
+          letter.data, letter.common, fromId, letter.description);
     }
   }
 
-  else if (letter.command == qmstrings::selectposition ){
+  else if (command == qmstrings::selectposition) {
     //commondesc: dataset
     //description: stationName
-    contr->stationCommand("selectPosition",
-        letter.data,letter.common,letter.from);
+    contr->stationCommand("selectPosition", letter.data, letter.common, fromId);
   }
 
-  else if (letter.command == qmstrings::showpositionname ){
+  else if (command == qmstrings::showpositionname) {
     //description: normal:selected
-    contr->stationCommand("showPositionName",
-        letter.data,letter.common,letter.from);
+    contr->stationCommand("showPositionName", letter.data, letter.common, fromId);
   }
 
-  else if (letter.command == qmstrings::showpositiontext ){
+  else if (command == qmstrings::showpositiontext) {
     //description: showtext:colour:size
-    contr->stationCommand("showPositionText",letter.data,
-        letter.common,letter.from,letter.description);
+    contr->stationCommand("showPositionText", letter.data,
+        letter.common, fromId, letter.description);
   }
 
-  else if (letter.command == qmstrings::areas ){
-    if(letter.data.size()>0)
-      contr->makeAreas(letter.common,letter.data[0],letter.from);
-    if (showelem) updatePlotElements();
+  else if (command == qmstrings::areas) {
+    if(letter.data.size()>0) {
+      contr->makeAreaObjects(letter.common, letter.data[0], fromId);
+      updatePlotElements();
+    }
   }
 
-  else if (letter.command == qmstrings::areacommand ){
+  else if (command == qmstrings::areacommand) {
     //commondesc command:dataSet
-    vector<string> token;
-    boost::algorithm::split(token, letter.common, boost::algorithm::is_any_of(":"));
-    if(token.size()>1){
-      int n = letter.data.size();
-      if(n==0)
-        contr->areaCommand(token[0],token[1],std::string(),letter.from);
-      for( int i=0;i<n;i++ )
-        contr->areaCommand(token[0],token[1],letter.data[i],letter.from);
-    }
-  }
-
-  else if (letter.command == qmstrings::selectarea ){
-    //commondesc dataSet
-    //description name,on/off
-    int n = letter.data.size();
-    for( int i=0;i<n;i++ ){
-      contr->areaCommand("select",letter.common,letter.data[i],letter.from);
-    }
-  }
-
-  else if (letter.command == qmstrings::showarea ){
-    //commondesc dataSet
-    //description name,on/off
-    int n = letter.data.size();
-    for( int i=0;i<n;i++ ){
-      contr->areaCommand("show",letter.common,letter.data[i],letter.from);
-    }
-  }
-
-  else if (letter.command == qmstrings::changearea ){
-    //commondesc dataSet
-    //description name,colour
-    int n = letter.data.size();
-    for( int i=0;i<n;i++ ){
-      contr->areaCommand("setcolour",letter.common,letter.data[i],letter.from);
-    }
-  }
-
-  else if (letter.command == qmstrings::deletearea ){
-    //commondesc dataSet
-    contr->areaCommand("delete",letter.common,"all",letter.from);
-    if (showelem) updatePlotElements();
-  }
-
-  else if (letter.command == qmstrings::showtext ){
-    //description: station:text
-    if(letter.data.size()){
-      textview_id = letter.from;
-      vector<string> token;
-      boost::algorithm::split(token, letter.data[0], boost::algorithm::is_any_of(":"));
-      if(token.size() == 2){
-        std::string name = pluginB->getClientName(letter.from);
-        textview->setText(textview_id,name,token[1]);
-        textview->show();
+    std::string cmd, ds;
+    if (qletter.countCommon() >= 2) {
+      const int c_cmd = qletter.findCommonDesc("command"), c_ds = qletter.findCommonDesc("dataset");
+      if (c_cmd >= 0 && c_ds >= 0) {
+        cmd = qletter.getCommonValue(c_cmd).toStdString();
+        ds = qletter.getCommonValue(c_ds).toStdString();
       }
+    } else if (qletter.countCommon() == 1) {
+      METLIBS_LOG_WARN("obsolete areacommand, commondesc should be [\"command\",\"dataset\"]");
+      // miMessage converter will not split common if commondesc is empty
+      const QStringList c = qletter.getCommonValue(0).split(":");
+      if (c.count() >= 2) {
+        cmd = c[0].toStdString();
+        ds = c[1].toStdString();
+      }
+    } else {
+      METLIBS_LOG_WARN("incomprehensible areacommand, commondesc should be [\"command\",\"dataset\"]");
+      return;
+    }
+    const int n = qletter.countDataRows();
+    if (n == 0) {
+      contr->areaObjectsCommand(cmd, ds, std::vector<std::string>(), fromId);
+    } else {
+      for (int i=0; i<n; i++)
+        contr->areaObjectsCommand(cmd, ds, diutil::toVector(qletter.getDataValues(i)), fromId);
     }
   }
 
-  else if (letter.command == qmstrings::enableshowtext ){
+  else if (command == qmstrings::showtext) {
+    //description: station:text
+    if (qletter.countDataRows() && qletter.countDataColumns() >= 2) {
+      const std::string name = pluginB->getClientName(fromId).toStdString();
+      textview->setText(fromId, name, qletter.getDataValue(0, 1).toStdString());
+      textview->show();
+    }
+  }
+
+  else if (command == qmstrings::enableshowtext) {
     //description: dataset:on/off
-    if(letter.data.size()){
-      vector<string> token;
-      boost::algorithm::split(token, letter.data[0], boost::algorithm::is_any_of(":"));
-      if(token.size() < 2) return;
-      if(token[1] == "on"){
+    if (qletter.countDataRows() && qletter.countDataColumns() >= 2) {
+      if (qletter.getDataValue(0, 1) == "on") {
         textview->show();
       } else {
-        textview->deleteTab(letter.from);
+        textview->deleteTab(fromId);
       }
     }
   }
 
-  else if (letter.command == qmstrings::removeclient ){
+  else if (command == qmstrings::removeclient) {
     // commondesc = id:dataset
-    vector<string> token;
-    boost::algorithm::split(token, letter.common, boost::algorithm::is_any_of(":"));
-    if(token.size()<2) return;
-    int id =atoi(token[0].c_str());
+    if (qletter.countCommon() < 2)
+      return;
+    const int id = qletter.getCommonValue(0).toInt();
     //remove stationPlots from this client
-    contr->stationCommand("delete","",id);
+    contr->stationCommand("delete", "", id);
     //remove areas from this client
-    contr->areaCommand("delete","all","all",id);
-    //remove times
-    vector<std::string> type = timecontrol->deleteType(id);
-    for(unsigned int i=0;i<type.size();i++)
-      tslider->deleteType(type[i]);
+    contr->areaObjectsCommand("delete", "all", std::vector<std::string>(1, "all"), id);
+    timeNavigator->removeTimes(id);
     //hide textview
     textview->deleteTab(id);
     //     if(textview && id == textview_id )
     //       textview->hide();
-    //remove observations from hqc
-    string value = boost::algorithm::to_lower_copy(token[1]);
-    if( value =="hqc"){
-      contr->processHqcCommand("remove");
-      om->setPlottype("Hqc_synop",false);
-      om->setPlottype("Hqc_list",false);
-      MenuOK();
-    }
-    if (showelem) updatePlotElements();
-
+    updatePlotElements();
   }
 
-  else if (letter.command == qmstrings::newclient ){
+  else if (command == qmstrings::newclient) {
     qsocket = true;
-    autoredraw[atoi(letter.common.c_str())] = true;
+    if (doAutoUpdate) {
+      showAutoUpdateStatus(AUTOUPDATE_ON);
+    }
+    autoredraw[qletter.getCommonValue(0).toInt()] = true;
     autoredraw[0] = true; //from server
   }
 
-  else if (letter.command == qmstrings::autoredraw ){
+  else if (command == qmstrings::autoredraw) {
     if(letter.common == "false")
-      autoredraw[letter.from] = false;
+      autoredraw[fromId] = false;
   }
 
-  else if (letter.command == qmstrings::redraw ){
-    w->updateGL();
+  else if (command == qmstrings::redraw) {
+    requestBackgroundBufferUpdate();
   }
 
-  else if (letter.command == qmstrings::settime ){
-    int n = letter.data.size();
-    if(letter.commondesc == "datatype"){
-      timecontrol->useData(letter.common,letter.from);
-      vector<miutil::miTime> times;
-      for(int i=0;i<n;i++)
-        times.push_back(miutil::miTime(letter.data[i]));
-      tslider->insert(letter.common,times);
-      contr->initHqcdata(letter.from,letter.commondesc,
-          letter.common,letter.description,letter.data);
-
-    } else if (letter.commondesc == "time"){
-      miutil::miTime t(letter.common);
-      tslider->setTime(t);
-      contr->setPlotTime(t);
-      timeChanged();
-      contr->updatePlots();
-    }
+  else if (!handlingTimeMessage && ((command == qmstrings::settime && qletter.findCommonDesc("time") == 0) ||
+                                    (command == qmstrings::timechanged && qletter.findCommonDesc("time") == 0))) {
+    const std::string l_common = qletter.getCommonValue(0).toStdString();
+    miutil::miTime t(l_common);
+    handlingTimeMessage = true;
+    timeNavigator->requestTime(t); // triggers "timeSelected" signal, connected to "setPlotTime"
+    handlingTimeMessage = false;
   }
 
-  else if (letter.command == qmstrings::getcurrentplotcommand) {
-    vector<string> v1, v2;
+  else if (command == qmstrings::getcurrentplotcommand) {
+    PlotCommand_cpv v1;
+    std::vector<std::string> v2;
     getPlotStrings(v1, v2);
 
-    miMessage l;
-    l.to = letter.from;
-    l.command = qmstrings::currentplotcommand;
-    for (size_t i = 0; i< v1.size(); ++i ) {
-      l.data.push_back(v1[i]);
-    }
-    sendLetter(l);
+    miQMessage l(qmstrings::currentplotcommand);
+    l.addDataDesc(""); // FIXME
+    for (PlotCommand_cp cmd : v1)
+      l.addDataValues(QStringList() << QString::fromStdString(cmd->toString()));
+    sendLetter(l, fromId);
     return; // no need to repaint
   }
 
-  else if (letter.command == qmstrings::getproj4maparea) {
-    miMessage l;
-    l.to = letter.from;
-    l.command = qmstrings::proj4maparea;
-    l.data.push_back(contr->getMapArea().getAreaString());
-    sendLetter(l);
+  else if (command == qmstrings::getproj4maparea) {
+    miQMessage l(qmstrings::proj4maparea);
+    l.addDataDesc(""); // FIXME
+    l.addDataValues(QStringList() << QString::fromStdString(contr->getMapArea().getAreaString()));
+    sendLetter(l, fromId);
     return; // no need to repaint
   }
 
-  else if (letter.command == qmstrings::getmaparea) { //obsolete
-    miMessage l;
-    l.to = letter.from;
-    l.command = qmstrings::maparea;
-    std::string message = "Obsolet command: use getproj4maparea";
-    l.data.push_back(message);
-    sendLetter(l);
+  else if (command == qmstrings::getmaparea) { //obsolete
+    miQMessage l(qmstrings::maparea);
+    l.addDataDesc(""); // FIXME
+    l.addDataValues(QStringList() << "Obsolet command: use getproj4maparea");
+    sendLetter(l, fromId);
     return; // no need to repaint
   }
 
   // If autoupdate is active, reread sat/radarfiles and
   // show the latest timestep
-  else if (letter.command == qmstrings::directory_changed) {
-    METLIBS_LOG_DEBUG(letter.command <<" received");
-
+  else if (command == qmstrings::directory_changed) {
     if (doAutoUpdate) {
-      // running animation
-      if (timeron != 0) {
-        om->getTimes();
-        sm->RefreshList();
-        if (contr->satFileListChanged() || contr->obsTimeListChanged()) {
-          //METLIBS_LOG_DEBUG("new satfile or satfile deleted!");
-          //METLIBS_LOG_DEBUG("setPlotTime");
-          //	  METLIBS_LOG_DEBUG("doAutoUpdate  timer on");
-          contr->satFileListUpdated();
-          contr->obsTimeListUpdated();
+      if (timeNavigator->isTimerOn() != 0) {
+        sm->updateTimes();
+        om->updateTimes();
+      } else {
+        const miutil::miTime ts = timeNavigator->selectedTime();
+        // get last time before update
+        const miutil::miTime tb = timeNavigator->getLastTime();
+
+        sm->updateTimes();
+        om->updateTimes();
+
+        // get last time after update
+        const miutil::miTime ta = timeNavigator->getLastTime();
+        if (!ts.undef() && !tb.undef() && !ta.undef()) {
+          if (ts < tb) {
+            showAutoUpdateStatus(AUTOUPDATE_WARN);
+          } else {
+            showAutoUpdateStatus(AUTOUPDATE_ON);
+            handlingTimeMessage = true;
+            timeNavigator->requestTime(ta); // triggers "timeSelected" signal, connected to "setPlotTime"
+            handlingTimeMessage = false;
+          }
         }
-      }
-      else {
-        // Avoid not needed updates
-        diutil::OverrideCursor waitCursor;
-        // what to do with om->getTimes() ?
-        om->getTimes();
-        sm->RefreshList();
-        miutil::miTime tp = tslider->Value();
-        tslider->setLastTimeStep();
-        miutil::miTime t= tslider->Value();
-        // Check if slider was not on latest timestep
-        // or new image file arrived.
-        // If t > tp force repaint...
-        if (contr->satFileListChanged() || contr->obsTimeListChanged() || (t > tp))
-        {
-          //METLIBS_LOG_DEBUG("new satfile or satfile deleted!");
-          //METLIBS_LOG_DEBUG("setPlotTime");
-          setPlotTime(t);
-          contr->satFileListUpdated();
-          contr->obsTimeListUpdated();
-        }
-        //METLIBS_LOG_DEBUG("stepforward");
-        stepforward();
       }
     }
   }
-
   // If autoupdate is active, do the same thing as
   // when the user presses the updateObs button.
-  else if (letter.command == qmstrings::file_changed) {
-    METLIBS_LOG_DEBUG(letter.command <<" received");
+  else if (command == qmstrings::file_changed) {
     if (doAutoUpdate) {
       // Just a call to update obs will work fine
       updateObs();
@@ -2422,51 +1954,72 @@ void DianaMainWindow::processLetter(const miMessage &letter)
   }
 
   // repaint window
-  if(autoredraw[letter.from])
-    w->updateGL();
-
+  if (autoredraw[fromId])
+    requestBackgroundBufferUpdate();
 }
 
 void DianaMainWindow::sendPrintClicked(int id)
 {
-  miMessage l;
-  l.command = qmstrings::printclicked;
+  miQMessage l(qmstrings::printclicked);
   sendLetter(l);
 }
 
-
-void DianaMainWindow::sendLetter(miMessage& letter)
+void DianaMainWindow::sendLetter(const miQMessage& qmsg, int to)
 {
-  pluginB->sendMessage(letter);
-  METLIBS_LOG_DEBUG("SENDING>>>>" << std::endl);
-  METLIBS_LOG_DEBUG("Command: "<<letter.command);
-  METLIBS_LOG_DEBUG("Description: "<<letter.description);
-  METLIBS_LOG_DEBUG("commonDesc: "<<letter.commondesc);
-  METLIBS_LOG_DEBUG("Common: "<<letter.common);
-  for(size_t i=0;i<letter.data.size();i++)
-    METLIBS_LOG_DEBUG("data:"<<letter.data[i]);
-  METLIBS_LOG_DEBUG("To: "<<letter.to);
+  METLIBS_LOG_SCOPE(LOGVAL(qmsg) << LOGVAL(to));
+  if (to != qmstrings::all)
+    pluginB->sendMessage(qmsg, to);
+  else
+    pluginB->sendMessage(qmsg);
+}
+
+void DianaMainWindow::sendLetter(const miQMessage& qmsg)
+{
+  METLIBS_LOG_SCOPE(LOGVAL(qmsg));
+  pluginB->sendMessage(qmsg);
 }
 
 void DianaMainWindow::updateObs()
 {
-  METLIBS_LOG_DEBUG("DianaMainWindow::obsUpdate()");
+  METLIBS_LOG_SCOPE();
   diutil::OverrideCursor waitCursor;
   contr->updateObs();
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
 
 void DianaMainWindow::autoUpdate()
 {
+  METLIBS_LOG_SCOPE();
   doAutoUpdate = !doAutoUpdate;
-  METLIBS_LOG_DEBUG("DianaMainWindow::autoUpdate(): " << doAutoUpdate);
+  METLIBS_LOG_DEBUG(LOGVAL(doAutoUpdate));
+  
+  if (!doAutoUpdate) {
+    showAutoUpdateStatus(AUTOUPDATE_OFF);
+  } else if (qsocket) {
+    showAutoUpdateStatus(AUTOUPDATE_ON);
+  } else {
+    showAutoUpdateStatus(AUTOUPDATE_WARN);
+  }
   autoUpdateAction->setChecked(doAutoUpdate);
+}
+
+void DianaMainWindow::checkAutoUpdate()
+{
+  if (qsocket && doAutoUpdate) {
+    showAutoUpdateStatus(AUTOUPDATE_ON);
+  }
+}
+
+void DianaMainWindow::requestBackgroundBufferUpdate()
+{
+  w->Glw()->requestBackgroundBufferUpdate();
+  w->updateGL();
 }
 
 void DianaMainWindow::updateGLSlot()
 {
-  w->updateGL();
-  if (showelem) updatePlotElements();
+  requestBackgroundBufferUpdate();
+  updatePlotElements();
 }
 
 
@@ -2502,442 +2055,119 @@ void DianaMainWindow::about()
       +"\n"
       + tr("To report a bug or enter an enhancement request, please use the bug tracking tool at http://diana.bugs.met.no (met.no users only). \n")
       +"\n\n"
-      + tr("version:") + " " + VERSION + "\n"
-      + tr("build: ") + " " + diana_build_string + "\n"
-      + tr("commit: ") + " " + diana_build_commit;
+      + "version: " + VERSION + "\n"
+      + "build: " + diana_build_string + "\n"
+      + "commit: " + diana_build_commit;
 
   QMessageBox::about( this, tr("about Diana"), str );
 }
 
-
-void DianaMainWindow::TimeSliderMoved()
-{
-  miutil::miTime t= tslider->Value();
-  timelabel->setText(t.isoTime().c_str());
-}
-
-void DianaMainWindow::TimeSelected()
-{
-  //Timeslider released
-  miutil::miTime t= tslider->Value();
-  if (!dialogChanged){
-    setPlotTime(t);
-  }
-}
-
-void DianaMainWindow::SliderSet()
-{
-  miutil::miTime t= tslider->Value();
-  contr->setPlotTime(t);
-  TimeSliderMoved();
-}
-
-void DianaMainWindow::setTimeLabel()
-{
-  miutil::miTime t;
-  contr->getPlotTime(t);
-  tslider->setTime(t);
-  TimeSliderMoved();
-}
-
-void DianaMainWindow::stopAnimation()
-{
-  timeBackwardAction->setChecked( false );
-  timeForewardAction->setChecked( false );
-
-  killTimer(animationTimer);
-  timeron=0;
-
-}
-
-void DianaMainWindow::animationLoop()
-{
-  timeloop= !timeloop;
-  tslider->setLoop(timeloop);
-
-  timeLoopAction->setChecked( timeloop );
-}
-
-void DianaMainWindow::timerEvent(QTimerEvent *e)
-{
-  if (e->timerId()==animationTimer){
-    miutil::miTime t;
-    if (!tslider->nextTime(timeron, t, true)){
-      stopAnimation();
-      return;
-    }
-    setPlotTime(t);
-  }
-}
-
-void DianaMainWindow::animation()
-{
-  if (timeron!=0)
-    stopAnimation();
-
-  timeForewardAction->setChecked( true );
-
-  tslider->startAnimation();
-  animationTimer= startTimer(timeout_ms);
-  timeron=1;
-}
-
-void DianaMainWindow::animationBack()
-{
-  if (timeron!=0)
-    stopAnimation();
-
-  timeBackwardAction->setChecked( true );
-
-  tslider->startAnimation();
-  animationTimer= startTimer(timeout_ms);
-  timeron=-1;
-}
-
-void DianaMainWindow::animationStop()
-{
-  stopAnimation();
-}
-
-void DianaMainWindow::stepforward()
-{
-  if (timeron) return;
-  miutil::miTime t;
-  if (!tslider->nextTime(1, t)) return;
-  setPlotTime(t);
-}
-
-void DianaMainWindow::stepback()
-{
-  if (timeron) return;
-  miutil::miTime t;
-  if (!tslider->nextTime(-1, t)) return;
-  setPlotTime(t);
-}
-
-void DianaMainWindow::decreaseTimeStep()
-{
-  int v= timestep->value() - timestep->singleStep();
-  if (v<0) v=0;
-  timestep->setValue(v);
-}
-
-void DianaMainWindow::increaseTimeStep()
-{
-  int v= timestep->value() + timestep->singleStep();
-  timestep->setValue(v);
-}
-
-void DianaMainWindow::setPlotTime(miutil::miTime& t)
+void DianaMainWindow::setPlotTime(const miutil::miTime& t)
 {
   METLIBS_LOG_TIME();
   diutil::OverrideCursor waitCursor;
-  if (contr->setPlotTime(t)) {
-    contr->updatePlots();
-    w->updateGL();
-  }
-  timeChanged();
-}
 
-void DianaMainWindow::timeChanged(){
-  //to be done whenever time changes (step back/forward, MenuOK etc.)
-  setTimeLabel();
-  objm->commentUpdate();
-  satFileListUpdate();
-  miutil::miTime t;
-  contr->getPlotTime(t);
-  if (vpWindow) vpWindow->mainWindowTimeChanged(t);
-  if (spWindow) spWindow->mainWindowTimeChanged(t);
-  if (vcInterface.get()) vcInterface->mainWindowTimeChanged(t);
-  if (showelem) updatePlotElements();
-
-  //update sat channels in statusbar
-  vector<string> channels = contr->getCalibChannels();
-  showsatval->SetChannels(channels);
-
-  if(qsocket){
-    miMessage letter;
-    letter.command= qmstrings::timechanged;
-    letter.commondesc= "time";
-    letter.common = t.isoTime();
-    letter.to = qmstrings::all;
+  // broadcast new time first, such that other diana instances can plot in parallel
+  /* NOTE
+   * clients sending replies depending on the result of updatePlots might cause
+   * issues if some Qt signal processing is done before the end of this function
+   */
+  if (qsocket && !handlingTimeMessage) {
+    miQMessage letter(qmstrings::timechanged);
+    letter.addCommon("time", QString::fromStdString(t.isoTime()));
     sendLetter(letter);
   }
 
-  QCoreApplication::sendPostedEvents ();
+  contr->changeTime(t);
+  requestBackgroundBufferUpdate();
+
+  //to be done whenever time changes (step back/forward, MenuOK etc.)
+  objm->commentUpdate();
+  if (vpWindow) vpWindow->mainWindowTimeChanged(t);
+  if (spWindow) spWindow->mainWindowTimeChanged(t);
+  if (vcInterface.get()) vcInterface->mainWindowTimeChanged(t);
+  updatePlotElements();
+
+  //update sat channels in statusbar
+  std::vector<std::string> channels = contr->getCalibChannels();
+  showsatval->SetChannels(channels);
+
+  QCoreApplication::sendPostedEvents();
 }
 
 
 void DianaMainWindow::levelUp()
 {
   if (toolLevelUpAction->isEnabled())
-    levelChange(1);
+    levelChange(1, 0);
 }
-
 
 void DianaMainWindow::levelDown()
 {
   if (toolLevelDownAction->isEnabled())
-    levelChange(-1);
+    levelChange(-1, 0);
 }
 
-
-void DianaMainWindow::levelChange(int increment)
+void DianaMainWindow::levelChange(int increment, int axis)
 {
   diutil::OverrideCursor waitCursor;
   // update field dialog
-  fm->changeLevel(increment,0);
+  fm->changeLevel(increment, axis);
   MenuOK();
 }
-
 
 void DianaMainWindow::idnumUp()
 {
   if (toolIdnumUpAction->isEnabled())
-    idnumChange(1);
+    levelChange(1, 1);
 }
-
 
 void DianaMainWindow::idnumDown()
 {
   if (toolIdnumDownAction->isEnabled())
-    idnumChange(-1);
+    levelChange(-1, 1);
 }
 
-
-void DianaMainWindow::idnumChange(int increment)
+void DianaMainWindow::showExportDialog(ImageSource* source)
 {
-  diutil::OverrideCursor waitCursor;
-  // update field dialog
-  fm->changeLevel(increment, 1);
-  MenuOK();
+  METLIBS_LOG_SCOPE();
+  if (!exportImageDialog_)
+    exportImageDialog_ = new ExportImageDialog(this);
+  exportImageDialog_->setSource(source);
+  exportImageDialog_->show();
 }
 
+DianaImageSource* DianaMainWindow::imageSource()
+{
+  if (!imageSource_) {
+    imageSource_.reset(new DianaImageSource(w->Glw()));
+    connect(imageSource_.get(), &ImageSource::prepared, w, &QWidget::hide);
+    connect(imageSource_.get(), &ImageSource::finished, w, &QWidget::show);
+  }
+  return imageSource_.get();
+}
 
 void DianaMainWindow::saveraster()
 {
-  METLIBS_LOG_SCOPE();
-
-#if 1
-  static QString fname = "./"; // keep users preferred image-path for later
-  const QString s = QFileDialog::getSaveFileName(this,
-      tr("Save plot as image"),
-      fname,
-      tr("Images (*.png *.jpeg *.jpg *.xpm *.bmp *.svg);;PDF Files (*.pdf);;All (*.*)"));
-  if (s.isNull())
-    return;
-  fname = s;
-  saveRasterImage(fname);
-#else
-  saveRasterImage("/tmp/map.png");
-  saveRasterImage("/tmp/map.svg");
-  saveRasterImage("/tmp/map.pdf");
-#endif
+  imageSource()->setTimes(timeNavigator->animationTimes());
+  showExportDialog(imageSource());
 }
-
-void DianaMainWindow::saveRasterImage(const QString& filename)
-{
-  METLIBS_LOG_SCOPE(LOGVAL(filename.toStdString()));
-  QPrinter* printer = 0;
-  QImage* image = 0;
-  std::auto_ptr<QPaintDevice> device;
-  if (filename.endsWith(".pdf")) {
-    printer = new QPrinter(QPrinter::ScreenResolution);
-    printer->setOutputFormat(QPrinter::PdfFormat);
-    printer->setOutputFileName(filename);
-    printer->setFullPage(true);
-    printer->setPaperSize(QSizeF(w->width(), w->height()), QPrinter::DevicePixel);
-
-    // FIXME copy from bdiana
-    // According to QTBUG-23868, orientation and custom paper sizes do not
-    // play well together. Always use portrait.
-    printer->setOrientation(QPrinter::Portrait);
-
-    device.reset(printer);
-  } else if (filename.endsWith(".svg")) {
-    QSvgGenerator* generator = new QSvgGenerator();
-    generator->setFileName(filename);
-    generator->setSize(w->size());
-    generator->setViewBox(QRect(0, 0, w->width(), w->height()));
-    generator->setTitle(tr("diana image"));
-    generator->setDescription(tr("Created by diana %1.").arg(PVERSION));
-
-    // FIXME copy from bdiana
-    // For some reason, QPrinter can determine the correct resolution to use, but
-    // QSvgGenerator cannot manage that on its own, so we take the resolution from
-    // a QPrinter instance which we do not otherwise use.
-    QPrinter sprinter;
-    generator->setResolution(sprinter.resolution());
-
-    device.reset(generator);
-  } else {
-    image = new QImage(w->size(), QImage::Format_ARGB32_Premultiplied);
-    image->fill(Qt::transparent);
-    device.reset(image);
-  }
-
-  paintOnDevice(device.get());
-
-  if (image)
-    image->save(filename);
-}
-
-void DianaMainWindow::paintOnDevice(QPaintDevice* device)
-{
-  METLIBS_LOG_SCOPE();
-  DiCanvas* oldCanvas = contr->canvas(); // TODO obtain from w->Glw() or so
-
-  std::auto_ptr<DiPaintGLCanvas> glcanvas(new DiPaintGLCanvas(device));
-  std::auto_ptr<DiPaintGLPainter> glpainter(new DiPaintGLPainter(glcanvas.get()));
-  glpainter->printing = (dynamic_cast<QPrinter*>(device) != 0);
-  glpainter->ShadeModel(DiGLPainter::gl_FLAT);
-
-  const int ww = w->width(), wh = w->height(), dw = device->width(), dh = device->height();
-  METLIBS_LOG_DEBUG(LOGVAL(ww) << LOGVAL(wh) << LOGVAL(dw) << LOGVAL(dh));
-
-  QPainter painter;
-  painter.begin(device);
-
-  w->Glw()->setCanvas(glcanvas.get());
-#if 1
-  glpainter->Viewport(0, 0, dw, dh);
-  w->Glw()->resize(dw, dh);
-#else
-  painter.setWindow(0, 0, ww, wh);
-  glpainter->Viewport(0, 0, ww, wh);
-  w->Glw()->resize(ww, wh);
-#endif
-
-  glpainter->begin(&painter);
-  w->Glw()->paint(glpainter.get());
-  glpainter->end();
-  painter.end();
-
-  w->Glw()->setCanvas(oldCanvas);
-  w->Glw()->resize(ww, wh);
-}
-
-void DianaMainWindow::emailPicture()
-{
-  mailm->show();
-}
-
-
-#ifdef VIDEO_EXPORT
-void DianaMainWindow::saveAnimation()
-{
-  static QString fname = "./"; // keep users preferred animation-path for later
-
-  QString s = QFileDialog::getSaveFileName(this,
-      tr("Save animation from current fields, satellite images, etc. (*.mpg or *.avi)"),
-      fname,
-      tr("Movies (*.mpg *.avi);;All (*.*)"));
-
-  if (s.isNull())
-    return;
-
-  const QString suffix = QFileInfo(s).suffix();
-  std::string format = "mpg";
-  if (!suffix.compare(QLatin1String("avi"), Qt::CaseInsensitive)) {
-    format = "avi";
-  } else if (suffix.compare(QLatin1String("mpg"), Qt::CaseInsensitive)) {
-    s += ".mpg";
-  }
-  fname = s;
-
-  std::string filename = s.toStdString();
-
-  float delay = timeout_ms * 0.001;
-  MovieMaker moviemaker(filename, format, delay);
-
-  QMessageBox::information(this, tr("Making animation"),
-      tr("This may take some time, depending on the number of timesteps and selected delay."
-          " Diana cannot be used until this process is completed."
-          " A message will be displayed upon completion."
-          " Press OK to begin."));
-
-  const int ww = w->width(), wh = w->height();
-  w->setVisible(false); // avoid handling repaint events while the canvas is replaced
-
-  // first reset time-slider
-  miutil::miTime startTime = tslider->getStartTime();
-  tslider->set(startTime);
-  setPlotTime(startTime);
-
-  int nrOfTimesteps = tslider->numTimes();
-
-  int maxProgress = nrOfTimesteps - tslider->current() - 1;
-  QProgressDialog progress(tr("Creating animation..."), tr("Hide"),
-      0, maxProgress, this);
-  progress.setWindowModality(Qt::WindowModal);
-  progress.show();
-
-  QImage image(moviemaker.frameSize(), QImage::Format_ARGB32_Premultiplied);
-
-  // ==================== copy> ====================
-  // FIXME this is a partial copy of paintOnDevice (but does not
-  // create a new DiPaintGLCanvas for each time step)
-  DiCanvas* oldCanvas = contr->canvas(); // TODO obtain from w->Glw() or so
-
-  std::auto_ptr<DiPaintGLCanvas> glcanvas(new DiPaintGLCanvas(&image));
-  std::auto_ptr<DiPaintGLPainter> glpainter(new DiPaintGLPainter(glcanvas.get()));
-  glpainter->printing = false;
-  glpainter->ShadeModel(DiGLPainter::gl_FLAT);
-
-  w->Glw()->setCanvas(glcanvas.get());
-  glpainter->Viewport(0, 0, image.width(), image.height());
-  w->Glw()->resize(image.width(), image.height());
-
-  QPainter painter;
-  // ==================== <copy ====================
-
-  /// save frames as images
-  for (int step = 0; tslider->current() < nrOfTimesteps-1; ++step, stepforward()) {
-    if (!progress.isHidden())
-      progress.setValue(step);
-
-    // ==================== <copy ====================
-    image.fill(Qt::transparent);
-    painter.begin(&image);
-    glpainter->begin(&painter);
-    w->Glw()->paint(glpainter.get());
-    glpainter->end();
-    painter.end();
-    // ==================== <copy ====================
-
-    moviemaker.addImage(image);
-  }
-  if (!progress.isHidden())
-    progress.setValue(nrOfTimesteps);
-
-  // ==================== <copy ====================
-  w->Glw()->setCanvas(oldCanvas);
-  w->Glw()->resize(ww, wh);
-  // ==================== <copy ====================
-  w->setVisible(true);
-
-  QMessageBox::information(this, tr("Done"), tr("Animation completed."));
-}
-#else
-void DianaMainWindow::saveAnimation()
-{
-  QMessageBox::information(this, tr("Compiled without video export"),
-      tr("Diana must be compiled with VIDEO_EXPORT defined to use this feature."));
-}
-#endif
 
 void DianaMainWindow::parseSetup()
 {
-  METLIBS_LOG_DEBUG(" DianaMainWindow::parseSetup()");
-  SetupDialog *setupDialog = new SetupDialog(this);
+  METLIBS_LOG_SCOPE();
+  SetupDialog setupDialog(this);
 
-  if( setupDialog->exec() ) {
-
+  if (setupDialog.exec()) {
     LocalSetupParser sp;
     std::string filename;
     if (!sp.parse(filename)){
-      METLIBS_LOG_ERROR("An error occured while re-reading setup ");
+      METLIBS_LOG_ERROR("An error occured while re-reading the setup file '" << filename << "'.");
+      QMessageBox::warning(this, tr("Error"), tr("An error occured while re-reading the setup file '%1'.")
+                           .arg(QString::fromStdString(filename)));
     }
+    if (DiCanvas* c = w->Glw()->canvas())
+      c->parseFontSetup();
     contr->parseSetup();
     if (vcInterface.get())
       vcInterface->parseSetup();
@@ -2946,37 +2176,23 @@ void DianaMainWindow::parseSetup()
     if (spWindow)
       spWindow->parseSetup();
 
-    fm->updateModels();
+    fm->updateDialog();
+    sm->updateDialog();
     om->updateDialog();
   }
 }
 
 void DianaMainWindow::hardcopy()
 {
-  METLIBS_LOG_SCOPE();
-  QPrinter printer;
-  QPrintDialog printerDialog(&printer, this);
-  if (printerDialog.exec() != QDialog::Accepted || !printer.isValid())
-    return;
-
-  diutil::OverrideCursor waitCursor;
-  paintOnDevice(&printer);
+  PrinterDialog dialog(this, imageSource(), &priop);
+  dialog.print();
 }
 
 void DianaMainWindow::previewHardcopy()
 {
-  QPrinter qprt;
-  QPrintPreviewDialog previewDialog(&qprt, this);
-  connect(&previewDialog, SIGNAL(paintRequested(QPrinter*)),
-      this, SLOT(paintOnPrinter(QPrinter*)));
-  previewDialog.exec();
+  PrinterDialog dialog(this, imageSource(), &priop);
+  dialog.preview();
 }
-
-void DianaMainWindow::paintOnPrinter(QPrinter* printer)
-{
-  paintOnDevice(printer);
-}
-
 
 // left mouse click -> mark trajectory position
 void DianaMainWindow::trajPositions(bool b)
@@ -2994,138 +2210,61 @@ void DianaMainWindow::measurementsPositions(bool b)
 // picks up a single click on position x,y
 void DianaMainWindow::catchMouseGridPos(QMouseEvent* mev)
 {
-
-  int x = mev->x();
-  int y = mev->y();
+  const int x = mev->x();
+  const int y = mev->y();
 
   float lat=0,lon=0;
   contr->PhysToGeo(x,y,lat,lon);
 
   if(markTrajPos){
     trajm->mapPos(lat,lon);
-    w->updateGL(); // repaint window
+    requestBackgroundBufferUpdate();
   }
 
   if(markMeasurementsPos) {
     measurementsm->mapPos(lat,lon);
-    w->updateGL(); // repaint window
+    requestBackgroundBufferUpdate();
   }
 
   if( !optAutoElementAction->isChecked() ){
     catchElement(mev);
   }
 
-  if (mev->modifiers() & Qt::ControlModifier){
-    if (uffda && contr->getSatnames().size()){
-      showUffda();
-    }
-  }
   //send position to all clients
   if(qsocket){
-    std::string latstr = miutil::from_number(lat,6);
-    std::string lonstr = miutil::from_number(lon,6);
-    miMessage letter;
-    letter.command     = qmstrings::positions;
-    letter.commondesc  =  "dataset";
-    letter.common      =  "diana";
-    letter.description =  "lat:lon";
-    letter.to = qmstrings::all;
-    letter.data.push_back(std::string(latstr + ":" + lonstr));
+    miQMessage letter(qmstrings::positions);
+    letter.addCommon("dataset", "diana");
+    letter.addDataDesc("lat").addDataDesc("lon");
+    letter.addDataValues(QStringList() << QString::number(lat) << QString::number(lon));
     sendLetter(letter);
   }
 
-  QString stationsText = contr->getStationManager()->getStationsText(mev->x(), mev->y());
-  if ( !stationsText.isEmpty() ) {
-    QWhatsThis::showText(w->mapToGlobal(QPoint(mev->x(), w->height() - mev->y())), stationsText, w);
-  }
-  std::string obsText= contr->getObsPopupText(mev->x(), mev->y());
-  QString obsPopupData = QString::fromStdString(obsText);
-  if ( !obsPopupData.isEmpty() ) {
-         QWhatsThis::showText(w->mapToGlobal(QPoint(mev->x(), w->height() - mev->y())), obsPopupData, w);
-  }
-  
 }
 
 
 // picks up a single click on position x,y
 void DianaMainWindow::catchMouseRightPos(QMouseEvent* mev)
 {
-  METLIBS_LOG_DEBUG("void DianaMainWindow::catchMouseRightPos(QMouseEvent* mev)");
-
-  int x = mev->x();
-  int y = mev->y();
-  int globalX = mev->globalX();
-  int globalY = mev->globalY();
-
-
-  float map_x,map_y;
-  contr->PhysToMap(mev->x(),mev->y(),map_x,map_y);
-
-  xclick=x; yclick=y;
-
-  for (int i=0; i<MaxSelectedAreas; i++){
-    selectAreaAction[i]->setVisible(false);
-  }
-
-  vselectAreas=contr->findAreas(xclick,yclick);
-  int nAreas=vselectAreas.size();
-  if ( nAreas>0 ) {
-    zoomOutAction->setVisible(true);
-    for (int i=1; i<=nAreas && i<MaxSelectedAreas; i++){
-      selectAreaAction[i]->setText(vselectAreas[i-1].name.c_str());
-      selectAreaAction[i]->setData(i-1);
-      selectAreaAction[i]->setVisible(true);
-    }
-    rightclickmenu->popup(QPoint(globalX, globalY), 0);
-  } else {
-    zoomOut();
-  }
-
-  return;
+  METLIBS_LOG_SCOPE();
+  zoomOut();
 }
 
 
 // picks up mousemovements (without buttonclicks)
 void DianaMainWindow::catchMouseMovePos(QMouseEvent* mev, bool quick)
 {
-//  METLIBS_LOG_DEBUG("DianaMainWindow::catchMouseMovePos x,y: "<<mev->x()<<" "<<mev->y());
+  // METLIBS_LOG_SCOPE(LOGVAL(mev->x()) << LOGVAL(mev->y()));
   int x = mev->x();
   int y = mev->y();
 
   float xmap=-1., ymap=-1.;
   contr->PhysToMap(x,y,xmap,ymap);
 
-  xclick=x; yclick=y;
-
   // show geoposition in statusbar
-  if (sgeopos->geographicMode() )  {
-    float lat=0, lon=0;
-    if(contr->PhysToGeo(x,y,lat,lon)){
-      sgeopos->setPosition(lat,lon);
-    } else {
-      sgeopos->undefPosition();
-    }
-  } else if (sgeopos->gridMode()) {
-    float gridx=0, gridy=0;
-    if(contr->MapToGrid(xmap,ymap,gridx,gridy)){
-      sgeopos->setPosition(gridx,gridy);
-    } else {
-      sgeopos->undefPosition();
-    }
-  } else if (sgeopos->areaMode()){ //Show area in km2
-    double markedArea= contr->getMarkedArea(x, y);
-    double windowArea= contr->getWindowArea();
-    sgeopos->setPosition(markedArea/(1000.0*1000.0),windowArea/(1000.0*1000.0));
-  } else if (sgeopos->distMode()){ //Show distance in km
-    double horizDist = contr->getWindowDistances(x, y, true);
-    double vertDist = contr->getWindowDistances(x, y, false);
-    sgeopos->setPosition(vertDist/1000.0,horizDist/1000.0);
-  } else {
-    sgeopos->setPosition(xmap,ymap);
-  }
+  sgeopos->handleMousePos(x, y);
 
   // show sat-value at position
-  vector<SatValues> satval;
+  std::vector<SatValues> satval;
   satval = contr->showValues(xmap, ymap);
   showsatval->ShowValues(satval);
 
@@ -3133,11 +2272,9 @@ void DianaMainWindow::catchMouseMovePos(QMouseEvent* mev, bool quick)
 
   //check if inside annotationPlot to edit
   if (contr->markAnnotationPlot(x,y))
-    w->updateGL();
+    requestBackgroundBufferUpdate();
 
-  if (quick) return;
-
-  if( optAutoElementAction->isChecked() ){
+  if (!quick && optAutoElementAction->isChecked()) {
     catchElement(mev);
   }
 }
@@ -3147,27 +2284,41 @@ void DianaMainWindow::catchMouseDoubleClick(QMouseEvent* mev)
 {
 }
 
+void DianaMainWindow::showStationOrObsText(int x, int y)
+{
+  QString stationText = contr->getStationsText(x, y);
+  QString obsText = QString::fromStdString(contr->getObsPopupText(x, y));
+  if (!stationText.isEmpty() || !obsText.isEmpty()) {
+    // undo reverted y coordinate from MainPaintable::handleMouseEvents
+    QPoint popupPos = w->mapToGlobal(QPoint(x, w->height() - y));
+    if (!stationText.isEmpty()) {
+      QWhatsThis::showText(popupPos, stationText, this);
+    }
+    if (!obsText.isEmpty()) {
+      QToolTip::showText(popupPos, obsText, this);
+    }
+  }
+}
+
 
 void DianaMainWindow::catchElement(QMouseEvent* mev)
 {
-  METLIBS_LOG_SCOPE("x,y: "<<mev->x()<<" "<<mev->y());
+  // METLIBS_LOG_SCOPE(LOGVAL(mev->x()) << LOGVAL(mev->y()));
 
   int x = mev->x();
   int y = mev->y();
 
   bool needupdate= false; // updateGL necessary
 
-  std::string uffstation = contr->findStation(x,y,"uffda");
-  if (!uffstation.empty())
-    uffm->pointClicked(uffstation);
-
   //show closest observation
   if (contr->findObs(x,y)) {
     needupdate= true;
   }
+  
+  showStationOrObsText(x, y);
 
   //find the name of stations clicked/pointed at
-  vector<std::string> stations = contr->findStations(x,y,"vprof");
+  std::vector<std::string> stations = contr->findStations(x, y, "vprof");
   //now tell vpWindow about new station (this calls vpManager)
   if (vpWindow && !stations.empty())
     vpWindow->changeStations(stations);
@@ -3184,110 +2335,63 @@ void DianaMainWindow::catchElement(QMouseEvent* mev)
   // locationPlots (vcross,...)
   std::string crossection= contr->findLocation(x, y, LOCATIONS_VCROSS);
   if (vcInterface.get() && !crossection.empty()) {
-    vcInterface->changeCrossection(crossection);
+    vcInterface->changeCrossection(QString::fromStdString(crossection));
     //  needupdate= true;
   }
 
   if(qsocket){
 
     //set selected and send position to plugin connected
-    vector<int> id;
-    vector<std::string> name;
-    vector<std::string> station;
+    std::vector<int> id;
+    std::vector<std::string> name;
+    std::vector<std::string> station;
 
     bool add = false;
     //    if(mev->modifiers() & Qt::ShiftModifier) add = true; //todo: shift already used (skip editmode)
     contr->findStations(x,y,add,name,id,station);
-    int n = name.size();
+    const int n = name.size();
 
-    miMessage old_letter;
-    old_letter.command = qmstrings::textrequest;
-    miMessage letter;
-    letter.command    = qmstrings::selectposition;
-    letter.commondesc =  "name";
-    letter.description =  "station";
-    for(int i=0; i<n;i++){
-      if(i>0 && id[i-1]!=id[i]){
-        //send and clear letters
-        sendLetter(old_letter);
-        sendLetter(letter);
-        old_letter.data.clear();
-        letter.data.clear();
+    QList<QStringList> station_rows;
+    const QStringList l_datadesc = QStringList() << "station";
+    for(int i=0; i<n; i++) {
+      if (i>0 && id[i-1] != id[i] && !station_rows.isEmpty()) {
+        // different id, send letters
+        QString name_i = QString::fromStdString(name[i-1]);
+        miQMessage old_letter(qmstrings::textrequest);
+        old_letter.setData(QStringList() << (name_i +";name"), station_rows);
+        sendLetter(old_letter, id[i-1]);
+
+        miQMessage letter(qmstrings::selectposition);
+        letter.addCommon("name", name_i);
+        letter.setData(l_datadesc, station_rows);
+        sendLetter(letter, id[i-1]);
+
+        needupdate=true;
+
+        station_rows.clear();
       }
-      //Obsolete command and syntax
-      old_letter.to = id[i];
-      old_letter.description =  name[i]+";name";
-      old_letter.data.push_back(station[i]);
-      //New command and syntax
-      letter.to         = id[i];
-      letter.common     =  name[i];
-      letter.data.push_back(station[i]);
+
+      station_rows << (QStringList() << QString::fromStdString(station[i]));
     }
-    if(letter.data.size()>0) {
-      sendLetter(old_letter);
-      sendLetter(letter);
+    if (!station_rows.isEmpty()) {
+      QString name_n = QString::fromStdString(name[n-1]);
+      miQMessage old_letter(qmstrings::textrequest);
+      old_letter.setData(QStringList() << (name_n +";name"), station_rows);
+      sendLetter(old_letter, id[n-1]);
+
+      miQMessage letter(qmstrings::selectposition);
+      letter.addCommon("name", name_n);
+      letter.setData(l_datadesc, station_rows);
+      sendLetter(letter, id[n-1]);
+
       needupdate=true;
     }
-    //send area to pliugin connected
 
-    vector <selectArea> areas=contr->findAreas(x,y,true);
-    int nareas = areas.size();
-    if(nareas){
-      miMessage letter;
-      letter.command = qmstrings::selectarea;
-      letter.description = "name:on/off";
-      for(int i=0;i<nareas;i++){
-        letter.to = areas[i].id;
-        std::string datastr = areas[i].name + ":on";
-        letter.data.push_back(datastr);
-        sendLetter(letter);
-      }
-    }
-
-    if(hqcTo>0){
-      std::string name;
-      if(contr->getObsName(x,y,name)){
-        miMessage letter;
-        letter.to = hqcTo;
-        letter.command = qmstrings::station;
-        letter.commondesc = "name,time";
-        miutil::miTime t;
-        contr->getPlotTime(t);
-        letter.common = name + "," + t.isoTime();;
-        sendLetter(letter);
-      }
-    }
   }
 
-  if (needupdate) w->updateGL();
+  if (needupdate)
+    requestBackgroundBufferUpdate();
 }
-
-void DianaMainWindow::sendSelectedStations(const std::string& command)
-{
-  vector<std::string> data;
-  contr->getStationData(data);
-  int n=data.size();
-  for(int i=0;i<n;i++){
-    vector<string> token;
-    boost::algorithm::split(token, data[i], boost::algorithm::is_any_of(":"));
-    int m = token.size();
-    if(token.size()<2) continue;
-    int id=atoi(token[m-1].c_str());
-    std::string dataset = token[m-2];
-    token.pop_back(); //remove id
-    token.pop_back(); //remove dataset
-    miMessage letter;
-    letter.command    = command;
-    letter.commondesc =  "dataset";
-    letter.common=dataset;
-    letter.description =  "name";
-    letter.data = token;
-    letter.to = id;
-    sendLetter(letter);
-  }
-}
-
-
 
 void DianaMainWindow::catchKeyPress(QKeyEvent* ke)
 {
@@ -3326,59 +2430,71 @@ void DianaMainWindow::save()
   }
 }
 
-void DianaMainWindow::toggleToolBar()
-{
-  if ( mainToolbar->isVisible() ) {
-    mainToolbar->hide();
-  } else {
-    mainToolbar->show();
-  }
-}
-
-void DianaMainWindow::toggleStatusBar()
-{
-  statusBar()->setVisible(not statusBar()->isVisible());
-}
-
 void DianaMainWindow::filequit()
 {
-  if (em->cleanupForExit() && uffm->okToExit()){
+  if (checkQuit()) {
     writeLogFile();
     qApp->quit();
   }
 }
 
-
-void DianaMainWindow::timeoutChanged(float value)
+bool DianaMainWindow::checkQuit()
 {
-  int msecvalue= static_cast<int>(value*1000);
-  if (msecvalue != timeout_ms){
-    timeout_ms= msecvalue;
-
-    if (timeron!=0) {
-      killTimer(animationTimer);
-      animationTimer= startTimer(timeout_ms);
-    }
-  }
+  return em->cleanupForExit();
 }
 
-
-void DianaMainWindow::timecontrolslot()
+// static
+bool DianaMainWindow::allowedInstanceName(const QString& text)
 {
-  bool b= timecontrol->isVisible();
-  if (b){
-    timecontrol->hide();
-  } else {
-    timecontrol->show();
-  }
-  timeControlAction->setChecked(!b);
+  return ClientSelection::isAllowedClientName("diana", text);
+}
+
+QString DianaMainWindow::instanceName() const
+{
+  return pluginB->getClientName();
+}
+
+QString DianaMainWindow::instanceNameSuffix() const
+{
+  return pluginB->getClientNameSuffix();
+}
+
+void DianaMainWindow::setInstanceName(QString name)
+{
+  if (!allowedInstanceName(name))
+    name = "diana";
+
+  const QString title = QString("diana " PVERSION " (%1)").arg(name);
+  setWindowTitle(title);
+
+  pluginB->setClientName(name);
+
+  Q_EMIT instanceNameChanged(name);
+}
+
+// static
+std::string DianaMainWindow::getLogFileDir()
+{
+  return LocalSetupParser::basicValue("homedir") + "/";
+}
+
+// static
+std::string DianaMainWindow::getLogFileExt()
+{
+  return ".log";
+}
+
+std::string DianaMainWindow::getLogFileName() const
+{
+  // FIXME toStdString uses utf8 which might cause encoding problems
+  return getLogFileDir() + instanceName().toStdString() + getLogFileExt();
 }
 
 void DianaMainWindow::writeLogFile()
 {
-  // write the system log file to $HOME/.diana.log
+  // write the system log file to $HOME/diana/.diana.log
 
-  const std::string logfilepath = LocalSetupParser::basicValue("homedir") + "/diana.log";
+  const std::string logfilepath = getLogFileName();
   std::ofstream file(logfilepath.c_str());
   if (!file) {
     METLIBS_LOG_ERROR("ERROR OPEN (WRITE) " << logfilepath);
@@ -3416,17 +2532,20 @@ void DianaMainWindow::writeLogFile()
 
 void DianaMainWindow::readLogFile()
 {
-  // read the system log file
-
   getDisplaySize();
 
-  std::string logfilepath = LocalSetupParser::basicValue("homedir") + "/diana.log";
+  const std::string logfilepath = getLogFileName();
   std::string logVersion;
 
   std::ifstream file(logfilepath.c_str());
   if (!file) {
     //    METLIBS_LOG_DEBUG("Can't open " << logfilepath);
     return;
+  }
+  pu_struct_stat statbuf;
+  if (pu_stat(logfilepath.c_str(), &statbuf) == 0) {
+    if (statbuf.st_size < 128)
+      return;
   }
 
   LogFileIO logfile;
@@ -3458,8 +2577,49 @@ void DianaMainWindow::readLogFile()
   METLIBS_LOG_INFO("Finished reading " << logfilepath);
 }
 
+namespace {
+std::string saveXY(int x, int y)
+{
+  return miutil::from_number(x) + " " + miutil::from_number(y);
+}
 
-vector<string> DianaMainWindow::writeLog(const string& thisVersion, const string& thisBuild)
+void saveDialogSize(std::vector<std::string>& vstr, const std::string& name, ShowMoreDialog* d)
+{
+  vstr.push_back(name + ".size " + saveXY(d->width(), d->height())
+      + " " + (d->showsMore() ? "YES" : "NO"));
+}
+
+void saveDialogSize(std::vector<std::string>& vstr, const std::string& name, QWidget* d)
+{
+  vstr.push_back(name + ".size " + saveXY(d->width(), d->height()));
+}
+
+void saveDialogPos(std::vector<std::string>& vstr, const std::string& name, QWidget* widget)
+{
+  vstr.push_back(name + ".pos " + saveXY(widget->x(), widget->y()));
+}
+
+void restoreDialogSize(ShowMoreDialog* d, bool showmore, int w, int h)
+{
+  d->showMore(showmore);
+  d->resize(w, h);
+}
+
+void restoreDialogSize(QWidget* d, bool /*showmore*/, int w, int h)
+{
+  d->resize(w, h);
+}
+
+void restoreDialogPos(QWidget* d, int x, int y)
+{
+#ifdef DIANA_RESTORE_DIALOG_POSITIONS
+  d->move(x, y);
+#endif
+}
+
+} // anonymous namespace
+
+std::vector<std::string> DianaMainWindow::writeLog(const std::string& thisVersion, const std::string& thisBuild)
 {
   std::vector<std::string> vstr;
   std::string str;
@@ -3474,53 +2634,37 @@ vector<string> DianaMainWindow::writeLog(const string& thisVersion, const string
   vstr.push_back("================");
 
   // dialog positions
-  str= "MainWindow.size " + miutil::from_number(this->width()) + " " + miutil::from_number(this->height());
-  vstr.push_back(str);
-  str= "MainWindow.pos "  + miutil::from_number( this->x()) + " " + miutil::from_number( this->y());
-  vstr.push_back(str);
-  str= "QuickMenu.pos "   + miutil::from_number(qm->x()) + " " + miutil::from_number(qm->y());
-  vstr.push_back(str);
-  str= "FieldDialog.pos " + miutil::from_number(fm->x()) + " " + miutil::from_number(fm->y());
-  vstr.push_back(str);
-  fm->show();
-  fm->advancedToggled(false);
-  str= "FieldDialog.size " + miutil::from_number(fm->width()) + " " + miutil::from_number(fm->height());
-  vstr.push_back(str);
-  str= "ObsDialog.pos "   + miutil::from_number(om->x()) + " " + miutil::from_number(om->y());
-  vstr.push_back(str);
-  str= "SatDialog.pos "   + miutil::from_number(sm->x()) + " " + miutil::from_number(sm->y());
-  vstr.push_back(str);
-  str= "StationDialog.pos "   + miutil::from_number(stm->x()) + " " + miutil::from_number(stm->y());
-  vstr.push_back(str);
-  str= "MapDialog.pos "   + miutil::from_number(mm->x()) + " " + miutil::from_number(mm->y());
-  vstr.push_back(str);
-  str= "EditDialog.pos "  + miutil::from_number(em->x()) + " " + miutil::from_number(em->y());
-  vstr.push_back(str);
-  str= "ObjectDialog.pos " + miutil::from_number(objm->x()) + " " + miutil::from_number(objm->y());
-  vstr.push_back(str);
-  str= "TrajectoryDialog.pos " + miutil::from_number(trajm->x()) + " " + miutil::from_number(trajm->y());
-  vstr.push_back(str);
-  str= "Textview.size "   + miutil::from_number(textview->width()) + " " + miutil::from_number(textview->height());
-  vstr.push_back(str);
-  str= "Textview.pos "  + miutil::from_number(textview->x()) + " " + miutil::from_number(textview->y());
-  vstr.push_back(str);
+  saveDialogSize(vstr, "MainWindow", this);
+  saveDialogPos(vstr, "MainWindow", this);
+  saveDialogPos(vstr, "QuickMenu", qm);
+  saveDialogPos(vstr, "FieldDialog", fm);
+  saveDialogSize(vstr, "FieldDialog", fm);
+  saveDialogPos(vstr, "ObsDialog", om);
+  saveDialogPos(vstr, "SatDialog", sm);
+  saveDialogPos(vstr, "StationDialog", stm);
+  saveDialogPos(vstr, "EditDialog", em);
+  saveDialogPos(vstr, "ObjectDialog", objm);
+  saveDialogPos(vstr, "TrajectoryDialog", trajm);
+  saveDialogSize(vstr, "Textview", textview);
+  saveDialogPos(vstr, "Textview", textview);
 
-  map<QAction*, DataDialog*>::iterator it;
+  std::map<QAction*, DataDialog*>::iterator it;
   for (it = dialogs.begin(); it != dialogs.end(); ++it) {
-    str = it->second->name() + ".pos " + miutil::from_number(it->second->x()) + " " + miutil::from_number(it->second->y());
-    vstr.push_back(str);
-    if (it->second->extension() && it->second->extension()->isVisible()) {
-      if (it->second->orientation() == Qt::Horizontal)
-        str = it->second->name() + ".size " + miutil::from_number(it->second->width() - it->second->extension()->width()) + " " + miutil::from_number(it->second->height());
-      else
-        str = it->second->name() + ".size " + miutil::from_number(it->second->width()) + " " + miutil::from_number(it->second->height() - it->second->extension()->height());
-    } else
-      str = it->second->name() + ".size " + miutil::from_number(it->second->width()) + " " + miutil::from_number(it->second->height());
-    vstr.push_back(str);
+    DataDialog* d = it->second;
+    saveDialogPos(vstr, d->name(), d);
+    saveDialogSize(vstr, d->name(), d);
   }
 
   str="DocState " + saveDocState();
   vstr.push_back(str);
+  {
+    std::ostringstream p;
+    p << "coserver_peers";
+    const QStringList peers = pluginB->getSelectedClientNames();
+    for (int i=0; i<peers.count(); ++i)
+      p << ' ' << peers.at(i).toStdString();
+    vstr.push_back(p.str());
+  }
   vstr.push_back("================");
 
   // printer name & options...
@@ -3560,17 +2704,21 @@ vector<string> DianaMainWindow::writeLog(const string& thisVersion, const string
 
 std::string DianaMainWindow::saveDocState()
 {
+  // FIXME hide all floatable dock widgets
+  editDrawingToolBar->hide();
+  mmdock->setVisible(false);
+
   QByteArray state = saveState();
-  ostringstream ost;
+  std::ostringstream ost;
   int n= state.count();
   for (int i=0; i<n; i++)
-    ost << setw(7) << int(state[i]);
+    ost << std::setw(7) << int(state[i]);
   return ost.str();
 }
 
-void DianaMainWindow::readLog(const vector<string>& vstr, const string& thisVersion, string& logVersion)
+void DianaMainWindow::readLog(const std::vector<std::string>& vstr, const std::string& thisVersion, std::string& logVersion)
 {
-  vector<string> tokens;
+  std::vector<std::string> tokens;
   int x,y;
 
   int nvstr= vstr.size();
@@ -3592,35 +2740,41 @@ void DianaMainWindow::readLog(const vector<string>& vstr, const string& thisVers
     if (vstr[ivstr].substr(0,4)=="====") break;
     tokens= miutil::split(vstr[ivstr], 0, " ");
     if (tokens[0]=="DocState") restoreDocState(vstr[ivstr]);
+    else if (tokens[0]=="coserver_peers") {
+      QStringList peers;
+      for (size_t i=1; i<tokens.size(); ++i)
+        peers << QString::fromStdString(tokens[i]);
+      pluginB->setSelectedClientNames(peers);
+    }
 
-    if (tokens.size()==3) {
+    if (tokens.size()==3 || tokens.size() == 4) {
       x= atoi(tokens[1].c_str());
       y= atoi(tokens[2].c_str());
+      const bool showmore = (tokens.size() == 4 && tokens[3] == "YES");
       if (x>20 && y>20 && x<=displayWidth && y<=displayHeight) {
         if (tokens[0]=="MainWindow.size")  this->resize(x,y);
       }
       if (x>=0 && y>=0 && x<displayWidth-20 && y<displayHeight-20) {
-        if      (tokens[0]=="MainWindow.pos")  this->move(x,y);
-        else if (tokens[0]=="QuickMenu.pos")   qm->move(x,y);
-        else if (tokens[0]=="FieldDialog.pos") fm->move(x,y);
-        else if (tokens[0]=="FieldDialog.size")fm->resize(x,y);
-        else if (tokens[0]=="ObsDialog.pos")   om->move(x,y);
-        else if (tokens[0]=="SatDialog.pos")   sm->move(x,y);
-        else if (tokens[0]=="MapDialog.pos")   mm->move(x,y);
-        else if (tokens[0]=="StationDialog.pos")   stm->move(x,y);
-        else if (tokens[0]=="EditDialog.pos")  em->move(x,y);
-        else if (tokens[0]=="ObjectDialog.pos") objm->move(x,y);
-        else if (tokens[0]=="TrajectoryDialog.pos") trajm->move(x,y);
-        else if (tokens[0]=="Textview.size")   textview->resize(x,y);
-        else if (tokens[0]=="Textview.pos")    textview->move(x,y);
+        if      (tokens[0]=="MainWindow.pos")    this->move(x, y);
+        else if (tokens[0]=="QuickMenu.pos")     restoreDialogPos(qm, x, y);
+        else if (tokens[0]=="FieldDialog.pos")   restoreDialogPos(fm, x, y);
+        else if (tokens[0]=="FieldDialog.size")  restoreDialogSize(fm, showmore, x, y);
+        else if (tokens[0]=="ObsDialog.pos")     restoreDialogPos(om, x, y);
+        else if (tokens[0]=="SatDialog.pos")     restoreDialogPos(sm, x, y);
+        else if (tokens[0]=="StationDialog.pos") restoreDialogPos(stm, x, y);
+        else if (tokens[0]=="EditDialog.pos")    restoreDialogPos(em, x, y);
+        else if (tokens[0]=="ObjectDialog.pos")  restoreDialogPos(objm, x, y);
+        else if (tokens[0]=="TrajectoryDialog.pos") restoreDialogPos(trajm, x, y);
+        else if (tokens[0]=="Textview.size")     restoreDialogSize(textview, showmore, x, y);
+        else if (tokens[0]=="Textview.pos")      restoreDialogPos(textview, x, y);
         else {
-          map<QAction*, DataDialog*>::iterator it;
+          std::map<QAction*, DataDialog*>::iterator it;
           for (it = dialogs.begin(); it != dialogs.end(); ++it) {
             if (tokens[0] == it->second->name() + ".pos") {
-              it->second->move(x, y);
+              restoreDialogPos(it->second, x, y);
               break;
             } else if (tokens[0] == it->second->name() + ".size") {
-              it->second->resize(x, y);
+              restoreDialogSize(it->second, showmore, x, y);
               break;
             }
           }
@@ -3668,9 +2822,9 @@ void DianaMainWindow::readLog(const vector<string>& vstr, const string& thisVers
     METLIBS_LOG_INFO("log from version " << logVersion);
 }
 
-void DianaMainWindow::restoreDocState(std::string logstr)
+void DianaMainWindow::restoreDocState(const std::string& logstr)
 {
-  vector<std::string> vs= miutil::split(logstr, " ");
+  std::vector<std::string> vs = miutil::split(logstr, " ");
   int n=vs.size();
   QByteArray state(n-1,' ');
   for (int i=1; i<n; i++){
@@ -3706,7 +2860,7 @@ void DianaMainWindow::checkNews()
   }
 
   // open input filestream
-  ifstream ifile(newsfile.c_str());
+  std::ifstream ifile(newsfile.c_str());
   if (ifile) {
     getline(ifile,newsVersion);
     ifile.close();
@@ -3714,9 +2868,9 @@ void DianaMainWindow::checkNews()
 
   if (thisVersion!=newsVersion) {
     // open output filestream
-    ofstream ofile(newsfile.c_str());
+    std::ofstream ofile(newsfile.c_str());
     if (ofile) {
-      ofile << thisVersion << endl;
+      ofile << thisVersion << std::endl;
       ofile.close();
     }
 
@@ -3724,30 +2878,12 @@ void DianaMainWindow::checkNews()
   }
 }
 
-
-void DianaMainWindow::satFileListUpdate()
-{
-  //refresh list of files in satDialog and timeslider
-  //called when a request for a satellite file from satManager
-  //discovers new or missing files
-  if (contr->satFileListChanged()){
-    sm->RefreshList();
-    contr->satFileListUpdated();
-  }
-}
-
 void DianaMainWindow::toggleElement(PlotElement pe)
 {
-  if (QString::fromStdString(pe.type) == DrawingManager::instance()->plotElementTag())
-    DrawingManager::instance()->enablePlotElement(pe);
-  else if (QString::fromStdString(pe.type) == EditItemManager::instance()->plotElementTag())
-    EditItemManager::instance()->enablePlotElement(pe);
-  else
-    contr->enablePlotElement(pe);
-
-  vector<string> channels = contr->getCalibChannels();
+  contr->enablePlotElement(pe);
+  std::vector<std::string> channels = contr->getCalibChannels();
   showsatval->SetChannels(channels);
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
 
 void DianaMainWindow::showElements()
@@ -3758,10 +2894,10 @@ void DianaMainWindow::showElements()
     optOnOffAction->setChecked( false );
     showelem= false;
   } else {
-    updatePlotElements();
     statusbuttons->show();
     optOnOffAction->setChecked( true );
     showelem= true;
+    updatePlotElements();
   }
 }
 
@@ -3774,19 +2910,9 @@ void DianaMainWindow::archiveMode()
   om->archiveMode(on);
   sm->archiveMode();
   objm->archiveMode(on);
-  if(on){
-    archiveL->show();
-  }else{
-    archiveL->hide();
-  }
-}
 
-void DianaMainWindow::autoElement()
-{
-  //   bool on = optAutoElementAction->isChecked();
-  //   optAutoElementAction->setChecked( on );
+  archiveL->setVisible(on);
 }
-
 
 void DianaMainWindow::showAnnotations()
 {
@@ -3798,14 +2924,14 @@ void DianaMainWindow::showAnnotations()
 void DianaMainWindow::toggleScrollwheelZoom()
 {
   bool on = optScrollwheelZoomAction->isChecked();
-  contr->toggleScrollwheelZoom(on);
+  w->Gli()->setUseScrollwheelZoom(on);
 }
 
 void DianaMainWindow::chooseFont()
 {
   bool ok;
-  QFont font = QFontDialog::getFont( &ok,qApp->font(),this );
-  if ( ok ) {
+  QFont font = QFontDialog::getFont(&ok,qApp->font(), this);
+  if (ok) {
     // font is set to the font the user selected
     qApp->setFont(font);
   } else {
@@ -3814,84 +2940,29 @@ void DianaMainWindow::chooseFont()
   }
 }
 
-void DianaMainWindow::zoomTo(Rectangle r) {
-  if(contr)
-    contr->zoomTo(r);
-}
-
 void DianaMainWindow::zoomOut()
 {
   contr->zoomOut();
-  w->updateGL();
+  requestBackgroundBufferUpdate();
 }
-
-void DianaMainWindow::showUffda()
-{
-  if (uffda && contr->getSatnames().size()){
-
-    if (xclick==xlast && yclick==ylast){
-      uffMenu();
-      xlast=xclick;
-      ylast=yclick;
-      return;
-    }
-    float lat=0,lon=0;
-    contr->PhysToGeo(xclick,yclick,lat,lon);
-    uffm->addPosition(lat,lon);
-    if (!uffm->isVisible())
-      uffMenu();
-    xlast=xclick;
-    ylast=yclick;
-    w->updateGL();
-  }
-}
-
-//this is called after an area selected from rightclickmenu
-void DianaMainWindow::selectedAreas()
-{
-
-  QAction *action = qobject_cast<QAction *>(sender());
-  if (!action){
-    return;
-  }
-
-  int ia = action->data().toInt();
-
-  std::string areaName=vselectAreas[ia].name;
-  bool selected=vselectAreas[ia].selected;
-  int id=vselectAreas[ia].id;
-  std::string misc=(selected) ? "off" : "on";
-  std::string datastr = areaName + ":" + misc;
-  miMessage letter;
-  letter.command = qmstrings::selectarea;
-  letter.description = "name:on/off";
-  letter.data.push_back(datastr);
-  letter.to = id;
-  sendLetter(letter);
-}
-
 
 void DianaMainWindow::inEdit(bool inedit)
 {
-  if(qsocket){
-    std::string str;
-    if(inedit)
-      str = "on";
-    else
-      str = "off";
-    miMessage letter;
-    letter.command    = qmstrings::editmode;
-    letter.commondesc = "on/off";
-    letter.common     = str;
-    letter.to         = qmstrings::all;
+  if (qsocket) {
+    miQMessage letter(qmstrings::editmode);
+    letter.addCommon("on/off", inedit ? "on" : "off");
     sendLetter(letter);
   }
 }
 
-
-void DianaMainWindow::closeEvent(QCloseEvent * e)
+void DianaMainWindow::closeEvent(QCloseEvent* event)
 {
-  filequit();
+  if (!checkQuit()) {
+    event->ignore();
+  } else {
+    writeLogFile();
+    qApp->quit();
+  }
 }
 
 bool DianaMainWindow::event(QEvent* event)
@@ -3899,48 +2970,36 @@ bool DianaMainWindow::event(QEvent* event)
   if (event->type() == QEvent::WhatsThisClicked) {
     QWhatsThisClickedEvent* wtcEvent = static_cast<QWhatsThisClickedEvent*>(event);
     QDesktopServices::openUrl(wtcEvent->href());
-    QWhatsThis::hideText();
-    return true;
+    return false;
   }
 
   return QMainWindow::event(event);
 }
 
-void DianaMainWindow::addDialog(DataDialog *dialog)
+void DianaMainWindow::addStandardDialog(DataDialog* dialog)
 {
-  dialogNames[dialog->name()] = dialog;
-  connect(dialog, SIGNAL(applyData()), SLOT(MenuOK()));
-  connect(dialog, SIGNAL(emitTimes(const std::string &, const std::vector<miutil::miTime> &)),
-      tslider, SLOT(insert(const std::string &, const std::vector<miutil::miTime> &)));
-  connect(dialog, SIGNAL(emitTimes(const std::string &, const std::vector<miutil::miTime> &, bool)),
-      tslider, SLOT(insert(const std::string &, const std::vector<miutil::miTime> &, bool)));
-  connect(dialog, SIGNAL(updated()), w, SLOT(updateGL()));
+  dialog->hide();
+
+  connect(dialog, &DataDialog::applyData, this, &DianaMainWindow::MenuOK);
+  connect(dialog, &DataDialog::sendTimes, timeNavigator, &TimeNavigator::insert);
+  connect(dialog, &DataDialog::updated, this, &DianaMainWindow::requestBackgroundBufferUpdate);
+  connect(dialog, &DataDialog::showsource, help, &HelpDialog::showsource);
 
   if (QAction *action = dialog->action()) {
-    dialogs[action] = dialog;
-    connect(action, SIGNAL(toggled(bool)), dialog, SLOT(setVisible(bool)));
-    connect(action, SIGNAL(toggled(bool)), w, SLOT(updateGL()));
-    showmenu->addAction(action);
-    mainToolbar->addAction(action);
+    connect(action, &QAction::toggled, dialog, &QDialog::setVisible);
+    connect(action, &QAction::toggled, this, &DianaMainWindow::requestBackgroundBufferUpdate);
   }
 }
 
-/**
- * Updates the dialog associated with the action or dialog that sent the
- * signal connected to this slot. We toggle the relevant action to hide the
- * dialog.
- */
-void DianaMainWindow::updateDialog()
+void DianaMainWindow::addDialog(DataDialog* dialog)
 {
-  QAction *action = qobject_cast<QAction *>(sender());
-  DataDialog *dialog = qobject_cast<DataDialog *>(sender());
-
-  if (dialog)
-    action = dialog->action();
-  else if (!action)
-    return;
-
-  action->toggle();
+  addStandardDialog(dialog);
+  dialogNames[dialog->name()] = dialog;
+  if (QAction* action = dialog->action()) {
+    dialogs[action] = dialog;
+    showmenu->addAction(action);
+    mainToolbar->addAction(action);
+  }
 }
 
 void DianaMainWindow::setWorkAreaCursor(const QCursor &cursor)
@@ -3956,9 +3015,30 @@ void DianaMainWindow::unsetWorkAreaCursor()
 void DianaMainWindow::dragEnterEvent(QDragEnterEvent *event)
 {
   if (event->mimeData()->hasUrls()) {
-    foreach (QUrl url, event->mimeData()->urls()) {
-      if (!(url.scheme() == "file") || QFileInfo(url.toLocalFile()).suffix() != "nc")
+    for (const QUrl& url : event->mimeData()->urls()) {
+
+      // Return if we encounter a non-file URL, causing the event to be ignored.
+      if (!(url.scheme() == "file"))
         return;
+
+      // Continue if we encounter a NetCDF file, causing the event to be accepted
+      // as long as any other files are acceptable.
+      if (QFileInfo(url.toLocalFile()).suffix() == "nc")
+        continue;
+
+      // Continue if we encounter a SVG file, causing the event to be accepted as
+      // long as any other files are acceptable.
+      if (QFileInfo(url.toLocalFile()).suffix() == "svg")
+        continue;
+
+      // Continue if we encounter a KML file, causing the event to be accepted
+      // as long as any other files are acceptable.
+      if (QFileInfo(url.toLocalFile()).suffix() == "kml")
+        continue;
+
+      // Return if we encounter a file that we can't handle, causing the event to
+      // be ignored.
+      return;
     }
 
     event->accept();
@@ -3973,26 +3053,55 @@ void DianaMainWindow::dropEvent(QDropEvent *event)
 
   std::vector<std::string> extra_field_lines;
   extra_field_lines.push_back("filegroup=\"" + filegroup.toStdString() + "\"");
+  int fieldsAdded = 0;
+  int symbolsAdded = 0;
+  int drawingsAdded = 0;
 
   if (event->mimeData()->hasUrls()) {
-    foreach (QUrl url, event->mimeData()->urls()) {
-      if (url.scheme() == "file" && QFileInfo(url.toLocalFile()).suffix() == "nc") {
-        QFileInfo fi(url.toLocalFile());
-        QString s = QString("m=%1 t=fimex f=%2 format=netcdf").arg(fi.baseName()).arg(url.toLocalFile());
-        extra_field_lines.push_back(s.toStdString());
+
+    for (const QUrl& url : event->mimeData()->urls()) {
+
+      if (url.scheme() == "file") {
+        const QString fileName = url.toLocalFile();
+        const QFileInfo fi(fileName);
+        const QString suffix = fi.suffix();
+
+        if (suffix == "nc") {
+          QString s = QString("m=%1 t=fimex f=%2 format=netcdf").arg(fi.baseName()).arg(fileName);
+          extra_field_lines.push_back(s.toStdString());
+          fieldsAdded++;
+
+        } else if (suffix == "svg") {
+          QString name = fi.fileName();
+          QString section = fi.dir().dirName();
+          DrawingManager::instance()->loadSymbol(fileName, section, name);
+          editDrawingToolBar->addSymbol(section, name);
+          symbolsAdded++;
+
+        } else if (suffix == "kml") {
+          EditItems::DrawingDialog::instance()->loadFile(fileName);
+          drawingsAdded++;
+        }
       }
     }
   }
 
+  // FIXME identical to bdiana
   std::vector<std::string> field_errors;
   if (!contr->updateFieldFileSetup(extra_field_lines, field_errors)) {
     METLIBS_LOG_ERROR("ERROR, an error occurred while adding new fields:");
-    for (unsigned int kk = 0; kk < field_errors.size(); ++kk)
-      METLIBS_LOG_ERROR(field_errors[kk]);
+    for (const std::string& fe : field_errors)
+      METLIBS_LOG_ERROR(fe);
   }
 
-  fm->updateModels();
-  statusBar()->showMessage(tr("Added model data to \"%1\" field group.").arg(filegroup), 2000);
+  if (fieldsAdded > 0) {
+    fm->updateDialog();
+    statusBar()->showMessage(tr("Imported model data to the \"%1\" field group.").arg(filegroup), 2000);
+  } else if (symbolsAdded > 0) {
+    statusBar()->showMessage(tr("Imported %n symbol(s).", "", symbolsAdded).arg(symbolsAdded), 2000);
+  } else if (drawingsAdded > 0) {
+    statusBar()->showMessage(tr("Imported %n drawing(s).", "", drawingsAdded).arg(drawingsAdded), 2000);
+  }
 }
 
 DianaMainWindow *DianaMainWindow::instance()

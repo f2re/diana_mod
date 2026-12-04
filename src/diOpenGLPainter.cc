@@ -1,4 +1,33 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
 
+  Copyright (C) 2015-2021 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+
+#define GL_GLEXT_PROTOTYPES // needed for glWindowPos2i, which is OpenGL 1.4
 #include "diOpenGLPainter.h"
 
 #include "diColour.h"
@@ -6,13 +35,10 @@
 #include "diLinetype.h"
 #include "diTesselation.h"
 
-#include <QGLWidget>
-#include <QGLContext>
+#include <QGLWidget> // for QGlWidget::convertToGLFormat
 #include <QImage>
 #include <QPolygonF>
 #include <QVector2D>
-
-#include <boost/shared_array.hpp>
 
 #include <cassert>
 
@@ -20,46 +46,58 @@
 #include <miLogger/miLogging.h>
 
 DiOpenGLCanvas::DiOpenGLCanvas(QGLWidget* widget)
-  : mWidget(widget)
+    : fp_(new FontManager)
+    , vpw_(1)
+    , vph_(1)
+    , glw_(1)
+    , glh_(1)
+    , mWidget(widget)
 {
 }
 
-GLuint DiOpenGLCanvas::bindTexture(const QImage& image)
+DiOpenGLCanvas::~DiOpenGLCanvas()
 {
-  return mWidget->bindTexture(image);
 }
 
-void DiOpenGLCanvas::deleteTexture(GLuint texid)
-{
-  mWidget->deleteTexture(texid);
-}
-
-void DiOpenGLCanvas::initializeFP()
+void DiOpenGLCanvas::parseFontSetup(const std::vector<std::string>& sect_fonts)
 {
   METLIBS_LOG_SCOPE();
-  mFP.reset(new FontManager);
-  mFP->parseSetup();
-  mFP->setFont("BITMAPFONT");
-  mFP->setFontFace(glText::F_NORMAL);
-  mFP->setScalingType(glText::S_FIXEDSIZE);
+  mWidget->makeCurrent();
+  fp()->clearFamilies();
+  DiGLCanvas::parseFontSetup(sect_fonts);
+  applyVpGlSize();
+  mWidget->doneCurrent();
 }
 
-void DiOpenGLCanvas::setVpGlSize(float vpw, float vph, float glw, float glh)
+void DiOpenGLCanvas::defineFont(const std::string& fontfam, const std::string& fontfilename, diutil::FontFace face, bool use_bitmap)
 {
-  METLIBS_LOG_SCOPE(LOGVAL(vpw) << LOGVAL(vpw) << LOGVAL(glw) << LOGVAL(glw));
-  fp()->setVpSize(vpw, vph);
-  fp()->setGlSize(glw, glh);
+  METLIBS_LOG_SCOPE(LOGVAL(fontfam) << LOGVAL(fontfilename));
+  fp()->defineFont(fontfam, fontfilename, face, use_bitmap);
 }
 
-bool DiOpenGLCanvas::setFont(const std::string& font)
+void DiOpenGLCanvas::setVpGlSize(int vpw, int vph, float glw, float glh)
 {
-  return fp()->setFont(font.c_str());
+  vpw_ = vpw;
+  vph_ = vph;
+  glw_ = glw;
+  glh_ = glh;
+
+  applyVpGlSize();
 }
 
-bool DiOpenGLCanvas::setFont(const std::string& font, float size, FontFace face)
+void DiOpenGLCanvas::applyVpGlSize()
 {
-  // assume that DiPainter::FontFace == glText::FontFace
-  return fp()->set(font.c_str(), (glText::FontFace)face, size);
+  fp()->setVpGlSize(vpw_, vph_, glw_, glh_);
+}
+
+bool DiOpenGLCanvas::selectFont(const std::string& family)
+{
+  return fp()->setFont(family);
+}
+
+bool DiOpenGLCanvas::selectFont(const std::string& family, diutil::FontFace face, float size)
+{
+  return fp()->set(family, face, size);
 }
 
 bool DiOpenGLCanvas::setFontSize(float size)
@@ -67,14 +105,14 @@ bool DiOpenGLCanvas::setFontSize(float size)
   return fp()->setFontSize(size);
 }
 
-bool DiOpenGLCanvas::getCharSize(char ch, float& w, float& h)
+bool DiOpenGLCanvas::hasFont(const std::string& family)
 {
-  return fp()->getCharSize(ch, w, h);
+  return fp()->hasFont(family);
 }
 
-bool DiOpenGLCanvas::getTextSize(const std::string& text, float& w, float& h)
+bool DiOpenGLCanvas::getTextRect(const QString& text, float& x, float& y, float& w, float& h)
 {
-  return fp()->getStringSize(text.c_str(), w, h);
+  return fp()->getStringRect(text.toStdWString(), x, y, w, h);
 }
 
 void DiOpenGLCanvas::DeleteLists(GLuint list, GLsizei range)
@@ -112,71 +150,20 @@ DiOpenGLPainter::DiOpenGLPainter(DiOpenGLCanvas* canvas)
 void DiOpenGLPainter::Begin(GLenum mode)
 { glBegin(mode); }
 
-void DiOpenGLPainter::Color3d(GLdouble red, GLdouble green, GLdouble blue)
-{ glColor3d(red, green, blue); }
-
-void DiOpenGLPainter::Color3f(GLfloat red, GLfloat green, GLfloat blue)
-{ glColor3f(red, green, blue); }
-
-void DiOpenGLPainter::Color3fv(const GLfloat *v)
-{ glColor3fv(v); }
-
-void DiOpenGLPainter::Color3ub(GLubyte red, GLubyte green, GLubyte blue)
-{ glColor3ub(red, green, blue); }
-
-void DiOpenGLPainter::Color3ubv(const GLubyte *v)
-{ glColor3ubv(v); }
-
-void DiOpenGLPainter::Color4d(GLdouble red, GLdouble green, GLdouble blue, GLdouble alpha)
-{ glColor4d(red, green, blue, alpha); }
-
-void DiOpenGLPainter::Color4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha)
-{ glColor4f(red, green, blue, alpha); }
-
-void DiOpenGLPainter::Color4ub(GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha)
-{ glColor4ub(red, green, blue, alpha); }
-
-void DiOpenGLPainter::Color4fv(const GLfloat *v)
-{ glColor4fv(v); }
-
-void DiOpenGLPainter::Color4ubv(const GLubyte *v)
-{ glColor4ubv(v); }
-
 void DiOpenGLPainter::End()
 { glEnd(); }
-
-void DiOpenGLPainter::Indexi(GLint c)
-{ glIndexi(c); }
 
 void DiOpenGLPainter::RasterPos2f(GLfloat x, GLfloat y)
 { glRasterPos2f(x, y); }
 
-void DiOpenGLPainter::Rectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2)
-{ glRectf(x1, y1, x2, y2); }
-
-void DiOpenGLPainter::TexCoord2f(GLfloat s, GLfloat t)
-{ glTexCoord2f(s, t); }
-
-void DiOpenGLPainter::Vertex2dv(const GLdouble *v)
-{ glVertex2dv(v); }
-
 void DiOpenGLPainter::Vertex2f(GLfloat x, GLfloat y)
 { glVertex2f(x, y); }
-
-void DiOpenGLPainter::Vertex2i(GLint x, GLint y)
-{ glVertex2i(x, y); }
 
 void DiOpenGLPainter::Vertex3f(GLfloat x, GLfloat y, GLfloat z)
 { glVertex3f(x, y, z); }
 
 void DiOpenGLPainter::Vertex3i(GLint x, GLint y, GLint z)
 { glVertex3i(x, y, z); }
-
-void DiOpenGLPainter::DrawArrays(GLenum mode, GLint first, GLsizei count)
-{ glDrawArrays(mode, first, count); }
-
-void DiOpenGLPainter::VertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *ptr)
-{ glVertexPointer(size, type, stride, ptr); }
 
 void DiOpenGLPainter::BlendFunc(GLenum sfactor, GLenum dfactor)
 { glBlendFunc(sfactor, dfactor); }
@@ -193,29 +180,14 @@ void DiOpenGLPainter::ColorMask(GLboolean red, GLboolean green, GLboolean blue, 
 void DiOpenGLPainter::Disable(GLenum cap)
 { glDisable(cap); }
 
-void DiOpenGLPainter::DisableClientState(GLenum cap)
-{ /* 1.1 */ glDisableClientState(cap); /* 1.1 */ }
-
-void DiOpenGLPainter::DrawBuffer(GLenum mode)
-{ glDrawBuffer(mode); }
-
 void DiOpenGLPainter::EdgeFlag(GLboolean flag)
 { glEdgeFlag(flag); }
 
 void DiOpenGLPainter::Enable(GLenum cap)
 { glEnable(cap); }
 
-void DiOpenGLPainter::EnableClientState(GLenum cap)
-{ /* 1.1 */ glEnableClientState(cap); /* 1.1 */ }
-
 void DiOpenGLPainter::Flush()
 { glFlush(); }
-
-void DiOpenGLPainter::GetFloatv(GLenum pname, GLfloat *params)
-{ glGetFloatv(pname, params); }
-
-void DiOpenGLPainter::GetIntegerv(GLenum pname, GLint *params)
-{ glGetIntegerv(pname, params); }
 
 GLboolean DiOpenGLPainter::IsEnabled(GLenum cap)
 { return glIsEnabled(cap); }
@@ -225,9 +197,6 @@ void DiOpenGLPainter::LineStipple(GLint factor, GLushort pattern)
 
 void DiOpenGLPainter::LineWidth(GLfloat width)
 { glLineWidth(width); }
-
-void DiOpenGLPainter::PointSize(GLfloat size)
-{ glPointSize(size); }
 
 void DiOpenGLPainter::PolygonMode(GLenum face, GLenum mode)
 { glPolygonMode(face, mode); }
@@ -278,10 +247,6 @@ void DiOpenGLPainter::NewList(GLuint list, GLenum mode)
 void DiOpenGLPainter::ShadeModel(GLenum mode)
 { glShadeModel(mode); }
 
-void DiOpenGLPainter::Bitmap(GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig,
-    GLfloat xmove, GLfloat ymove, const GLubyte *bitmap)
-{ glBitmap(width, height, xorig, yorig, xmove, ymove, bitmap); }
-
 void DiOpenGLPainter::DrawPixels(GLsizei width, GLsizei height, GLenum format, GLenum type, const GLvoid *pixels)
 { glDrawPixels(width, height, format, type, pixels); }
 
@@ -310,32 +275,26 @@ void DiOpenGLPainter::StencilFunc(GLenum func, GLint ref, GLuint mask)
 void DiOpenGLPainter::StencilOp(GLenum fail, GLenum zfail, GLenum zpass)
 { glStencilOp(fail, zfail, zpass); }
 
-void DiOpenGLPainter::BindTexture(GLenum target, GLuint texture)
-{ glBindTexture(target, texture); }
+// ========================================================================
 
-void DiOpenGLPainter::DeleteTextures(GLsizei n, const GLuint *textures)
-{ glDeleteTextures(n, textures); }
-
-void DiOpenGLPainter::GenTextures(GLsizei n, GLuint *textures)
-{ glGenTextures(n, textures); }
-
-void DiOpenGLPainter::TexEnvf(GLenum target, GLenum pname, GLfloat param)
-{ glTexEnvf(target, pname, param); }
-
-void DiOpenGLPainter::TexParameteri(GLenum target, GLenum pname, GLint param)
-{ glTexParameteri(target, pname, param); }
-
-void DiOpenGLPainter::TexImage2D(GLenum target, GLint level, GLint internalFormat,
-    GLsizei width, GLsizei height, GLint border,
-    GLenum format, GLenum type, const GLvoid *pixels)
-{ glTexImage2D(target, level, internalFormat, width, height, border, format, type, pixels); }
+Colour DiOpenGLPainter::getColour()
+{
+  DiGLPainter::GLfloat c[4];
+  glGetFloatv(gl_CURRENT_COLOR, c);
+  return Colour::fromF(c[0], c[1], c[2], c[3]);
+}
 
 // ========================================================================
 
-bool DiOpenGLPainter::drawText(const std::string& text, float x, float y, float angle)
+void DiOpenGLPainter::setColour(const Colour& c, bool alpha)
+{
+  glColor4ub(c.R(), c.G(), c.B(), alpha ? c.A() : 255);
+}
+
+bool DiOpenGLPainter::drawText(const QString& text, const QPointF& xy, float angle)
 {
   DiOpenGLCanvas* c = (DiOpenGLCanvas*) canvas();
-  return c->fp()->drawStr(text.c_str(), x, y, angle);
+  return c->fp()->drawStr(text.toStdWString(), xy.x(), xy.y(), angle);
 }
 
 void DiOpenGLPainter::drawPolygon(const QPolygonF& points)
@@ -369,67 +328,20 @@ void DiOpenGLPainter::drawPolygons(const QList<QPolygonF>& polygons)
     }
   }
 
-  beginTesselation();
   tesselation(gldata, npoly, countpos);
-  endTesselation();
 
   delete[] gldata;
   delete[] countpos;
 }
 
-void DiOpenGLPainter::drawReprojectedImage(const QImage& image, const float* mapPositionsXY,
-    const diutil::Rect_v& imageparts, bool smooth)
+void DiOpenGLPainter::drawScreenImage(const QPointF& point, const QImage& image)
 {
   glEnable(GL_BLEND);
   glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glShadeModel(smooth ? GL_SMOOTH : GL_FLAT);
-  glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
+  glShadeModel(GL_FLAT);
 
-  const GLuint width = image.width(), height = image.height(),
-      size1 = (width+1) * (height+1);
-
-  glVertexPointer(2, GL_FLOAT, 0, mapPositionsXY);
-  glEnableClientState(GL_VERTEX_ARRAY);
-
-  boost::shared_array<GLubyte> big(new GLubyte[4*size1]);
-  size_t ib = 0;
-  for (size_t iy=0; iy<height; ++iy) {
-    for (size_t ix=0; ix<width; ++ix) {
-      const QRgb p = image.pixel(ix, iy);
-      big[ib++] = qRed(p);
-      big[ib++] = qGreen(p);
-      big[ib++] = qBlue(p);
-      big[ib++] = qAlpha(p);
-    }
-    // transparent pixel at end of line
-    for (size_t i=0; i<4; ++i)
-      big[ib++] = 0;
-  }
-  for (size_t ix=0; ix<=width; ++ix) {
-    for (size_t i=0; i<4; ++i)
-      big[ib++] = 0;
-  }
-  glColorPointer(4, GL_UNSIGNED_BYTE, 0, big.get());
-  glEnableClientState(GL_COLOR_ARRAY);
-
-  QVector<GLuint> indices;
-  for (diutil::Rect_v::const_iterator it = imageparts.begin(); it != imageparts.end(); ++it) {
-    for (int iy=it->y1; iy < it->y2; ++iy) {
-      for (int ix=it->x1; ix < it->x2; ++ix) {
-        const QRgb p = image.pixel(ix, iy);
-        if (qAlpha(p) == 0)
-          continue;
-        const GLuint i00 = (width+1) * iy + ix, i01 = i00 + (width+1), i10 = i00 + 1, i11 = i01 + 1;
-        indices.append(i10);
-        indices.append(i11);
-        indices.append(i01);
-        indices.append(i00);
-      }
-    }
-  }
-
-  glDrawElements(GL_QUADS, indices.size(), GL_UNSIGNED_INT, indices.constData());
-
-  glDisableClientState(GL_VERTEX_ARRAY);
-  glDisableClientState(GL_COLOR_ARRAY);
+  QImage glimage = QGLWidget::convertToGLFormat(image);
+  glPixelZoom(1, 1);
+  glWindowPos2f(point.x(), point.y()); // this is opengl 1.4
+  glDrawPixels(glimage.width(), glimage.height(), GL_RGBA, gl_UNSIGNED_BYTE, glimage.bits());
 }

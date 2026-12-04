@@ -40,7 +40,7 @@ namespace EditItem_PolyLine {
 class PolyLine : public EditItemBase, public DrawingItem_PolyLine::PolyLine
 {
     Q_OBJECT
-    friend class SetGeometryCommand;
+
 public:
     PolyLine(int = -1);
     virtual ~PolyLine();
@@ -48,7 +48,7 @@ public:
 private:
     virtual DrawingItemBase *cloneSpecial(bool) const;
 
-    virtual bool hit(const QPointF &, bool) const;
+    virtual HitType hit(const QPointF &, bool) const;
 
     virtual void mousePress(QMouseEvent *, bool &, bool *);
     virtual void mouseHover(QMouseEvent *, bool &, bool = false);
@@ -58,8 +58,6 @@ private:
     virtual void incompleteMousePress(QMouseEvent *, bool &, bool &, bool &);
     virtual void incompleteMouseHover(QMouseEvent *, bool &);
     virtual void incompleteKeyPress(QKeyEvent *, bool &, bool &, bool &);
-
-    virtual QString infoString() const { return QString("%1 type=%2 npoints=%3").arg(DrawingItemBase::infoString()).arg(metaObject()->className()).arg(points_.size()); }
 
     virtual void drawIncomplete(DiGLPainter* gl) const;
     virtual void drawHoverHighlightingBG(DiGLPainter* gl, bool, bool) const;

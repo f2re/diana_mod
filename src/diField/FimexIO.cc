@@ -1,171 +1,164 @@
 /*
- * FimexIO.cc
- *
- *  Created on: Mar 11, 2010
- *      Author: audunc
- */
+  Diana - A Free Meteorological Visualisation Tool
 
-#define HAVE_FELT
-#define HAVE_NETCDF
-#define HAVE_GRIB
-#define HAVE_WDB
+  Copyright (C) 2010-2022 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
+//  Created on: Mar 11, 2010
+//      Author: audunc
 
 #include "FimexIO.h"
 
+#include "diField.h"
+#include "util/misc_util.h"
+#include "util/string_util.h"
+
 #include <puCtools/stat.h>
 #include <puTools/miStringFunctions.h>
-#include <puTools/mi_boost_compatibility.hh>
-#include <miLogger/LogHandler.h>
+#include <puTools/miDirtools.h>
 
 #include <fimex/CDM.h>
+#include <fimex/CDMException.h>
+#include <fimex/CDMExtractor.h>
 #include <fimex/CDMFileReaderFactory.h>
-#include <fimex/CDMReaderWriter.h>
-#include <fimex/Data.h>
-#include <fimex/interpolation.h>
-#include <fimex/CoordinateSystemSliceBuilder.h>
-#include <fimex/Felt_Types.h>
-#include <fimex/CDMReaderUtils.h>
-#include <fimex/CDMconstants.h>
 #include <fimex/CDMInterpolator.h>
-#include <fimex/vertical_coordinate_transformations.h>
+#include <fimex/CDMReader.h>
+#include <fimex/CDMReaderUtils.h>
+#include <fimex/CDMReaderWriter.h>
+#include <fimex/CDMconstants.h>
+#include <fimex/CoordinateSystemSliceBuilder.h>
+#include <fimex/Data.h>
+#include <fimex/Units.h>
+#include <fimex/coordSys/CoordinateSystem.h>
+#include <fimex/coordSys/verticalTransform/Height.h>
 #include <fimex/coordSys/verticalTransform/HybridSigmaPressure1.h>
 #include <fimex/coordSys/verticalTransform/Pressure.h>
-#include <fimex/coordSys/verticalTransform/Height.h>
 #include <fimex/coordSys/verticalTransform/ToVLevelConverter.h>
-#include <fimex/Units.h>
+#include <fimex/interpolation.h>
+#include <fimex/vertical_coordinate_transformations.h>
 
-#include <boost/algorithm/string.hpp>
-#include <boost/algorithm/string/case_conv.hpp>
-#include <boost/algorithm/string/split.hpp>
 #include <boost/date_time/posix_time/posix_time.hpp>
 #include <boost/date_time/gregorian/greg_duration.hpp>
-#include <boost/foreach.hpp>
-#include <boost/shared_array.hpp>
 
 #include <sstream>
 
 #define MILOGGER_CATEGORY "diField.FimexIO"
 #include "miLogger/miLogging.h"
 
-using namespace std;
 using namespace miutil;
 using namespace MetNoFimex;
 
 namespace {
-const char format_metnofieldfile[] = "metnofieldfile";
-const char format_netcdf[] = "netcdf";
-const char format_ncml[] = "ncml";
-const char format_grib[] = "grib";
-const char format_wdb[] = "wdb";
+const std::string format_metnofieldfile = "metnofieldfile";
+const std::string fimex_metnofieldfile = "felt";
 
-const char LONGITUDE[] = "longitude";
-const char LATITUDE[]  = "latitude";
-const char DEGREES[] = "degrees";
 const char METER[] = "m";
 const char SECONDS_SINCE_1970[] = "seconds since 1970-01-01 00:00:00";
 
 const char REPROJECTION[] = "reprojection";
+const char EXTRACT[] = "extract";
 
-DataPtr getScaledDataSlice(FimexIO::CDMReaderPtr reader, const CoordinateSystemSliceBuilder& sb,
-    const std::string& varName, const std::string& unit)
+//! copy the axis' name if the axis is not null
+void copyAxisName(CoordinateAxis_cp axis, std::string& nameVar)
 {
-  if (unit.empty())
-    return reader->getScaledDataSlice(varName, sb);
-  else
-    return reader->getScaledDataSliceInUnit(varName, unit, sb);
+  if (axis)
+    nameVar = axis->getName();
 }
 
 } // anonymous namespace
 
 // #######################################################################
 
-namespace miutil {
-long path_ctime(const std::string& path)
+int FimexIO::findTimeIndex(const gridinventory::Taxis& taxis, const miutil::miTime& time)
 {
-  pu_struct_stat buf;
-  if (pu_stat(path.c_str(), &buf) != 0)
+  if (time.undef())
     return 0;
-  return buf.st_ctime;
-}
-}
 
-// #######################################################################
-
-size_t FimexIO::findTimeIndex(const gridinventory::Taxis& taxis, const miutil::miTime& time)
-{
-  size_t taxis_index = 0;
-  if (not time.undef()) {
-    // TODO convert time to std::string in seconds-since-epoch, then use std::find
-    vector<double>::const_iterator titr = taxis.values.begin();
-    for (; titr != taxis.values.end(); ++titr, taxis_index++) {
-      time_t tt = (*titr);
-      miTime t(tt);
-      if (t == time) {
-        break;
-      }
+  int taxis_index = 0;
+  // TODO convert time to std::string in seconds-since-epoch, then use std::find
+  for (double tv : taxis.values) {
+    time_t tt = tv;
+    miTime t(tt);
+    if (t == time) {
+      if (noOfClimateTimes > 0)
+        taxis_index %= noOfClimateTimes;
+      return taxis_index;
     }
-    if (noOfClimateTimes)
-      taxis_index = taxis_index % noOfClimateTimes;
+    taxis_index += 1;
   }
-  return taxis_index;
+  return -1;
 }
 
-size_t FimexIO::findZIndex(const gridinventory::Zaxis& zaxis, const std::string& zlevel)
+int FimexIO::findZIndex(const gridinventory::Zaxis& zaxis, const std::string& zlevel)
 {
-  size_t zaxis_index = 0;
+  // if zaxis has just one value, do not even check
+  if (zaxis.stringvalues.size() == 1)
+    return 0;
+
   // find the index to the correct Z value
-  if (not (zlevel.empty() and zaxis.stringvalues.size() == 1)) {
-    if (!zaxis.positive) {
-      vector<std::string>::const_iterator zitr = zaxis.stringvalues.begin();
-      for (; zitr != zaxis.stringvalues.end(); ++zitr, zaxis_index++) {
-        if (*zitr == zlevel) {
-          break;
-        }
-      }
-    } else {
-      vector<std::string>::const_reverse_iterator zitr = zaxis.stringvalues.rbegin();
-      for (; zitr != zaxis.stringvalues.rend(); ++zitr, zaxis_index++) {
-        if (*zitr == zlevel) {
-          break;
-        }
-      }
-    }
+  const auto& zv = zaxis.stringvalues;
+  const auto it = std::find(zv.begin(), zv.end(), zlevel);
+  if (it == zv.end())
+    return -1;
+  if (!zaxis.positive) {
+    return std::distance(zv.begin(), it);
+  } else {
+    return std::distance(it, zv.end()) - 1;
   }
-  return zaxis_index;
 }
 
-size_t FimexIO::findExtraIndex(const gridinventory::ExtraAxis& extraaxis, const std::string& elevel)
+int FimexIO::findExtraIndex(const gridinventory::ExtraAxis& extraaxis, const std::string& elevel)
 {
-  size_t extraaxis_index = 0;
-  vector<std::string>::const_iterator ritr = extraaxis.stringvalues.begin();
-  for (; ritr != extraaxis.stringvalues.end(); ++ritr, extraaxis_index++) {
-    if (*ritr == elevel) {
-      break;
-    }
-  }
-  return extraaxis_index;
+  const auto& ev = extraaxis.stringvalues;
+  const auto it = std::find(ev.begin(), ev.end(), elevel);
+  if (it == ev.end())
+    return -1;
+  else
+    return std::distance(ev.begin(), it);
 }
 
 // find an appropriate coordinate system for the variable
-FimexIO::CoordinateSystemPtr findCoordinateSystem(const FimexIO::CoordinateSystems_t& coordSys, const std::string& varName)
+MetNoFimex::CoordinateSystem_cp findCoordinateSystem(const CoordinateSystem_cp_v& coordSys, const std::string& varName)
 {
-  FimexIO::CoordinateSystems_t::const_iterator varSysIt = std::find_if(coordSys.begin(), coordSys.end(),
+  CoordinateSystem_cp_v::const_iterator varSysIt = std::find_if(coordSys.begin(), coordSys.end(),
       CompleteCoordinateSystemForComparator(varName));
   if (varSysIt == coordSys.end()) {
     METLIBS_LOG_INFO("No coordinate system found for '" << varName << '\'' );
-    return FimexIO::CoordinateSystemPtr();
+    return MetNoFimex::CoordinateSystem_cp();
   }
-  FimexIO::CoordinateSystemPtr varCS = *varSysIt;
+  CoordinateSystem_cp varCS = *varSysIt;
 
   if (not varCS->isSimpleSpatialGridded()) {
     METLIBS_LOG_INFO("Coordinate system for '" << varName << "' is not a simple spatial grid" );
-    return FimexIO::CoordinateSystemPtr();
+    return CoordinateSystem_cp();
   }
 
   // check that geographical X/Lon and Y/Lat axes are defined
   if (not varCS->getGeoXAxis() or not varCS->getGeoYAxis()) {
     METLIBS_LOG_INFO("Missing one geographical axis for '" << varName << '\'');
-    return FimexIO::CoordinateSystemPtr();
+    return CoordinateSystem_cp();
   }
 
   return varCS;
@@ -177,7 +170,6 @@ FimexIO::CoordinateSystemPtr findCoordinateSystem(const FimexIO::CoordinateSyste
 bool FimexIOsetup::parseSetup(std::vector<std::string> lines,
     std::vector<std::string>& errors)
 {
-
   optionMap.clear();
   const int nlines = lines.size();
   for (int l = 0; l < nlines; l++) {
@@ -222,15 +214,27 @@ bool FimexIOsetup::parseSetup(std::vector<std::string> lines,
 
 // ------------------------------------------------------------------------
 
-FimexIO::FimexIO(const std::string & modelname, const std::string & sourcename,
-    const std::string & reftime,
-    const std::string & format, const std::string& config,
-    const std::vector<std::string>& options, bool makeFeltReader, FimexIOsetup * s) :
-  GridIO(sourcename), sourceOk(false), modificationTime(0), model_name(modelname), source_type(format),
-  config_filename(config), reftime_from_file(reftime), singleTimeStep(false), noOfClimateTimes(0),
-  writeable(false), turnWaveDirection(false), setup(s)
+FimexIO::FimexIO(const std::string& modelname, const std::string& sourcename, const std::string& reftime, const std::string& format, const std::string& config,
+                 const std::vector<std::string>& options, bool makeFeltReader, FimexIOsetup* s)
+    : sourceOk(false)
+    , modificationTime(0)
+    , source_name(sourcename)
+    , model_name(modelname)
+    , source_type(format)
+    , config_filename(config)
+    , reftime_from_file(reftime)
+    , singleTimeStep(false)
+    , noOfClimateTimes(0)
+    , writeable(false)
+    , turnWaveDirection(false)
+    , vectorProjectionLonLat(false)
+    , setup(s)
 {
-  METLIBS_LOG_SCOPE(modelname <<" : "<<sourcename<<" : "<<reftime<<" : "<<format<<" : "<<config);
+  METLIBS_LOG_SCOPE(LOGVAL(modelname) << LOGVAL(sourcename) << LOGVAL(reftime) << LOGVAL(format) << LOGVAL(config));
+
+  // support for old diana-names
+  if (source_type == format_metnofieldfile)
+    source_type = fimex_metnofieldfile;
 
   for ( size_t i=0; i<options.size(); i++) {
     int pos = options[i].find_first_of('=');
@@ -239,6 +243,7 @@ FimexIO::FimexIO(const std::string & modelname, const std::string & sourcename,
     std::string value = options[i].substr(pos+1);
     if (key == "proj4string") {
       projDef = value;
+      diutil::remove_quote(projDef);
     } else if (key == "singletimestep") {
       singleTimeStep = true;
     } else if (key == "writeable") {
@@ -247,6 +252,9 @@ FimexIO::FimexIO(const std::string & modelname, const std::string & sourcename,
     } else if (key == "turnwavedirection") {
       boost::algorithm::to_lower(value);
       turnWaveDirection = (value == "true");
+    } else if (key == "vectorprojectionlonlat") {
+      boost::algorithm::to_lower(value);
+      vectorProjectionLonLat = (value == "true");
     } else if (key == "r") {
       reproj_name=value;
     } else {
@@ -257,9 +265,9 @@ FimexIO::FimexIO(const std::string & modelname, const std::string & sourcename,
   if (makeFeltReader) {
     feltReader = createReader();
     reftime_from_file = fallbackGetReferenceTime();
-    sourceChanged(true);
+    checkSourceChanged(true);
   }
-  METLIBS_LOG_DEBUG("reftime" << reftime_from_file);
+  METLIBS_LOG_DEBUG(LOGVAL(reftime_from_file));
 }
 
 FimexIO::~FimexIO()
@@ -269,22 +277,27 @@ FimexIO::~FimexIO()
 /**
  * Returns whether the source has changed since the last makeInventory
  */
-bool FimexIO::sourceChanged(bool update)
+bool FimexIO::checkSourceChanged(bool update)
 {
   //Unchecked source, not possible to check
-  if ((!update && modificationTime == 0)) {
+  if (!update && modificationTime == 0) {
     return false;
   }
 
-  const long modificationTime_ = path_ctime(source_name);
-  if (modificationTime_ != modificationTime) {
+  const long ctime_ = miutil::path_ctime(source_name);
+  if (ctime_ != modificationTime) {
     if (update) {
-      modificationTime = modificationTime_;
+      modificationTime = ctime_;
     }
     return true;
   }
 
   return false;
+}
+
+bool FimexIO::sourceChanged()
+{
+  return checkSourceChanged(false);
 }
 
 namespace /* anonymous */ {
@@ -298,76 +311,73 @@ std::string makeId(const std::string& name, size_t size)
 {
   if (size == 1)
     return name;
-  ostringstream id;
+  std::ostringstream id;
   id << name << "_" << size;
   return id.str();
 }
 
 typedef std::map<std::string, std::string> name2id_t;
 
-void addTimeAxis(CoordinateSystem::ConstAxisPtr tAxis, const std::vector<double>& values,
-    const std::string& rtime, gridinventory::Inventory& inventory)
+void addTimeAxis(CoordinateAxis_cp tAxis, const std::vector<double>& values, const std::string& reftime, gridinventory::Inventory& inventory)
 {
-  const std::string& name = tAxis->getName();
-  gridinventory::Taxis taxis = gridinventory::Taxis(name, values);
-  gridinventory::ReftimeInventory reftime(rtime);
-  reftime.taxes.insert(taxis);
-  inventory.reftimes[reftime.referencetime] = reftime;
+  gridinventory::Taxis invt(tAxis->getName(), values);
+  gridinventory::ReftimeInventory invr(reftime);
+  invr.taxes.insert(invt);
+  inventory.reftimes[invr.referencetime] = invr;
 }
+
+typedef std::map<std::string, std::string> reproj_config_t;
+
+const std::string& get_string(const reproj_config_t& rc, const std::string& key)
+{
+  reproj_config_t::const_iterator it = rc.find(key);
+  static const std::string EMPTY;
+  return it != rc.end() ? it->second : EMPTY;
+}
+
+float get_float(const reproj_config_t& rc, const std::string& key)
+{
+  return atof(get_string(rc, key).c_str());
+}
+
 } // namespace anonymous
 
-FimexIO::CDMReaderPtr FimexIO::createReader()
+CDMReader_p FimexIO::createReader()
 {
-  int filetype = mifi_get_filetype(source_type.c_str());
-
-  // support for old diana-names
-  if (filetype == MIFI_FILETYPE_UNKNOWN) {
-    if (source_type == format_metnofieldfile) {
-      filetype = MIFI_FILETYPE_FELT;
-    } else if (source_type == format_netcdf) {
-      filetype = MIFI_FILETYPE_NETCDF;
-    } else if (source_type == format_ncml) {
-      filetype = MIFI_FILETYPE_NCML;
-    } else if (source_type == format_grib) {
-      filetype = MIFI_FILETYPE_GRIB;
-    } else if (source_type == format_wdb) {
-      filetype = MIFI_FILETYPE_WDB;
-    }
-  }
-  if (filetype == MIFI_FILETYPE_UNKNOWN) {
-    METLIBS_LOG_ERROR("unknown source_type:" << source_type);
-    return CDMReaderPtr();
-  }
-
-  if (writeable)
-    filetype |= MIFI_FILETYPE_RW;
-
-
   try {
-
-    boost::shared_ptr<CDMReader> feltReader(CDMFileReaderFactory::create(filetype, source_name,config_filename));
+    CDMReader_p feltReader;
+    if (writeable)
+        feltReader = CDMFileReaderFactory::createReaderWriter(source_type, source_name,config_filename);
+    else
+        feltReader = CDMFileReaderFactory::create(source_type, source_name,config_filename);
 
     if (!reproj_name.empty()) {
       // get the reprojection data from optionMap
-      std::map<std::string, std::map<std::string, std::string> >::iterator reproj_data_it = setup->optionMap.find(reproj_name);
+      const auto reproj_data_it = setup->optionMap.find(reproj_name);
       if (reproj_data_it != setup->optionMap.end()) {
-        std::map<std::string, std::string> reproj_data = reproj_data_it->second;
+        const std::map<std::string, std::string>& reproj_data = reproj_data_it->second;
         // Valid keys name, type, projString, xAxisValues, yAxisValues, xAxisUnit, yAxisUnit,
         // method = nearestneighbor, bilinear,bicubic, forward_max, forward_min, forward_mean, forward_median, forward_sum, coord_nearestneighbor, coord_kdtree
-        if (reproj_data["type"] == REPROJECTION) {
-          boost::shared_ptr<CDMInterpolator> interpolator( new CDMInterpolator(feltReader) );
-          int method = mifi_string_to_interpolation_method( reproj_data["method"].c_str() );
+        if (get_string(reproj_data, "type") == REPROJECTION) {
+          CDMInterpolator_p interpolator = std::make_shared<CDMInterpolator>(feltReader);
+          int method = mifi_string_to_interpolation_method(get_string(reproj_data, "method").c_str());
           if ( method == MIFI_INTERPOL_UNKNOWN ) {
             /* Parse error, log and use default interpolation type.*/
-            METLIBS_LOG_WARN("Invalid interpolation type in setup file: " << reproj_data["method"]);
+            METLIBS_LOG_WARN("Invalid interpolation type in setup file: " << get_string(reproj_data, "method"));
             METLIBS_LOG_WARN("Using default interpolation type: MIFI_INTERPOL_NEAREST_NEIGHBOR");
             method = MIFI_INTERPOL_NEAREST_NEIGHBOR;
           }
-          interpolator->changeProjection(method, reproj_data["projString"], reproj_data["xAxisValues"], reproj_data["yAxisValues"],
-              reproj_data["xAxisUnit"], reproj_data["yAxisUnit"]);
-          return boost::shared_ptr<CDMReader>(interpolator);
+          interpolator->changeProjection(method, get_string(reproj_data, "projString"),
+                                         get_string(reproj_data, "xAxisValues"), get_string(reproj_data, "yAxisValues"),
+                                         get_string(reproj_data, "xAxisUnit"), get_string(reproj_data, "yAxisUnit"));
+          return interpolator;
+        } else if (get_string(reproj_data, "type") == EXTRACT) {
+            std::shared_ptr<CDMExtractor> extractor = std::make_shared<CDMExtractor>(feltReader);
+            extractor->reduceLatLonBoundingBox(get_float(reproj_data, "south"), get_float(reproj_data, "north"),
+                                               get_float(reproj_data, "west"), get_float(reproj_data, "east"));
+            return extractor;
         } else {
-          METLIBS_LOG_WARN("Invalid option type in FimexIO::createReader: " << reproj_data["type"]);
+          METLIBS_LOG_WARN("Invalid option type in FimexIO::createReader: " << get_string(reproj_data, "type"));
         }
       } else {
         METLIBS_LOG_WARN("reprojection data not found in FimexIO::createReader: " << reproj_name);
@@ -381,72 +391,26 @@ FimexIO::CDMReaderPtr FimexIO::createReader()
   } catch (std::exception& ex) {
     METLIBS_LOG_WARN("exception in FimexIO::createReader: " << ex.what());
   }
-  return CDMReaderPtr();
+  return CDMReader_p();
 }
 
-void FimexIO::inventoryExtractGridProjection(boost::shared_ptr<const MetNoFimex::Projection> projection, gridinventory::Grid& grid,
-    CoordinateSystem::ConstAxisPtr xAxis, CoordinateSystem::ConstAxisPtr yAxis)
+void FimexIO::inventoryExtractGridProjection(MetNoFimex::Projection_cp projection, gridinventory::Grid& grid,
+    CoordinateAxis_cp xAxis, CoordinateAxis_cp yAxis)
 {
-  std::string projStr = projection->getProj4String();
+  grid.x_0 = 0;
+  grid.y_0 = 0;
 
-  // replace +proj=utm ... with +proj=tmerc... (need proj that accepts +x_0/+y_0)
-  std::string utmstr = "+proj=utm +zone=";
-  size_t utmpos = projStr.find(utmstr,0);
-  if (utmpos != std::string::npos) {
-    const vector<std::string> tokens = miutil::split(projStr, 0, " ");
-    for (size_t ii=0; ii<tokens.size(); ++ii) {
-      const vector<std::string> stokens = miutil::split(tokens[ii], 0, "=");
-      if (stokens.size() == 2 && stokens[0] == "+zone") {
-        int lon_0 = (atof(stokens[1].c_str()) - 1)*6 - 180 + 3;
-        utmstr += stokens[1];
-        ostringstream ost;
-        ost <<"+proj=tmerc +lon_0="<<lon_0<<" +lat_0=0 +k=0.9996 +x_0=500000";
-        boost::replace_first(projStr,utmstr,ost.str());
-        break;
-      }
-    }
-  }
-  
-  //replace +proj=longlat and +proj=latlong with +proj=ob_tran +o_proj=longlat (need proj that accepts +x_0/+y_
-  std::string llstr = "+proj=longlat";
-  size_t llpos = projStr.find(llstr,0);
-  if (llpos == std::string::npos) {
-    llstr = "+proj=latlong";
-    llpos = projStr.find(llstr,0);
-  }
-  if (llpos != std::string::npos) {
-    boost::replace_first(projStr,llstr,"+proj=ob_tran +o_proj=longlat +lon_0=0 +o_lat_p=90");
-  }
-  
-  // Find and remove explicit false easting/northing, add them later
-  const vector<std::string> tokens = miutil::split(projStr, 0, " ");
-  for (size_t ii=0; ii<tokens.size(); ++ii) {
-    const vector<std::string> stokens = miutil::split(tokens[ii], 0, "=");
-    if (stokens.size() == 2 && stokens[0] == "+x_0") {
-      grid.x_0 = -1 *atof(stokens[1].c_str());
-      const size_t spos = projStr.find(tokens[ii], 0);
-      assert(spos != std::string::npos);
-      projStr.erase(spos, tokens[ii].length()+1);
-    } else if (stokens.size() == 2 && stokens[0] == "+y_0") {
-      grid.y_0 = -1 *atof(stokens[1].c_str());
-      const size_t spos = projStr.find(tokens[ii], 0);
-      assert(spos != std::string::npos);
-      projStr.erase(spos, tokens[ii].length()+1);
-    }
-  }
-
-  const float axis_scale = 1.0; // X/Y-axes are scaled by this
-  const std::string xyUnit = projection->isDegree() ? "radian" : METER;
+  const std::string xyUnit = projection->isDegree() ? "degree" : METER;
   DataPtr xdata = feltReader->getScaledDataInUnit(xAxis->getName(), xyUnit);
   DataPtr ydata = feltReader->getScaledDataInUnit(yAxis->getName(), xyUnit);
   if (xdata) {
     size_t nx = xdata->size();
     METLIBS_LOG_DEBUG("X-data.size():" << nx);
     if (nx > 1) {
-      boost::shared_array<float> fdata = xdata->asFloat();
+      MetNoFimex::shared_array<float> fdata = xdata->asFloat();
       grid.nx = nx;
-      grid.x_resolution = (fdata[1] - fdata[0]) * axis_scale;
-      grid.x_0 += fdata[0] * axis_scale;
+      grid.x_resolution = (fdata[nx - 1] - fdata[0]) / (nx - 1);
+      grid.x_0 = fdata[0];
       METLIBS_LOG_DEBUG(" x_resolution:" << grid.x_resolution << " x_0:" << grid.x_0);
     }
   }
@@ -454,121 +418,116 @@ void FimexIO::inventoryExtractGridProjection(boost::shared_ptr<const MetNoFimex:
     size_t ny = ydata->size();
     METLIBS_LOG_DEBUG("Y-data.size():" << ny);
     if (ny > 1) {
-      boost::shared_array<float> fdata = ydata->asFloat();
+      MetNoFimex::shared_array<float> fdata = ydata->asFloat();
       grid.ny = ny;
-      if( fdata[0] > fdata[1] ) {
-        grid.y_resolution = (fdata[ny-1] - fdata[ny-2]) * axis_scale;
-        grid.y_0 += fdata[ny-1] * axis_scale;
-        grid.y_direction_up = false;
-      } else {
-        grid.y_resolution = (fdata[1] - fdata[0]) * axis_scale;
-        grid.y_0 += fdata[0] * axis_scale;
-        grid.y_direction_up = true;
-      }
-      if ( grid.y_resolution < 0 ) {
-        grid.y_resolution *= -1;
-      }
+      grid.y_direction_up = !(fdata[0] > fdata[1]);
+      grid.y_resolution = std::abs((fdata[ny - 1] - fdata[0]) / (ny - 1));
+      grid.y_0 = fdata[grid.y_direction_up ? 0 : ny - 1];
       METLIBS_LOG_DEBUG(" y_resolution:" << grid.y_resolution << " y_0:" << grid.y_0);
     }
   }
-  
-  // Finalize grid
-  ostringstream ost;
-  ost << projStr << " +x_0=" << -grid.x_0 << " +y_0=" << -grid.y_0;
-  grid.projection += ost.str();
-  
-  // if defined, use projDefinition from setup
-  if (not projDef.empty()) {
+
+  if (!projDef.empty()) {
     grid.projection = projDef;
-    METLIBS_LOG_DEBUG(" using projection from setup: "<<grid.projection);
+    METLIBS_LOG_DEBUG("using projection from setup: '" << grid.projection << "'");
+  } else {
+    grid.projection = projection->getProj4String();
   }
 }
 
-void FimexIO::inventoryExtractGrid(std::set<gridinventory::Grid>& grids, CoordinateSystemPtr cs,
-    CoordinateSystem::ConstAxisPtr xAxis, CoordinateSystem::ConstAxisPtr yAxis)
+void FimexIO::inventoryExtractGrid(std::set<gridinventory::Grid>& grids, CoordinateSystem_cp cs,
+    CoordinateAxis_cp xAxis, CoordinateAxis_cp yAxis)
 {
+  METLIBS_LOG_TIME();
   // The Grid type for this coordinate system
   gridinventory::Grid grid;
+  grid.name = xAxis->getName() + yAxis->getName();
   
-  std::string projectionName;
   if (cs->hasProjection()) {
-    boost::shared_ptr<const MetNoFimex::Projection> projection = cs->getProjection();
-    inventoryExtractGridProjection(projection, grid, xAxis, yAxis);
-    projectionName = projection->getName();
+    grid.name += "_";
+    grid.name += cs->getProjection()->getName();
   }
-  
-  grid.name = xAxis->getName() + yAxis->getName() + "_" + projectionName;
   if (grid.name == "_") {
     grid.name = "grid";
   }
-  
   grid.id = grid.name;
-  METLIBS_LOG_DEBUG("Inserting grid:" <<grid.name
-      << " [" << grid.projection << "] nx:" << grid.nx << " ny:" << grid.ny);
-  grids.insert(grid);
+  if (grids.find(grid) == grids.end()) {
+    if (cs->hasProjection()) {
+      MetNoFimex::Projection_cp projection = cs->getProjection();
+      inventoryExtractGridProjection(projection, grid, xAxis, yAxis);
+    }
+
+    METLIBS_LOG_DEBUG("Inserting grid:" <<grid.name
+        << " [" << grid.projection << "] nx:" << grid.nx << " ny:" << grid.ny);
+    grids.insert(grid);
+  } else {
+    METLIBS_LOG_DEBUG("Known grid:" <<grid.name);
+  }
 }
 
 void FimexIO::inventoryExtractVAxis(std::set<gridinventory::Zaxis>& zaxes, name2id_t& name2id,
-    CoordinateSystem::ConstAxisPtr vAxis, CoordinateSystemPtr& cs)
+    CoordinateAxis_cp vAxis, CoordinateSystem_cp& cs)
 {
+  METLIBS_LOG_TIME();
+  if (name2id.find(vAxis->getName()) != name2id.end()) {
+    METLIBS_LOG_DEBUG("vertical axis '" << vAxis->getName() << "' seems to be known already");
+  }
+
   std::string verticalType;
   if (cs->hasVerticalTransformation()) {
-    boost::shared_ptr<const VerticalTransformation> vtran = cs->getVerticalTransformation();
+    VerticalTransformation_cp vtran = cs->getVerticalTransformation();
     verticalType = vtran->getName();
+  } else {
+    verticalType = vAxis->getName();
   }
 
   //vertical axis recognized
   DataPtr vdata;
-  if( verticalType == "pressure" )
-    vdata = feltReader->getScaledDataInUnit(vAxis->getName(),"hPa");
+  if (verticalType == "pressure")
+    vdata = feltReader->getScaledDataInUnit(vAxis->getName(), "hPa");
   else
     vdata= feltReader->getScaledData(vAxis->getName());
-  if (not (vdata and vdata->size()))
+  if (!vdata || vdata->size() == 0)
     return;
+
+  METLIBS_LOG_DEBUG(LOGVAL(vAxis->getName()) << LOGVAL(vdata->size()));
+  MetNoFimex::shared_array<double> idata = vdata->asDouble();
+  const std::vector<double> levels(idata.get(), idata.get() + vdata->size());
 
   CDMAttribute attr;
   bool positive = true;
   if (feltReader->getCDM().getAttribute(vAxis->getName(), "positive", attr)) {
     positive = (attr.getStringValue() == "up");
   }
-  
-  std::vector<double> levels;
-  boost::shared_array<double> idata = vdata->asDouble();
-  METLIBS_LOG_DEBUG("vertical data.size():" << vdata->size() << "  name:" << vAxis->getName());
 
-  if (verticalType.empty())
-    verticalType = vAxis->getName();
-
-  for (size_t i = 0; i < vdata->size(); ++i) {
-    levels.push_back(idata[i]);
-  }
-  
   const std::string id = makeId(vAxis->getName(), levels.size());
   zaxes.insert(gridinventory::Zaxis(id, vAxis->getName(), positive, levels,verticalType));
   name2id[vAxis->getName()] = id;
 }
 
 void FimexIO::inventoryExtractExtraAxes(std::set<gridinventory::ExtraAxis>& extraaxes, name2id_t& name2id,
-    const std::vector<std::string>& unsetList, const CoordinateSystem::ConstAxisList axes)
+    const std::vector<std::string>& unsetList, const CoordinateAxis_cp_v axes)
 {
   const std::set<std::string> unset(unsetList.begin(), unsetList.end());
-  BOOST_FOREACH(CoordinateSystem::ConstAxisPtr axis, axes) {
+  for (CoordinateAxis_cp axis : axes) {
     const std::string& name = axis->getName();
     if (unset.find(name) == unset.end())
       continue;
-    
-    DataPtr edata = feltReader->getData(name);
-    METLIBS_LOG_DEBUG("extra axis '" << name << "' size " << edata->size());
-    
-    std::vector<double> elevels;
-    boost::shared_array<double> idata = edata->asDouble();
-    for (size_t i = 0; i < edata->size(); ++i) {
-      elevels.push_back(idata[i]);
+
+    if (name2id.find(axis->getName()) != name2id.end()) {
+      METLIBS_LOG_DEBUG("extra axis '" << axis->getName() << "' seems to be known already");
+      continue;
     }
 
-    const std::string id = makeId(name, elevels.size());
-    name2id[name] = id;
+    DataPtr edata = feltReader->getScaledData(name);
+    METLIBS_LOG_DEBUG("extra axis '" << name << "' size " << edata->size());
+    
+    MetNoFimex::shared_array<double> idata = edata->asDouble();
+    const std::vector<double> elevels(idata.get(), idata.get() + edata->size());
+
+    const std::string id = makeId(name, edata->size());
     extraaxes.insert(gridinventory::ExtraAxis(id, name, elevels));
+    name2id[name] = id;
   }
 }
 
@@ -576,11 +535,13 @@ std::string FimexIO::fallbackGetReferenceTime()
 {
   try {
     if (feltReader) {
-      boost::posix_time::ptime refTime = getUniqueForecastReferenceTime(feltReader);
-      return boost::posix_time::to_iso_extended_string(refTime);
+      const FimexTime refTime = getUniqueForecastReferenceTimeFT(feltReader);
+      return make_time_string_extended(refTime);
     }
   } catch (CDMException& ex) {
-    // METLIBS_LOG_DEBUG("exception occurred: " << ex.what() );
+    METLIBS_LOG_DEBUG("exception occurred: " << ex.what() );
+  } catch (std::exception& ex) {
+    METLIBS_LOG_WARN("exception occurred: " << ex.what() );
   }
   return "";
 }
@@ -601,7 +562,7 @@ bool FimexIO::makeInventory(const std::string& reftime)
   if (!reftime_from_file.empty() && reftime_from_file != reftime)
     return true;
 
-  if (source_type != format_wdb && !sourceChanged(true) && sourceOk)
+  if (!checkSourceChanged(true) && sourceOk)
     return true;
 
   METLIBS_LOG_INFO("Source:" << source_name <<" : "<<config_filename<<" : " <<reftime_from_file);
@@ -611,27 +572,15 @@ bool FimexIO::makeInventory(const std::string& reftime)
       return false;
   }
 
-  std::string  try_reftime_from_file= fallbackGetReferenceTime();
-  if (!try_reftime_from_file.empty()) {
-    reftime_from_file = try_reftime_from_file;
+  if (reftime_from_file.empty()) {
+    reftime_from_file = fallbackGetReferenceTime();
   }
 
-  // checking timestamp for previous makeInventory, WDB only. TODO: ask fimex if wdb has canged
-  const miutil::miTime now = miTime::nowTime();
-  if ( source_type == format_wdb && inventory.reftimes.size() ) {
-    const miutil::miTime& ts = inventory.getTimeStamp();
-    if (abs(miutil::miTime::secDiff(now, ts)) < 3) { // less than 3 seconds since last invocation
-      METLIBS_LOG_INFO("skipping makeInventory:" << source_name <<" : "<<config_filename
-          << ", now:" << now << " last run" << ts);
-      return true;
-    }
-  }
-
-  set<gridinventory::GridParameter> parameters;
-  set<gridinventory::Grid> grids;
-  set<gridinventory::Zaxis> zaxes;
-  set<gridinventory::Taxis> taxes;
-  set<gridinventory::ExtraAxis> extraaxes;
+  std::set<gridinventory::GridParameter> parameters;
+  std::set<gridinventory::Grid> grids;
+  std::set<gridinventory::Zaxis> zaxes;
+  std::set<gridinventory::Taxis> taxes;
+  std::set<gridinventory::ExtraAxis> extraaxes;
 
   std::map<std::string, std::string> name2id;
 
@@ -642,6 +591,7 @@ bool FimexIO::makeInventory(const std::string& reftime)
 
     // Get the CDM from the reader
     const CDM& cdm = feltReader->getCDM();
+
     // get all coordinate systems from file, usually one, but may be a few (theoretical limit: # of variables)
     coordSys = MetNoFimex::listCoordinateSystems(feltReader);
 
@@ -650,11 +600,11 @@ bool FimexIO::makeInventory(const std::string& reftime)
     zaxes.insert(gridinventory::Zaxis(""));
     taxes.insert(gridinventory::Taxis(""));
 
-    vector<std::string> referenceTimes;
+    std::vector<std::string> referenceTimes;
     std::string referenceTime = reftime_from_file;
 
     METLIBS_LOG_DEBUG("Coordinate Systems Loop");
-    BOOST_FOREACH(CoordinateSystemPtr cs, coordSys) {
+    for (CoordinateSystem_cp cs : coordSys) {
       METLIBS_LOG_DEBUG("NEW Coordinate System");
       if (not cs->isSimpleSpatialGridded())
         continue;
@@ -662,33 +612,29 @@ bool FimexIO::makeInventory(const std::string& reftime)
       METLIBS_LOG_DEBUG("CS is simple spatial grid");
 
       // find the geographical axes, returns 0 axes if not found
-      CoordinateSystem::ConstAxisPtr xAxis = cs->getGeoXAxis(); // X or Lon
-      CoordinateSystem::ConstAxisPtr yAxis = cs->getGeoYAxis(); // Y or Lat
-      if (not xAxis or not yAxis)
+      CoordinateAxis_cp xAxis = cs->getGeoXAxis(); // X or Lon
+      CoordinateAxis_cp yAxis = cs->getGeoYAxis(); // Y or Lat
+      if (!xAxis || !yAxis)
         continue;
       
       CoordinateSystemSliceBuilder sb(cdm, cs);
       sb.setStartAndSize(xAxis,0,1);
       sb.setStartAndSize(yAxis,0,1);
-      
       inventoryExtractGrid(grids, cs, xAxis, yAxis);
-      
-      CoordinateSystem::ConstAxisPtr vAxis = cs->getGeoZAxis();
-      if (vAxis) {
+
+      if (CoordinateAxis_cp vAxis = cs->getGeoZAxis()) {
         sb.setStartAndSize(vAxis,0,1);
         inventoryExtractVAxis(zaxes, name2id, vAxis, cs);
       }
-      
+
       // find time axis
-      CoordinateSystem::ConstAxisPtr tAxis = cs->getTimeAxis();
-      if (tAxis) {
-        
+      if (CoordinateAxis_cp tAxis = cs->getTimeAxis()) {
+        METLIBS_LOG_DEBUG("found time axis " << tAxis->getName());
         if (cs->hasAxisType(CoordinateAxis::ReferenceTime)) { //has reference time axis
-          CoordinateSystem::ConstAxisPtr rtAxis = cs->findAxisOfType(CoordinateAxis::ReferenceTime);
+          CoordinateAxis_cp rtAxis = cs->findAxisOfType(CoordinateAxis::ReferenceTime);
           DataPtr refTimes = feltReader->getScaledDataInUnit(rtAxis->getName(), SECONDS_SINCE_1970);
-          boost::shared_array<int> refdata = refTimes->asInt();
-          
-          METLIBS_LOG_DEBUG("reftime data.size():" << refTimes->size());
+          MetNoFimex::shared_array<int> refdata = refTimes->asInt();
+          METLIBS_LOG_DEBUG(LOGVAL(refTimes->size()));
           //if one time step per refTime, use refTime as time
           std::vector<double> values;
           for (size_t i = 0; i < refTimes->size(); ++i) {
@@ -697,80 +643,79 @@ bool FimexIO::makeInventory(const std::string& reftime)
             sb.setReferenceTimePos(i);
             DataPtr times_offset = feltReader->getScaledDataSliceInUnit(tAxis->getName(),
                 SECONDS_SINCE_1970, sb.getTimeVariableSliceBuilder());
-            boost::shared_array<int> timeOffsetData = times_offset->asInt();
-            
-            METLIBS_LOG_DEBUG("offset data.size():" << times_offset->size() << "singletime:"<<singleTimeStep);
-            for (size_t j = 0; j < times_offset->size(); ++j) {
-              values.push_back(timeOffsetData[j]);
-            }
-            
-            if (not singleTimeStep) {
+            MetNoFimex::shared_array<int> timeOffsetData = times_offset->asInt();
+
+            METLIBS_LOG_DEBUG(LOGVAL(times_offset->size()) << LOGVAL(singleTimeStep));
+            values.insert(values.end(), &timeOffsetData[0], &timeOffsetData[0] + times_offset->size());
+
+            if (!singleTimeStep) {
               addTimeAxis(tAxis, values, referenceTimes[i], inventory);
               values.clear();
             }
           }
-          
-          if (singleTimeStep and not referenceTimes.empty())
+
+          if (singleTimeStep && !referenceTimes.empty())
             addTimeAxis(tAxis, values, referenceTimes[0], inventory);
           
           sb.setTimeStartAndSize(0,1);
-          
-        } else { // no reference time axis
-          
-          //time axis recognized
-          sb.setStartAndSize(tAxis,0,1);
-          
-          std::vector<double> values;
-          DataPtr tdata = feltReader->getScaledDataInUnit(tAxis->getName(), "days since 0-01-01 00:00:00");
-          boost::shared_array<double> timedata = tdata->asDouble();
-          METLIBS_LOG_DEBUG("time data.size():" << tdata->size());
-          
-          if ( tdata->size() && timedata[0] > 365 ) {
-            noOfClimateTimes = 0;
-            tdata = feltReader->getScaledDataInUnit(tAxis->getName(), SECONDS_SINCE_1970);
-            timedata = tdata->asDouble();
 
-            for (size_t i = 0; i < tdata->size(); ++i) {
-              values.push_back(timedata[i]);
-            }
-            
-          } else {
-            noOfClimateTimes = tdata->size();
-            const boost::posix_time::ptime t0_unix =  boost::posix_time::time_from_string("1970-01-01 00:00");
-            boost::posix_time::ptime pt = boost::posix_time::time_from_string("1902-01-01 00:00:00");
-            boost::gregorian::years year(1);
-            for ( size_t j = 0; j < 135; j++) {
-              pt += year;
-              for (size_t i = 0; i < tdata->size(); ++i) {
-                boost::gregorian::days dd(timedata[i]);
-                boost::posix_time::ptime pt2 = pt + dd;
-                int seconds = (pt2-t0_unix).total_seconds();
-                values.push_back(seconds);
+        } else {
+          // time axis but no reference time axis
+          METLIBS_LOG_DEBUG("no reftime axis found for time axis '" << tAxis->getName() << "'");
+          sb.setStartAndSize(tAxis, 0, 1);
+
+          gridinventory::Taxis invt(tAxis->getName(), std::vector<double>());
+          if (taxes.find(invt) == taxes.end()) {
+            // time axis recognized but not found yet
+            DataPtr tdata = feltReader->getScaledDataInUnit(tAxis->getName(), "days since 0-01-01 00:00:00");
+            MetNoFimex::shared_array<double> timedata = tdata->asDouble();
+            METLIBS_LOG_DEBUG(LOGVAL(tdata->size()));
+
+            if (tdata->size() && timedata[0] > 365) {
+              noOfClimateTimes = 0;
+              tdata = feltReader->getScaledDataInUnit(tAxis->getName(), SECONDS_SINCE_1970);
+              timedata = tdata->asDouble();
+              invt.values.insert(invt.values.end(), &timedata[0], &timedata[0] + tdata->size());
+
+            } else {
+              noOfClimateTimes = tdata->size();
+              const boost::posix_time::ptime t0_unix = boost::posix_time::time_from_string("1970-01-01 00:00");
+              boost::posix_time::ptime pt = boost::posix_time::time_from_string("1902-01-01 00:00:00");
+              boost::gregorian::years year(1);
+              for (size_t j = 0; j < 135; j++) {
+                pt += year;
+                for (size_t i = 0; i < tdata->size(); ++i) {
+                  boost::gregorian::days dd(timedata[i]);
+                  boost::posix_time::ptime pt2 = pt + dd;
+                  int seconds = (pt2 - t0_unix).total_seconds();
+                  invt.values.push_back(seconds);
+                }
               }
             }
+            taxes.insert(invt);
+
+            // if no reference Time axis, get unique refTime
+            if (referenceTime.empty() && invt.values.size() > 1)
+              referenceTime = fallbackGetReferenceTime();
+
+            // if no reference Time, use first time value
+            if (referenceTime.empty() && invt.values.size() > 1 && noOfClimateTimes == 0)
+              referenceTime = isoFromTimeT(invt.values.front());
           }
-          const std::string& name = tAxis->getName();
-          gridinventory::Taxis taxis = gridinventory::Taxis(name, values);
-          taxes.insert(taxis);
-          
-          // if no reference Time axis, get unique refTime
-          if (referenceTime.empty() && values.size() > 1)
-            referenceTime = fallbackGetReferenceTime();
-          
-          // if no reference Time, use first time value
-            if (referenceTime.empty() && values.size() > 1 && !noOfClimateTimes)
-              referenceTime = isoFromTimeT(timedata[0]);
         }
       }
-      
+
       // ReferenceTime; if no reference Time axis, get uniqe refTime
+      METLIBS_LOG_DEBUG(LOGVAL(referenceTime));
       if (referenceTime.empty())
         referenceTime = fallbackGetReferenceTime();
 
       // find extra axes
       const std::vector<std::string>& unsetList = sb.getUnsetDimensionNames();
-      if (not unsetList.empty())
+      if (!unsetList.empty()) {
+        METLIBS_LOG_DEBUG(LOGVAL(unsetList.size()));
         inventoryExtractExtraAxes(extraaxes, name2id, unsetList, cs->getAxes());
+      }
     }
     METLIBS_LOG_DEBUG("Coordinate Systems Loop FINISHED");
 
@@ -778,60 +723,42 @@ bool FimexIO::makeInventory(const std::string& reftime)
     const std::vector<CDMDimension>& dimensions = cdm.getDimensions();
 
     // find all dimension variable names
-    set<std::string> dimensionnames;
-    BOOST_FOREACH(const CDMDimension& dim, dimensions) {
+    std::set<std::string> dimensionnames;
+    for (const CDMDimension& dim : dimensions) {
       dimensionnames.insert(dim.getName());
     }
 
-    size_t nvars = variables.size();
-
     // Loop through all non-dimensional variables
-    for (size_t j = 0; j < nvars; ++j) {
-      const std::string& CDMparamName = variables[j].getName();
-      if (dimensionnames.find(CDMparamName) != dimensionnames.end()) {
+    for (const auto& var : variables) {
+      const std::string& varName = var.getName();
+      if (dimensionnames.find(varName) != dimensionnames.end()) {
         continue;
       }
-      METLIBS_LOG_DEBUG("NEXT VAR: " << CDMparamName);
+      METLIBS_LOG_DEBUG("NEXT VAR: " << varName);
 
       // search for coordinate system for varName
-      vector<boost::shared_ptr<const CoordinateSystem> >::const_iterator varSysIt =
-          find_if(coordSys.begin(), coordSys.end(),
-              CompleteCoordinateSystemForComparator(CDMparamName));
+      std::string zaxisname, taxisname, eaxisname;
+      std::string grid_id; // must be constructed as in 'inventoryExtractGrid'
+      if (CoordinateSystem_cp cs = findCompleteCoordinateSystemFor(coordSys, varName)) {
+        std::string xaxisname, yaxisname;
+        copyAxisName(cs->getTimeAxis(), taxisname);
+        copyAxisName(cs->getGeoXAxis(), xaxisname);
+        copyAxisName(cs->getGeoYAxis(), yaxisname);
+        copyAxisName(cs->getGeoZAxis(), zaxisname);
+        grid_id = xaxisname + yaxisname;
 
-      std::string xaxisname, yaxisname, taxisname, zaxisname, projectionname;
-      if (varSysIt != coordSys.end()) {
-        CoordinateSystem::ConstAxisPtr axis = (*varSysIt)->getTimeAxis();
-        taxisname = (axis.get() == 0) ? "" : axis->getName();
-
-        axis = (*varSysIt)->getGeoXAxis();
-        xaxisname = (axis.get() == 0) ? "" : axis->getName();
-
-        axis = (*varSysIt)->getGeoYAxis();
-        yaxisname = (axis.get() == 0) ? "" : axis->getName();
-
-        axis = (*varSysIt)->getGeoZAxis();
-        if ( axis.get() != 0 ) {
-          DataPtr data = feltReader->getScaledData(axis->getName());
-          std::string verticalType;
-          if ((*varSysIt)->hasVerticalTransformation()) {
-            boost::shared_ptr<const VerticalTransformation> vtran = (*varSysIt)->getVerticalTransformation();
-            verticalType = vtran->getName();
-          }
-          zaxisname = axis->getName();
+        if (MetNoFimex::Projection_cp projection = cs->getProjection()) {
+          grid_id += "_";
+          grid_id += projection->getName();
         }
-
-        boost::shared_ptr<const MetNoFimex::Projection> projection = (*varSysIt)->getProjection();
-        projectionname = (projection.get() == 0) ? "" : projection->getName();
+        if (grid_id == "_")
+          grid_id = "grid";
       }
 
-      std::string gridname = xaxisname + yaxisname + "_" + projectionname;
-
-      //extraAxis
-      //Each parameter may only have one extraAxis
-      std::string eaxisname;
-      const vector<string>& shape = cdm.getVariable(CDMparamName).getShape();
-      BOOST_FOREACH(const std::string& dim, shape) {
-        BOOST_FOREACH(const gridinventory::ExtraAxis& eaxis, extraaxes) {
+      // extraAxis -- Each parameter may only have one extraAxis
+      const std::vector<std::string>& shape = cdm.getVariable(varName).getShape();
+      for (const std::string& dim : shape) {
+        for (const gridinventory::ExtraAxis& eaxis : extraaxes) {
           if (eaxis.name == dim) {
             eaxisname = dim;
             break;
@@ -839,17 +766,15 @@ bool FimexIO::makeInventory(const std::string& reftime)
         }
       }
 
-      const std::string& paramname = CDMparamName;
-      gridinventory::GridParameterKey paramkey(paramname, zaxisname,
-          taxisname, eaxisname, "");
+      gridinventory::GridParameterKey paramkey(varName, zaxisname, taxisname, eaxisname);
       gridinventory::GridParameter param(paramkey);
-      param.nativename = CDMparamName;
-      param.grid = gridname;
+      param.nativename = varName;
+      param.grid = grid_id;
       CDMAttribute attr;
-      if (cdm.getAttribute(CDMparamName, "standard_name", attr)) {
+      if (cdm.getAttribute(varName, "standard_name", attr)) {
         param.standard_name  = attr.getStringValue();
       }
-      if (cdm.getAttribute(CDMparamName, "long_name", attr)) {
+      if (cdm.getAttribute(varName, "long_name", attr)) {
         param.long_name  = attr.getStringValue();
       }
       //add axis/grid-id - not a part of key, but used to find times, levels, etc
@@ -857,7 +782,7 @@ bool FimexIO::makeInventory(const std::string& reftime)
       param.taxis_id = taxisname;
       param.extraaxis_id = name2id[eaxisname];
       //unit
-      param.unit = cdm.getUnits(CDMparamName);
+      param.unit = cdm.getUnits(varName);
 
       parameters.insert(param);
     }
@@ -869,15 +794,22 @@ bool FimexIO::makeInventory(const std::string& reftime)
       rtimes[reftime.referencetime] = reftime;
     }
 
+    //get global attributes
+    std::map<std::string,std::string> globalAttributes;
+    const std::vector<CDMAttribute> attributes = cdm.getAttributes(cdm.globalAttributeNS());
+    for (const CDMAttribute& a : attributes) {
+      globalAttributes[a.getName()] = a.getStringValue();
+    }
+
     //loop throug reftimeinv
-    for (gridinventory::Inventory::reftimes_t::iterator it_ri = rtimes.begin(); it_ri != rtimes.end(); ++it_ri) {
-      gridinventory::ReftimeInventory& ri = it_ri->second;
+    for (auto& r_i : rtimes) {
+      gridinventory::ReftimeInventory& ri = r_i.second;
       ri.parameters = parameters;
       ri.grids = grids;
       ri.zaxes = zaxes;
-      ri.taxes.insert(taxes.begin(), taxes.end());
+      diutil::insert_all(ri.taxes, taxes);
       ri.extraaxes = extraaxes;
-      ri.timestamp = now;
+      ri.globalAttributes = globalAttributes;
     }
 
     //METLIBS_LOG_DEBUG(LOGVAL(inventory));
@@ -889,41 +821,24 @@ bool FimexIO::makeInventory(const std::string& reftime)
     return false;
   }
 
-  //METLIBS_LOG_DEBUG(inventory);
-
   sourceOk = true;
   return true;
 }
 
-CoordinateSystemSliceBuilder FimexIO::createSliceBuilder(CDMReaderPtr reader, const CoordinateSystemPtr& varCS,
-    const std::string& reftime, const gridinventory::GridParameter& param,
-    const std::string& zlevel, const miutil::miTime& time, const std::string& elevel, size_t& zaxis_index)
+CoordinateSystemSliceBuilder FimexIO::createSliceBuilder(CDMReader_p reader, const CoordinateSystem_cp& varCS, const std::string& reftime,
+    const gridinventory::GridParameter& param, int taxis_index, int zaxis_index, int eaxis_index)
 {
-
-  // find the taxis, zaxis and extraaxis for this variable
-  const gridinventory::Taxis& taxis = getTaxis(reftime, param.key.taxis);
-  const gridinventory::Zaxis& zaxis = getZaxis(reftime, param.key.zaxis);
-  const gridinventory::ExtraAxis& extraaxis = getExtraAxis(reftime, param.key.extraaxis);
-
-  const size_t taxis_index = findTimeIndex(taxis, time);
-  zaxis_index = findZIndex(zaxis, zlevel);
-  const size_t extraaxis_index = findExtraIndex(extraaxis, elevel);
-
-  // find vertical and time axes
-  CoordinateSystem::ConstAxisPtr vAxis = varCS->getGeoZAxis();
-  CoordinateSystem::ConstAxisPtr tAxis = varCS->getTimeAxis();
-
-  // create a slice-builder for the variable
-  // the slicebuilder starts with the maximum variable size
+  // create a slice-builder for the variable;
+  // the slicebuilder starts with the maximum variable size;
+  // as we want the complete field, we leave the x- and y-axis alone
   CoordinateSystemSliceBuilder sb(reader->getCDM(), varCS);
-  // We want the complete field: leave the x- and y-axis alone
-  // handling of time
-  if (tAxis.get() != 0) {
+
+  // handling of time axis
+  if (CoordinateAxis_cp tAxis = varCS->getTimeAxis()) {
     // time-Axis, eventually multi-dimensional, i.e. forecast_reference_time
-    if (varCS->hasAxisType(CoordinateAxis::ReferenceTime)) {
-      CoordinateSystem::ConstAxisPtr rtAxis = varCS->findAxisOfType(CoordinateAxis::ReferenceTime);
+    if (CoordinateAxis_cp rtAxis = varCS->findAxisOfType(CoordinateAxis::ReferenceTime)) {
       DataPtr refTimes = reader->getScaledDataInUnit(rtAxis->getName(), SECONDS_SINCE_1970);
-      boost::shared_array<int> refdata = refTimes->asInt();
+      MetNoFimex::shared_array<int> refdata = refTimes->asInt();
       // FIXME instead of converting each time from int to string, convert 'reftime' to int
       for (size_t i = 0; i < refTimes->size(); ++i) {
         if (reftime == isoFromTimeT(refdata[i])) {
@@ -932,50 +847,48 @@ CoordinateSystemSliceBuilder FimexIO::createSliceBuilder(CDMReaderPtr reader, co
         }
       }
     }
-    DataPtr times = feltReader->getDataSlice(tAxis->getName(), sb.getTimeVariableSliceBuilder());
     sb.setTimeStartAndSize(taxis_index, 1);
   }
-  // select the vertical layer
-  sb.setStartAndSize(vAxis, zaxis_index, 1); // should not fail, though vAxis is undefined
+
+  // find and select zaxis
+  if (CoordinateAxis_cp vAxis = varCS->getGeoZAxis())
+    sb.setStartAndSize(vAxis, zaxis_index, 1);
+
+  // find and select extraaxis, unless empty
   if (!param.key.extraaxis.empty()) {
-    sb.setStartAndSize(param.key.extraaxis, extraaxis_index, 1);
+    sb.setStartAndSize(param.key.extraaxis, eaxis_index, 1);
   }
 
   return sb;
 }
 
-CoordinateSystemSliceBuilder FimexIO::createSliceBuilder(const CoordinateSystemPtr& varCS,
+CoordinateSystemSliceBuilder FimexIO::createSliceBuilder(const CoordinateSystem_cp& varCS,
     const std::string& reftime, const gridinventory::GridParameter& param,
-    const std::string& level, const miutil::miTime& time, const std::string& elevel, size_t& zaxis_index)
+    int taxis_index, int zaxis_index, int eaxis_index)
 {
-  return createSliceBuilder(feltReader, varCS, reftime, param, level, time, elevel, zaxis_index);
+  return createSliceBuilder(feltReader, varCS, reftime, param, taxis_index, zaxis_index, eaxis_index);
 }
-
 
 bool FimexIO::paramExists(const std::string& reftime, const gridinventory::GridParameter& param)
 {
   using namespace gridinventory;
-    const map<std::string, ReftimeInventory>::const_iterator ritr = inventory.reftimes.find(reftime);
-    if (ritr == inventory.reftimes.end())
-      return false;
-    const ReftimeInventory& reftimeInv = ritr->second;
-    return ( reftimeInv.parameters.find(param) != reftimeInv.parameters.end() );
+  const std::map<std::string, ReftimeInventory>::const_iterator ritr = inventory.reftimes.find(reftime);
+  if (ritr == inventory.reftimes.end())
+    return false;
+  const ReftimeInventory& reftimeInv = ritr->second;
+  return (reftimeInv.parameters.find(param) != reftimeInv.parameters.end());
 }
 
-void FimexIO::setHybridParametersIfPresent(const std::string& reftime, const gridinventory::GridParameter& param,
-    const std::string& ap_name, const std::string& b_name, size_t zaxis_index, Field* field)
+void FimexIO::setHybridParametersIfPresent(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& ap_name,
+                                           const std::string& b_name, size_t zaxis_index, Field_p field)
 {
   // check if the zaxis has the hybrid parameters ap and b
-  gridinventory::GridParameter pp;
-  miutil::miTime actualtime;
-  gridinventory::GridParameter param_ap(gridinventory::GridParameterKey(ap_name, param.key.zaxis,
-      param.key.taxis, param.key.extraaxis, param.key.version));
-  gridinventory::GridParameter param_b(gridinventory::GridParameterKey(b_name, param.key.zaxis,
-      param.key.taxis, param.key.extraaxis, param.key.version));
-  if ( paramExists(reftime,param_ap) && paramExists(reftime,param_b) ) {
+  gridinventory::GridParameter param_ap(gridinventory::GridParameterKey(ap_name, param.key.zaxis,"", ""));
+  gridinventory::GridParameter param_b(gridinventory::GridParameterKey(b_name, param.key.zaxis, "", ""));
+  if (paramExists(reftime, param_ap) && paramExists(reftime, param_b)) {
     DataPtr ap = feltReader->getScaledDataInUnit(ap_name, "hPa");
     DataPtr b  = feltReader->getScaledData(b_name);
-    if (zaxis_index < ap->size() && zaxis_index < b->size()) {
+    if (ap && b && zaxis_index < ap->size() && zaxis_index < b->size()) {
       field->aHybrid = ap->getDouble(zaxis_index);
       field->bHybrid = b ->getDouble(zaxis_index);
     }
@@ -1007,7 +920,7 @@ const std::string& FimexIO::extractVariableName(const gridinventory::GridParamet
 }
 
 // find an appropriate coordinate system for the variable
-FimexIO::CoordinateSystemPtr FimexIO::findCoordinateSystem(const gridinventory::GridParameter& param)
+MetNoFimex::CoordinateSystem_cp FimexIO::findCoordinateSystem(const gridinventory::GridParameter& param)
 {
   return ::findCoordinateSystem(coordSys, extractVariableName(param));
 }
@@ -1015,9 +928,8 @@ FimexIO::CoordinateSystemPtr FimexIO::findCoordinateSystem(const gridinventory::
 /**
  * Get data slice
  */
-Field* FimexIO::getData(const std::string& reftime, const gridinventory::GridParameter& param,
-    const std::string& level, const miutil::miTime& time,
-    const std::string& elevel, const std::string& unit)
+Field_p FimexIO::getData(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& level, const miutil::miTime& time,
+                         const std::string& elevel)
 {
   METLIBS_LOG_TIME();
   std::string timestr;
@@ -1027,64 +939,59 @@ Field* FimexIO::getData(const std::string& reftime, const gridinventory::GridPar
      timestr = time.isoTime();
   }
   METLIBS_LOG_INFO(" Param: "<<param.key.name<<"  time:"<<timestr<<" Source:"<<source_name<<"  : "<<config_filename);
-  METLIBS_LOG_DEBUG(" reftime: "<<reftime<<"  level:"<<level<<" elevel:"<<elevel<<"  unit: "<<unit);
+  METLIBS_LOG_DEBUG(LOGVAL(reftime) << LOGVAL(level) << LOGVAL(elevel));
 
   //todo: if time, level, elevel etc not found, return NULL
 
-  Field* field = initializeField(model_name, reftime, param, level, time, elevel, unit);
-  if (not field) {
+  Field_p field = initializeField(model_name, reftime, param, level, time, elevel);
+  if (!field) {
     METLIBS_LOG_DEBUG( " initializeField returned NULL");
-    return 0;
+    return nullptr;
   }
 
   try {
-    CoordinateSystemPtr varCS = findCoordinateSystem(param);
-    if (not varCS)
-      return 0;
+    CoordinateSystem_cp varCS = findCoordinateSystem(param);
+    if (!varCS)
+      return nullptr;
 
-    size_t zaxis_index;
-    const CoordinateSystemSliceBuilder sb = createSliceBuilder(varCS, reftime, param, level, time, elevel, zaxis_index);
+    const int taxis_index = findTimeIndex(getTaxis(reftime, param.key.taxis), time);
+    const int zaxis_index = findZIndex(getZaxis(reftime, param.key.zaxis), level);
+    const int eaxis_index = findExtraIndex(getExtraAxis(reftime, param.key.extraaxis), elevel);
+    if (taxis_index < 0 || (!param.key.zaxis.empty() && zaxis_index < 0) || (!param.key.extraaxis.empty() && eaxis_index < 0))
+      return nullptr;
+    const CoordinateSystemSliceBuilder sb = createSliceBuilder(varCS, reftime, param, taxis_index, zaxis_index, eaxis_index);
 
     // fetch the data
     const std::string& varName = extractVariableName(param);
-    const DataPtr data = getScaledDataSlice(feltReader, sb, varName, unit);
+    const DataPtr data = feltReader->getScaledDataSlice(varName, sb);
+    field->unit = feltReader->getCDM().getUnits(varName);
 
     const size_t dataSize = data->size(), fieldSize = field->area.gridSize();
     if (dataSize != fieldSize) {
       METLIBS_LOG_DEBUG("getDataSlice returned " << dataSize << " datapoints, but nx*ny =" << fieldSize );
-      std::fill(field->data, field->data+fieldSize, fieldUndef);
-      field->allDefined = false;
+      field->fill(miutil::UNDEF);
     } else {
-      boost::shared_array<float> fdata = data->asFloat();
+      MetNoFimex::shared_array<float> fdata = data->asFloat();
       mifi_nanf2bad(&fdata[0], &fdata[0]+dataSize, fieldUndef);
 
       const gridinventory::Grid& grid = getGrid(reftime, param.grid);
       copyFieldSwapY(grid.y_direction_up, field->area.nx, field->area.ny, &fdata[0], field->data);
 
-      // check undef
-      size_t i = 0;
-      while (i<dataSize && field->data[i]<fieldUndef)
-        i++;
-      field->allDefined = (i==dataSize);
+      field->checkDefined();
     }
 
     // get a-hybrid and b-hybrid (used to calculate pressure of hybrid levels)
-    std::vector<CoordinateSystemPtr>::iterator varSysIt =
-        find_if(coordSys.begin(), coordSys.end(), CompleteCoordinateSystemForComparator(param.key.name));
-    if (varSysIt != coordSys.end()) {
-      if ((*varSysIt)->hasVerticalTransformation()) {
-        boost::shared_ptr<const VerticalTransformation> vtran = (*varSysIt)->getVerticalTransformation();
-        if (vtran->getName() == HybridSigmaPressure1::NAME()) {
-          boost::shared_ptr<const HybridSigmaPressure1> hyb1 = boost::dynamic_pointer_cast<const HybridSigmaPressure1>(vtran);
-          if (hyb1) {
-            setHybridParametersIfPresent(reftime, param, hyb1->ap, hyb1->b, zaxis_index, field);
-          }
+    if (const VerticalTransformation_cp vtran = varCS->getVerticalTransformation()) {
+      if (vtran->getName() == HybridSigmaPressure1::NAME()) {
+        if (std::shared_ptr<const HybridSigmaPressure1> hyb1 = std::dynamic_pointer_cast<const HybridSigmaPressure1>(vtran)) {
+          setHybridParametersIfPresent(reftime, param, hyb1->ap, hyb1->b, zaxis_index, field);
         }
       }
     }
 
     //Some data sets have defined the wave direction in the "opposite" direction (ecwam)
     field->turnWaveDirection = turnWaveDirection;
+    field->vectorProjectionLonLat = vectorProjectionLonLat;
 
     return field;
   } catch (CDMException& cdmex) {
@@ -1092,36 +999,33 @@ Field* FimexIO::getData(const std::string& reftime, const gridinventory::GridPar
   } catch (std::exception& ex) {
     METLIBS_LOG_WARN("Could not open or process " << source_name << ", exception is: " << ex.what());
   }
-  return 0;
+  return nullptr;
 }
 
 /**
  * Get data
  */
-vcross::Values_p  FimexIO::getVariable(const std::string& varName)
+diutil::Values_p FimexIO::getVariable(const std::string& varName)
 {
   METLIBS_LOG_SCOPE();
   METLIBS_LOG_INFO(LOGVAL(varName));
 
-
   try {
-
     // Get the CDM from the reader
     const CDM& cdm = feltReader->getCDM();
 
-    const vector<string>& shape = cdm.getVariable(varName).getShape();
+    const std::vector<std::string>& shape = cdm.getVariable(varName).getShape();
     if ( shape.size() != 2 ) {
       METLIBS_LOG_INFO("Only 2-dim varibles supported yet, dim ="<<shape.size());
-      return  vcross::Values_p();
+      return diutil::Values_p();
     }
 
     CDMDimension dim1 = cdm.getDimension(shape[0]);
     CDMDimension dim2 = cdm.getDimension(shape[1]);
 
-    const DataPtr data = feltReader->getData(varName);
-    boost::shared_array<float> fdata = data->asFloat();
-    vcross::Values_p p_values = boost::make_shared<vcross::Values>(dim1.getLength(),dim2.getLength(),fdata);
-    return p_values;
+    const auto fdata = feltReader->getData(varName)->asFloat();
+    const diutil::Values::Shape shp(dim1.getName(), dim1.getLength(), dim2.getName(), dim2.getLength());
+    return std::make_shared<diutil::Values>(shp, fdata);
 
   } catch (CDMException& cdmex) {
     METLIBS_LOG_WARN("Could not open or process " << source_name << ", CDMException is: " << cdmex.what());
@@ -1129,36 +1033,39 @@ vcross::Values_p  FimexIO::getVariable(const std::string& varName)
     METLIBS_LOG_WARN("Could not open or process " << source_name << ", exception is: " << ex.what());
   }
 
-  return  vcross::Values_p();
+  return diutil::Values_p();
 }
 
-bool FimexIO::putData(const std::string& reftime, const gridinventory::GridParameter& param,
-    const std::string& level, const miutil::miTime& time,
-    const std::string& elevel, const std::string& unit, const Field* field,
-    const std::string& output_time)
+bool FimexIO::putData(const std::string& reftime, const gridinventory::GridParameter& param, const std::string& level, const miutil::miTime& time,
+                      const std::string& elevel, const std::string& unit, Field_cp field, const std::string& output_time)
 {
-  if (not field)
+  METLIBS_LOG_TIME();
+
+  if (!field)
     return false;
 
-  METLIBS_LOG_TIME();
-  METLIBS_LOG_INFO(" Param: "<<param.key.name<<"  output_time:"<<output_time<<" Source:"<<source_name);
+  METLIBS_LOG_INFO("Param: "<<param.key.name<<"  time:"<<time<<" Source:"<<source_name);
 
-  boost::shared_ptr<CDMReaderWriter> feltWriter = boost::dynamic_pointer_cast<CDMReaderWriter>(feltReader);
-  if (not feltWriter) {
-    METLIBS_LOG_INFO(" No feltWriter");
+  CDMReaderWriter_p feltWriter = std::dynamic_pointer_cast<CDMReaderWriter>(feltReader);
+  if (!feltWriter) {
+    METLIBS_LOG_INFO("No feltWriter");
     return false;
   }
 
   try {
-    CoordinateSystemPtr varCS = findCoordinateSystem(param);
-    if (not varCS)
+    CoordinateSystem_cp varCS = findCoordinateSystem(param);
+    if (!varCS)
       return false;
 
-    size_t zaxis_index;
-    const CoordinateSystemSliceBuilder sb = createSliceBuilder(varCS, reftime, param, level, time, elevel, zaxis_index);
+    const int taxis_index = findTimeIndex(getTaxis(reftime, param.key.taxis), time);
+    const int zaxis_index = findZIndex(getZaxis(reftime, param.key.zaxis), level);
+    const int eaxis_index = findExtraIndex(getExtraAxis(reftime, param.key.extraaxis), elevel);
+    if (taxis_index < 0 || (!param.key.zaxis.empty() && zaxis_index < 0) || (!param.key.extraaxis.empty() && eaxis_index < 0))
+      return false;
+    const CoordinateSystemSliceBuilder sb = createSliceBuilder(varCS, reftime, param, taxis_index, zaxis_index, eaxis_index);
 
     const size_t fieldSize = field->area.gridSize();
-    boost::shared_array<float> fdata(new float[fieldSize]);
+    auto fdata = MetNoFimex::make_shared_array<float>(fieldSize);
 
     mifi_bad2nanf(&fdata[0], &fdata[0]+fieldSize, fieldUndef);
 
@@ -1168,7 +1075,7 @@ bool FimexIO::putData(const std::string& reftime, const gridinventory::GridParam
     //change time and forecast_reference_time to output_time
     //this only works when there is one time step
     if ( !output_time.empty() ) {
-      boost::shared_array<float> fdata2(new float[1]);
+      auto fdata2 = MetNoFimex::make_shared_array<float>(1);
       fdata2[0]=0;
       const DataPtr data2 = MetNoFimex::createData(1,fdata2 );
       std::string time_unit = "seconds since " + output_time + " +00:00";

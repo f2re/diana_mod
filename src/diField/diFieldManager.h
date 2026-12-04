@@ -1,7 +1,7 @@
 /* -*- c++ -*-
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2013 met.no
+ Copyright (C) 2013-2021 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,17 +29,15 @@
 #ifndef diFieldManager_h
 #define diFieldManager_h
 
-#include "diField.h"
-#include "diCommonFieldTypes.h"
-#include "diFieldFunctions.h"
-#include "diGridConverter.h"
-#include "diFieldCache.h"
 #include "GridDataKey.h"
 #include "GridInventoryTypes.h"
+#include "diCommonFieldTypes.h"
+#include "diField.h"
+#include "diFieldFunctions.h"
+#include "diGridConverter.h"
+#include "diTimeTypes.h"
 
 #include "puTools/miTime.h"
-
-#include <boost/shared_array.hpp>
 
 #include <vector>
 #include <map>
@@ -60,38 +58,18 @@ private:
   FieldFunctions ffunc;
 
 public:
-  typedef boost::shared_array<float> FloatArray;
-
-public:
   FieldManager();
 
   ~FieldManager();
 
-  enum FieldCacheOptions {
-    NO_CACHE = 1,
-    READ_RESULT = 2,
-    READ_ALL = 4,
-    WRITE_RESULT = 8,
-    WRITE_ALL = 16
-  };
-
   /// read Field sections in setup
-  bool parseSetup(const std::vector<std::string>& lines,
-      const std::string& token, std::vector<std::string>& errors);
-
-  std::string section() const
-  {
-    return "FIELD_FILES";
-  }
-  std::vector<std::string> subsections();
-
-  void setFieldNames(const std::vector<std::string>& vfieldname);
+  bool parseSetup();
 
   /// parse <FIELD_FILES> from setup, or updates
   bool updateFileSetup(const std::vector<std::string>& lines,
       std::vector<std::string>& errors, bool clearSources = false, bool top = false);
 
-  /// add new model to filesetup
+  /// add new model to filesetup -- only used from unit tests
   bool addModels(const std::vector<std::string>& configInfo);
 
   bool addGridCollection(const std::string& fileType,
@@ -101,24 +79,21 @@ public:
       const std::vector<std::string>& option);
 
   /// return info about model/file groups (to FieldDialog)
-  const std::vector<FieldDialogInfo>& getFieldDialogInfo() const
-  {
-    return fieldDialogInfo;
-  }
+  const FieldModelGroupInfo_v& getFieldModelGroups() const { return fieldModelGroups; }
 
-  /// check if model exists
-  bool modelOK(const std::string& modelName);
+  std::map<std::string,std::string> getGlobalAttributes(const std::string& modelName, const std::string& refTime);
 
   /// return all variables/levels for one model/file (to FieldDialog)
-  void getFieldInfo(const std::string& modelName, const std::string& refTime,
-      std::map<std::string,FieldInfo>& fieldInfo);
+  const std::map<std::string, FieldPlotInfo>& getFieldPlotInfo(const std::string& modelName, const std::string& refTime);
 
   /// return grid from requested model, if the model contains more grids, the first one is returned
   gridinventory::Grid getGrid(const std::string& modelName);
 
   /// return available times for the requested models and fields
-  std::vector<miutil::miTime> getFieldTime(const std::vector<FieldRequest>& fieldrequest,
-      bool updateSource = false);
+  plottimes_t getFieldTime(const std::vector<FieldRequest>& fieldrequests);
+  plottimes_t getFieldTime(const FieldRequest& fieldrequest);
+
+  bool updateGridCollection(const std::string& modelName);
 
   /// return the reference time, time of analysis if a forecast
   std::set<std::string> getReferenceTimes(const std::string& modelName);
@@ -127,33 +102,27 @@ public:
       int refHour);
 
   /// read and compute one field
-  bool makeField(Field*& fout, FieldRequest fieldrequest, int cacheOptions = 0);
-  bool writeField(FieldRequest fieldrequest, const Field* field);
-  bool freeField(Field* field);
-  void flushCache()
-    { fieldcache->flush(); }
+  Field_p makeField(const FieldRequest& fieldrequest);
+  bool writeField(const FieldRequest& fieldrequest, Field_cp field);
 
   /// read and compute a difference field (fv1 = fv1-fv2)
-  bool makeDifferenceFields(std::vector<Field*>& fv1, std::vector<Field*>& fv2);
-
-  void updateSources();
-  void updateSource(const std::string& modelName);
-
-  std::vector<std::string> getFileNames(const std::string& modelName);
+  static bool makeDifferenceFields(Field_pv& fv1, Field_pv& fv2);
 
 protected:
   static GridConverter gc;   // gridconverter class
 
 private:
-  typedef boost::shared_ptr<GridCollection> GridCollectionPtr;
-  typedef boost::shared_ptr<GridIOsetup> GridIOsetupPtr;
+  typedef std::shared_ptr<GridCollection> GridCollectionPtr;
+  typedef std::shared_ptr<GridIOsetup> GridIOsetupPtr;
 
   typedef std::map<std::string, GridCollectionPtr> GridSources_t;
 
 private:
-  FieldCachePtr fieldcache;
+  bool parseSetup(const std::vector<std::string>& lines, const std::string& token, std::vector<std::string>& errors);
+  std::vector<std::string> subsections();
 
-  std::vector<FieldDialogInfo> fieldDialogInfo;
+private:
+  FieldModelGroupInfo_v fieldModelGroups;
 
   GridSources_t gridSources;
 
@@ -165,32 +134,7 @@ private:
   typedef std::map<std::string, std::string> gridio_sections_t;
   gridio_sections_t gridio_sections;
 
-  GridCollectionPtr getGridCollection(const std::string& modelName,
-      const std::string& refTime = "", bool rescan = false,
-      bool checkSourceChanges = true);
-
-  void addComputedParameters(gridinventory::ReftimeInventory& inventory);
-
-  std::string mergeTaxisNames(gridinventory::ReftimeInventory& inventory,
-      const std::string& taxsis1, const std::string& taxsis2);
-
-  void writeToCache(Field*& fout);
-
-  /// remove parentheses from end of string
-  std::string removeParenthesesFromString(const std::string& origName);
-
-  Field* getField(GridCollectionPtr gridCollection,
-      gridinventory::ReftimeInventory& inventory, FieldRequest fieldrequest,
-      int cacheOptions);
-  bool getAllFields_timeInterval(GridCollectionPtr gridCollection,
-      gridinventory::ReftimeInventory& inventory, std::vector<Field*>& vfield,      FieldRequest fieldrequest,
-      int fch, bool accumulate_flux, int cacheOptions);
-  bool getAllFields(GridCollectionPtr gridCollection,
-      gridinventory::ReftimeInventory& inventory, std::vector<Field*>& vfield,      FieldRequest fieldrequest,
-      const std::vector<float>& constants, int cacheOptions);
-  bool multiplyFieldByTimeStep(Field* f, float sec_diff);
-  bool paramExist(gridinventory::ReftimeInventory& inventory,
-      const FieldRequest& fieldrequest, gridinventory::GridParameter& param);
+  GridCollectionPtr getGridCollection(const std::string& modelName, const std::string& refTime);
 };
 
 #endif

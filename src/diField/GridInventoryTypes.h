@@ -32,9 +32,10 @@
 #ifndef GRIDINVENTORYTYPES_H_
 #define GRIDINVENTORYTYPES_H_
 
+#include "diFieldVerticalAxes.h"
+
 #include "puTools/miTime.h"
 
-#include <iosfwd>
 #include <map>
 #include <set>
 #include <string>
@@ -61,7 +62,7 @@ public:
   InventoryBase()
   {
   }
-  InventoryBase(const std::string& id_) :
+  explicit InventoryBase(const std::string& id_) :
     id(id_)
   {
   }
@@ -82,10 +83,7 @@ public:
   }
 
   std::vector<std::string> getStringValues() const;
-  std::vector<double> getSortedValues() const;
-  std::set<long> getSetValues() const;
-  bool valueExists(std::string) const;
-  long getMinStep() const;
+  bool valueExists(const std::string&) const;
 
   friend bool operator==(const InventoryBase& lhs, const InventoryBase& rhs)
   {
@@ -137,7 +135,7 @@ public:
         y_resolution(0)
   {
   }
-  Grid(const std::string& id_) :
+  explicit Grid(const std::string& id_) :
     InventoryBase(id_), nx(0), ny(0), x_0(0), y_0(0), x_resolution(0),
         y_resolution(0)
   {
@@ -155,25 +153,21 @@ public:
  */
 class Zaxis: public InventoryBase {
 public:
-  enum type {
-    vc_none, vc_pressure, vc_sigma, vc_unknown
-  };
-public:
-  int vc_type; ///< coordinate type
+  FieldVerticalAxes::VerticalType vc_type; ///< coordinate type
   bool positive; //direction of axsis
   std::string verticalType;
 
   Zaxis() :
-    vc_type(vc_unknown), positive(true)
+    vc_type(FieldVerticalAxes::vctype_other), positive(true)
   {
   }
-  Zaxis(const std::string& id_) :
-    InventoryBase(id_), vc_type(vc_unknown), positive(true)
+  explicit Zaxis(const std::string& id_) :
+    InventoryBase(id_), vc_type(FieldVerticalAxes::vctype_other), positive(true)
   {
   }
   Zaxis(const std::string& id_, const std::string& na, const bool p,
       const std::vector<double>& le, const std::string& verticaltype="") :
-    InventoryBase(id_, na, le), vc_type(vc_unknown), positive(p), verticalType(verticaltype)
+    InventoryBase(id_, na, le), vc_type(FieldVerticalAxes::vctype_other), positive(p), verticalType(verticaltype)
   {
     setStringValues();
   }
@@ -190,7 +184,7 @@ public:
   Taxis()
   {
   }
-  Taxis(const std::string id_) :
+  explicit Taxis(const std::string id_) :
     InventoryBase(id_)
   {
   }
@@ -199,7 +193,6 @@ public:
   {
   }
 
-  long getForecastLength() const;
 };
 
 /**
@@ -211,7 +204,7 @@ public:
   ExtraAxis()
   {
   }
-  ExtraAxis(const std::string& id_) :
+  explicit ExtraAxis(const std::string& id_) :
     InventoryBase(id_)
   {
   }
@@ -232,19 +225,18 @@ public:
   std::string zaxis; ///< Z-axis identifier
   std::string taxis; ///< time-axis identifier
   std::string extraaxis; ///< run-axis identifier
-  std::string version; ///< data-version
 
   GridParameterKey()
   {
   }
   GridParameterKey(const std::string& na, const std::string& za, const std::string& ta,
-      const std::string& ea, const std::string& ve) :
-    InventoryBase(na,na), zaxis(za), taxis(ta), extraaxis(ea), version(ve)
+      const std::string& ea) :
+    InventoryBase(na,na), zaxis(za), taxis(ta), extraaxis(ea)
   {
   }
   std::string sortkey() const
   {
-    return (name + zaxis + extraaxis + version);
+    return (name + zaxis + extraaxis);
   }
 };
 
@@ -260,7 +252,6 @@ public:
   std::string standard_name;
   std::string long_name;
   std::string nativekey;
-  std::string calibration;
   std::string zaxis_id;
   std::string taxis_id;
   std::string extraaxis_id;
@@ -268,7 +259,7 @@ public:
   GridParameter()
   {
   }
-  GridParameter(const GridParameterKey& k) :
+  explicit GridParameter(const GridParameterKey& k) :
     key(k)
   {
   }
@@ -289,12 +280,12 @@ public:
   std::set<Zaxis> zaxes;
   std::set<Taxis> taxes;
   std::set<ExtraAxis> extraaxes;
-  miutil::miTime timestamp;
+  std::map<std::string,std::string> globalAttributes;
 
   ReftimeInventory()
   {
   }
-  ReftimeInventory(const std::string& reftime)
+  explicit ReftimeInventory(const std::string& reftime)
   {
     referencetime = reftime;
   }
@@ -321,7 +312,7 @@ public:
   {
   }
 
-  Inventory(const ReftimeInventory& ri)
+  explicit Inventory(const ReftimeInventory& ri)
   {
     reftimes[ri.referencetime] = ri;
   }
@@ -342,27 +333,6 @@ public:
    * @return resulting inventory
    */
   Inventory merge(const Inventory& i) const;
-
-  /**
-   * Inventory dump
-   * @return text-version
-   */
-  std::string toString() const;
-
-  /**
-   * Get timestamp of this inventory
-   * @param modelname, name of model or "" if all
-   * @param reftime, reference time or "" if all
-   * @return
-   */
-  miutil::miTime getTimeStamp(const std::string & reftime = "") const;
-
-  friend std::ostream& operator<<(std::ostream& out,
-      const gridinventory::Inventory& rhs)
-  {
-    out << rhs.toString();
-    return out;
-  }
 };
 
 } // namespace gridinventory

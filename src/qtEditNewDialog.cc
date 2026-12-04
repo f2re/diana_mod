@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtEditNewDialog.h"
 #include "qtUtility.h"
@@ -57,13 +55,12 @@
 #define MILOGGER_CATEGORY "diana.EditNewDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 EditNewDialog::EditNewDialog(QWidget* parent, Controller* llctrl)
-  : QDialog(parent), m_ctrl(llctrl), m_editm(0)
+    : QDialog(parent)
+    , m_ctrl(llctrl)
+    , m_editm(m_ctrl->getEditManager())
 {
-  m_editm= m_ctrl->getEditManager();
-
   TABNAME_NORMAL = tr("Normal");
 
   normal= true;
@@ -182,12 +179,12 @@ EditNewDialog::EditNewDialog(QWidget* parent, Controller* llctrl)
 
   // lower buttons
   QHBoxLayout* hlayout = new QHBoxLayout();
-  ok= NormalPushButton( tr("OK"), this);
+  ok = new QPushButton(tr("OK"), this);
   ok->setDefault( true );
 
-  help = NormalPushButton(tr("Help"), this );
+  help = new QPushButton(tr("Help"), this);
 
-  QPushButton* cancel= NormalPushButton( tr("Cancel"), this);
+  QPushButton* cancel = new QPushButton(tr("Cancel"), this);
 
   hlayout->addWidget( help );
   hlayout->addWidget( cancel );
@@ -247,11 +244,9 @@ void EditNewDialog::combineSelect(QListWidgetItem * item)
     combinetime= miutil::miTime(s);
   }
   cselectlabel->setText(s.c_str());
-  string tmp;
-  vector <string> pids =
-      m_editm->getCombineIds(combinetime,products[currprod],pid);
+  std::string tmp;
+  std::vector<std::string> pids = m_editm->getCombineIds(combinetime, products[currprod], pid);
   int n = pids.size();
-  cerr <<"pids:"<<n<<endl;
   for (int i=0;i<n-1;i++) tmp+=pids[i]+", ";
   if ( n > 0 ) {
     tmp+=pids[n-1];
@@ -368,25 +363,24 @@ bool EditNewDialog::load(){
   productfree= false;
   newActive=true;
 
-  if( m_ctrl && m_editm ){
+  if (m_editm) {
     products= m_editm->getEditProducts();
     prodbox->clear();
-    size_t n = products.size();
-    if ( n == 0 ) return false;
+    if (products.empty())
+      return false;
 
-    for (size_t i=0; i<n; i++){
-      prodbox->addItem(products[i].name.c_str());
-      int m= products[i].fields.size();
-      products[i].objectprods.clear();
+    for (auto& p : products) {
+      prodbox->addItem(QString::fromStdString(p.name));
+      const int m = p.fields.size();
+      p.objectprods.clear();
       for (int j=0; j<m; j++){
-        products[i].fields[j].fromfield= true;
+        p.fields[j].fromfield = true;
 
-        vector<string> fstr=
-            m_editm->getValidEditFields(products[i],j);
+        std::vector<std::string> fstr = m_editm->getValidEditFields(p, j);
         if (fstr.size())
-          products[i].fields[j].fromfname= fstr[0];
+          p.fields[j].fromfname = fstr[0];
         else
-          products[i].fields[j].fromfname.clear();
+          p.fields[j].fromfname.clear();
       }
     }
 
@@ -394,13 +388,12 @@ bool EditNewDialog::load(){
     prodbox->setCurrentIndex(0);
     prodBox(0);
 
-    m_ctrl->getPlotTime(prodtime);
     //set to closest hour
-    miutil::miTime t= prodtime;
-    int nhour=t.hour(); int nmin=t.min();
-    if (nmin>29) nhour++;
-    t.setTime(t.year(),t.month(),t.day(),nhour);
-    prodtime=t;
+    const miutil::miTime& t = m_ctrl->getPlotTime();
+    int nhour = t.hour();
+    if (t.min() > 29)
+      nhour++;
+    prodtime = miutil::miTime(t.year(), t.month(), t.day(), nhour);
     timespin->setTime(prodtime);
 
   } else {
@@ -495,13 +488,12 @@ void EditNewDialog::setFieldLabel(){
 
 }
 
-
-void EditNewDialog::handleObjectButton(int num)
+void EditNewDialog::handleObjectButton(int /*num*/)
 {
-  if( m_editm ){
-
-    EditDefineFieldDialog edf(this,m_ctrl,-1,products[currprod]);
-    if (!edf.exec()) return;
+  if (m_editm) {
+    EditDefineFieldDialog edf(this, m_editm, -1, products[currprod]);
+    if (!edf.exec())
+      return;
 
     if (edf.productSelected()){
       products[currprod].objectprods=edf.vselectedProd();
@@ -518,16 +510,17 @@ void EditNewDialog::handleObjectButton(int num)
 void EditNewDialog::handleFieldButton(int num)
 {
   METLIBS_LOG_SCOPE();
-  if( m_editm ){
-    EditDefineFieldDialog edf(this,m_ctrl, num, products[currprod]);
-    if (!edf.exec()) return;
+  if (m_editm) {
+    EditDefineFieldDialog edf(this, m_editm, num, products[currprod]);
+    if (!edf.exec())
+      return;
 
     std::string s;
     if (edf.fieldSelected()){
       products[currprod].fields[num].fromfname= edf.selectedField();
       products[currprod].fields[num].fromfield= true;
     } else if (edf.productSelected()){
-      vector <savedProduct> vsap= edf.vselectedProd();
+      std::vector<savedProduct> vsap = edf.vselectedProd();
       if (vsap.size()){
         products[currprod].fields[num].fromprod= vsap[0];
         if (num==0){
@@ -579,7 +572,7 @@ bool EditNewDialog::load_combine(){
   METLIBS_LOG_SCOPE();
   isdata= false;
   if( m_editm ){
-    vector<miutil::miTime> vt= m_editm->getCombineProducts(products[currprod],pid);
+    std::vector<miutil::miTime> vt = m_editm->getCombineProducts(products[currprod], pid);
     int n= vt.size();
     int index=0;
     cBox->clear();

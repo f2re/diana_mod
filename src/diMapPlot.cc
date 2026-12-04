@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2015 met.no
+ Copyright (C) 2006-2023 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,23 +27,23 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diMapPlot.h"
 
+#include "diKVListPlotCommand.h"
 #include "diMapManager.h"
+#include "diStaticPlot.h"
 
 #include <puTools/miStringFunctions.h>
 
 #include <cfloat>
 #include <fstream>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.MapPlot"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
 
 namespace {
@@ -54,10 +54,11 @@ bool calculateGeogridParameters(const Projection& p, const Rectangle& maprect, f
   if (!p.adjustedLatLonBoundingBox(maprect, lonmin, lonmax, latmin, latmax))
     return false;
 
-  if (latmin < -89.95 && !p.isLegal(0.0, -90.0))
-    latmin = -89.95;
-  if (latmax > 89.95 && !p.isLegal(0.0, 90.0))
-    latmax = 89.95;
+  const float LIMIT = 89.95f;
+  if (latmin < -LIMIT && !p.isLegal(0.0, -90.0))
+    latmin = -LIMIT;
+  if (latmax > LIMIT && !p.isLegal(0.0, 90.0))
+    latmax = LIMIT;
 
   return true;
 }
@@ -68,8 +69,8 @@ bool calculateGeogridParameters(const Projection& p, const Rectangle& maprect, f
 std::map<std::string, FilledMap> MapPlot::filledmapObjects;
 std::map<std::string, int> MapPlot::filledmapRefCounts;
 
-map<std::string,ShapeObject> MapPlot::shapemaps;
-map<std::string,Area> MapPlot::shapeareas;
+std::map<std::string, ShapeObject> MapPlot::shapemaps;
+std::map<std::string, Area> MapPlot::shapeareas;
 
 MapPlot::MapPlot()
   : mapchanged(true)
@@ -97,37 +98,36 @@ void MapPlot::setCanvas(DiCanvas* c)
     for (int i=0; i<3; ++i) {
       if (mCanvas->IsList(drawlist[i]))
         mCanvas->DeleteLists(drawlist[i], 1);
+      drawlist[i] = 0;
     }
   }
   mCanvas = dynamic_cast<DiGLCanvas*>(c);
 }
 
+std::string MapPlot::getEnabledStateKey() const
+{
+  return std::string();
+}
+
 /*
  Extract plotting-parameters from PlotInfo.
  */
-bool MapPlot::prepare(const std::string& pinfo, bool ifequal)
+bool MapPlot::prepare(const PlotCommand_cp& pc, bool ifequal)
 {
-  METLIBS_LOG_SCOPE(pinfo);
+  METLIBS_LOG_SCOPE();
 
   MapManager mapm;
 
-  // split on blank, preserve ""
-  vector<std::string> tokens= miutil::split_protected(pinfo, '"','"'," ",true);
-  int n= tokens.size();
-  if (n == 0) {
+  KVListPlotCommand_cp cmd = std::dynamic_pointer_cast<const KVListPlotCommand>(pc);
+  if (!cmd)
     return false;
-  }
 
-  std::string bgcolourname;
   MapInfo tmpinfo;
-  for (int i=0; i<n; i++) {
-    vector<std::string> stokens= miutil::split(tokens[i], 0, "=");
-    if (stokens.size()==2) {
-      if (miutil::to_upper(stokens[0])=="MAP") {
-        mapm.getMapInfoByName(stokens[1], tmpinfo);
-      } else if (miutil::to_upper(stokens[0])=="BACKCOLOUR") {
-        bgcolourname= stokens[1];
-      }
+  for (const KeyValue& kv : cmd->all()) {
+    if (kv.key() == "map") {
+      mapm.getMapInfoByName(kv.value(), tmpinfo);
+    } else if (kv.key() == "backcolour") {
+      bgcolourname_ = kv.value();
     }
   }
 
@@ -142,18 +142,14 @@ bool MapPlot::prepare(const std::string& pinfo, bool ifequal)
 
   mapinfo= tmpinfo;
 
-  //Background colour
-  if ((not bgcolourname.empty())) {
-    getStaticPlot()->setBgColour(bgcolourname); // static Plot member
+  if (!bgcolourname_.empty() && cmd->size() == 1) {
     //just background colour, no map. No reason to make MapPlot object
-    if ( n==2 ) {
-      return false;
-    }
+    return false;
   }
 
   // fill in new options for mapinfo and make proper PlotOptions
   // the different map-elements
-  mapm.fillMapInfo(pinfo, mapinfo, contopts, landopts, lonopts, latopts, ffopts);
+  mapm.fillMapInfo(cmd->all(), mapinfo, contopts, landopts, lonopts, latopts, ffopts);
 
   // set active zorder layer
   for (int i = 0; i < 3; i++) {
@@ -236,6 +232,11 @@ FilledMap* MapPlot::fetchFilledMap(const std::string& filename)
   return &(filledmapObjects.insert(std::make_pair(filename, FilledMap(filename))).first->second);
 }
 
+void MapPlot::changeProjection(const Area& /*mapArea*/, const Rectangle& /*plotSize*/, const diutil::PointI& /*physSize*/)
+{
+  mapchanged = true;
+}
+
 /*
  Plot one layer of the map
  */
@@ -244,11 +245,11 @@ void MapPlot::plot(DiGLPainter* gl, PlotOrder porder)
   METLIBS_LOG_SCOPE();
 
   int zorder;
-  if (porder == BACKGROUND)
+  if (porder == PO_BACKGROUND)
     zorder = 0;
-  else if (porder == LINES_BACKGROUND)
+  else if (porder == PO_LINES_BACKGROUND)
     zorder = 1;
-  else if (porder == OVERLAY)
+  else if (porder == PO_OVERLAY_TOP)
     zorder = 2;
   else
     return;
@@ -273,7 +274,7 @@ void MapPlot::plot(DiGLPainter* gl, PlotOrder porder)
   if (plot_lon || plot_lat) {
 
     if (mapinfo.lon.showvalue || mapinfo.lat.showvalue)
-      gl->setFont("BITMAPFONT");
+      gl->setFont(diutil::BITMAPFONT);
 
     plotGeoGrid(gl, mapinfo, plot_lon, plot_lat);
   }
@@ -285,7 +286,7 @@ void MapPlot::plot(DiGLPainter* gl, PlotOrder porder)
     const Rectangle& reqr = getStaticPlot()->getRequestedarea().R();
     const Colour& c = getStaticPlot()->notBackgroundColour(ffopts.linecolour);
     gl->setLineStyle(c, ffopts.linewidth, ffopts.linetype);
-    gl->drawRect(reqr);
+    gl->drawRect(false, reqr);
   }
 
   gl->Disable(DiGLPainter::gl_LINE_STIPPLE);
@@ -293,16 +294,13 @@ void MapPlot::plot(DiGLPainter* gl, PlotOrder porder)
 
 void MapPlot::plotMap(DiGLPainter* gl, int zorder)
 {
-
   bool makenew= false;
   bool makelist= false;
 
   if (!mCanvas || !mCanvas->supportsDrawLists()) {
     // do not use display lists: always make a new plot from scratch
     makenew = true;
-  } else if ((getStaticPlot()->getDirty() && !getStaticPlot()->isPanning())
-      || mapchanged || !mCanvas->IsList(drawlist[zorder]))
-  {
+  } else if (mapchanged || !mCanvas->IsList(drawlist[zorder])) {
     // Making new map drawlist for this zorder
     makelist=true;
     if (mCanvas->IsList(drawlist[zorder]))
@@ -322,26 +320,23 @@ void MapPlot::plotMap(DiGLPainter* gl, int zorder)
         mapchanged= false;
     }
     // make new plot anyway during panning
-  } else if (getStaticPlot()->getDirty()) { // && mapinfo.type!="triangles"
-    makenew= true;
   }
 
   METLIBS_LOG_DEBUG(LOGVAL(mapinfo.type) << LOGVAL(makenew));
   if (makenew) {
     std::string mapfile;
     // diagonal in pixels
-    float physdiag= sqrt(getStaticPlot()->getPhysWidth()*getStaticPlot()->getPhysWidth()
-        +getStaticPlot()->getPhysHeight()*getStaticPlot()->getPhysHeight());
+    const float physdiag= getStaticPlot()->getPhysDiagonal();
     // map resolution i km/pixel
-    float mapres= (physdiag > 0.0 ? getStaticPlot()->getGcd()/(physdiag*1000) : 0.0);
+    float mapres= (physdiag > 0 ? getStaticPlot()->getGcd()/(physdiag*1000) : 0);
 
     // find correct mapfile
-    int n= mapinfo.mapfiles.size();
+    size_t n= mapinfo.mapfiles.size();
     if (n==1) {
       mapfile= mapinfo.mapfiles[0].fname;
     } else if (n>1) {
-      int fnum= 0;
-      for (fnum=0; fnum<n; fnum++) {
+      size_t fnum= 0;
+      for (; fnum<n; fnum++) {
         if (mapres > mapinfo.mapfiles[fnum].sizelimit)
           break;
       }
@@ -369,10 +364,8 @@ void MapPlot::plotMap(DiGLPainter* gl, int zorder)
       if (land || cont) {
         if (FilledMap* fm = fetchFilledMap(mapfile)) {
           Area fullarea(getStaticPlot()->getMapArea().P(), getStaticPlot()->getPlotSize());
-          fm->plot(gl, fullarea, getStaticPlot()->getMapSize(), getStaticPlot()->getGcd(), land, cont, !cont
-              && mapinfo.contour.ison, contopts.linetype.bmap,
-              contopts.linewidth, c.RGBA(), landopts.fillcolour.RGBA(),
-              getStaticPlot()->getBackgroundColour().RGBA());
+          fm->plot(gl, fullarea, getStaticPlot()->getMapSize(), getStaticPlot()->getGcd(), land, cont, !cont && mapinfo.contour.ison, contopts.linetype.bmap,
+                   contopts.linewidth, c, landopts.fillcolour, getStaticPlot()->getBackgroundColour());
         }
       }
 
@@ -651,8 +644,7 @@ bool MapPlot::plotMapLand4(DiGLPainter* gl, const std::string& filename, const f
           x1 = x[np - 1];
           y1 = y[np - 1];
           // convert coordinates from longitude,latitude to x,y
-          int b = projection.convertFromGeographic(np,x,y);
-          if (b!=0){
+          if (!projection.convertFromGeographic(np,x,y)) {
             METLIBS_LOG_WARN("plotMapLand4(0), getPoints returned false");
           }
 
@@ -715,8 +707,7 @@ bool MapPlot::plotMapLand4(DiGLPainter* gl, const std::string& filename, const f
       }
     }
     nn = n;
-    int b = projection.convertToGeographic(nn,x,y);
-    if (b!=0){
+    if (!projection.convertToGeographic(nn,x,y)) {
       METLIBS_LOG_WARN("plotMapLand4(1), getPoints returned false");
     }
     glonmin = glonmax = x[0];
@@ -863,8 +854,7 @@ bool MapPlot::plotMapLand4(DiGLPainter* gl, const std::string& filename, const f
                   x1 = x[np - 1];
                   y1 = y[np - 1];
                   // convert coordinates from longitude,latitude to x,y
-                  int b = projection.convertFromGeographic(np,x,y);
-                  if (b!=0){
+                  if (!projection.convertFromGeographic(np,x,y)) {
                     METLIBS_LOG_WARN("plotMapLand4(2), getPoints returned false");
                   }
                   clipPrimitiveLines(gl, np, x, y, xylim, jumplimit);
@@ -975,6 +965,7 @@ bool MapPlot::plotGeoGrid(DiGLPainter* gl, const MapInfo& mapinfo, bool plot_lon
 
   bool geo2xyError= false;
 
+  auto t_geo2map = p.transformationFrom(Projection::geographic());
 
   // draw longitude lines.....................................
 
@@ -998,28 +989,25 @@ bool MapPlot::plotGeoGrid(DiGLPainter* gl, const MapInfo& mapinfo, bool plot_lon
       METLIBS_LOG_ERROR("** MapPlot::plotGeoGrid ERROR in Curved longitude lines, nlat="
       << nlat);
     else {
-      float *x = new float[nlat];
-      float *y = new float[nlat];
+      std::unique_ptr<float[]> x(new float[nlat]);
+      std::unique_ptr<float[]> y(new float[nlat]);
       for (int ilon = ilon1; ilon <= ilon2; ilon++) {
         glon = longitudeStep * float(ilon);
-        ostringstream ost;
+        std::ostringstream ost;
         ost << fabsf(glon) << " " << (glon < 0 ? "W" : "E");
         std::string plotstr = ost.str();
         for (n = 0; n < nlat; n++) {
           x[n] = glon;
           y[n] = glat + dlat * float(n);
         }
-        if (getStaticPlot()->GeoToMap(nlat, x, y)) {
+        if (t_geo2map->forward(nlat, x.get(), y.get())) {
           const Rectangle& ms = getStaticPlot()->getMapSize();
           const float xylim[4]= { ms.x1, ms.x2, ms.y1, ms.y2 };
-          clipPrimitiveLines(gl, nlat, x, y, xylim, jumplimit, lon_values,
-              lon_valuepos, plotstr);
+          clipPrimitiveLines(gl, nlat, x.get(), y.get(), xylim, jumplimit, lon_values, lon_valuepos, plotstr);
         } else {
           geo2xyError = true;
         }
       }
-      delete[] x;
-      delete[] y;
     }
   }
   gl->Disable(DiGLPainter::gl_LINE_STIPPLE);
@@ -1064,28 +1052,25 @@ bool MapPlot::plotGeoGrid(DiGLPainter* gl, const MapInfo& mapinfo, bool plot_lon
           << nlon);
       METLIBS_LOG_ERROR("lonmin,lonmax=" << lonmin << "," << lonmax);
     } else {
-      float *x = new float[nlon];
-      float *y = new float[nlon];
+      std::unique_ptr<float[]> x(new float[nlon]);
+      std::unique_ptr<float[]> y(new float[nlon]);
       for (int ilat = ilat1; ilat <= ilat2; ilat++) {
         glat = latitudeStep * float(ilat);
-        ostringstream ost;
+        std::ostringstream ost;
         ost << fabsf(glat) << " " << (glat < 0 ? "S" : "N");
         std::string plotstr = ost.str();
         for (n = 0; n < nlon; n++) {
           x[n] = glon + dlon * float(n);
           y[n] = glat;
         }
-        if (getStaticPlot()->GeoToMap(nlon, x, y)) {
+        if (t_geo2map->forward(nlon, x.get(), y.get())) {
           const Rectangle& ms = getStaticPlot()->getMapSize();
           const float xylim[4]= { ms.x1, ms.x2, ms.y1, ms.y2 };
-          clipPrimitiveLines(gl, nlon, x, y, xylim, jumplimit, lat_values,
-              lat_valuepos, plotstr);
+          clipPrimitiveLines(gl, nlon, x.get(), y.get(), xylim, jumplimit, lat_values, lat_valuepos, plotstr);
         } else {
           geo2xyError = true;
         }
       }
-      delete[] x;
-      delete[] y;
     }
   }
 
@@ -1124,7 +1109,7 @@ bool MapPlot::plotLinesSimpleText(DiGLPainter* gl, const std::string& filename)
   //  each line in file: latitude(desimal,float) longitude(desimal,float)
   //  end_of_line: "----"
 
-  ifstream file;
+  std::ifstream file;
   file.open(filename.c_str());
   if (file.bad())
     return false;
@@ -1141,7 +1126,7 @@ bool MapPlot::plotLinesSimpleText(DiGLPainter* gl, const std::string& filename)
   float y[nmax];
 
   std::string str;
-  vector<std::string> coords;
+  std::vector<std::string> coords;
   bool endfile= false;
   bool endline;
   int nlines= 0;

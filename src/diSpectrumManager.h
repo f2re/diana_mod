@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,6 +30,7 @@
 #define SPECTRUMMANAGER_H
 
 #include "diCommonTypes.h"
+#include "diTimeTypes.h"
 #include "vcross_v2/VcrossSetup.h"
 
 #include <puTools/miTime.h>
@@ -44,21 +45,25 @@ class SpectrumFile;
 class SpectrumData;
 class SpectrumPlot;
 
+class QSize;
+
 /**
    \brief Managing Wave Spectrum data sources and plotting
 */
 class SpectrumManager
 {
+public:
+  struct SelectedModel
+  {
+    std::string model;
+    std::string reftime;
+  };
+
 private:
   struct StationPos {
     float latitude;
     float longitude;
     std::string obs;
-  };
-
-  struct SelectedModel{
-    std::string model;
-    std::string reftime;
   };
 
   // map<model,filename>
@@ -71,23 +76,24 @@ private:
   std::vector<std::string> dialogModelNames;
   std::vector<std::string> dialogFileNames;
 
-  SpectrumOptions *spopt;
+  std::unique_ptr<SpectrumOptions> spopt;
   std::vector<SpectrumFile*> spfile;
   std::vector<SpectrumData*> spdata;
 
   std::vector<std::string> nameList;
   std::vector<float> latitudeList;
   std::vector<float> longitudeList;
-  std::vector<miutil::miTime>   timeList;
+  plottimes_t timeList;
 
   std::vector<SelectedModel> selectedModels;
 
   int plotw, ploth;
 
   std::string plotStation;
-  std::string lastStation;
   miutil::miTime   plotTime;
-  miutil::miTime   ztime;
+
+  int realizationCount;
+  int realization;
 
   bool dataChange;
   std::vector<SpectrumPlot*> spectrumplots;
@@ -105,30 +111,32 @@ public:
   ~SpectrumManager();
 
   void parseSetup();
-  SpectrumOptions* getOptions() { return spopt; }
-  void setPlotWindow(int w, int h);
+  SpectrumOptions* getOptions() { return spopt.get(); }
+  void setPlotWindow(const QSize& size);
 
   //routines from controller
   std::vector<std::string> getLineThickness();
 
   void setModel();
+  void setRealization(int r);
   void setStation(const std::string& station);
   void setTime(const miutil::miTime& time);
-  std::string setStation(int step);
-  miutil::miTime setTime(int step);
+  void setStation(int step);
+  void setTime(int step, int dir);
+  void setTime(int step);
 
   const miutil::miTime& getTime(){return plotTime;}
   const std::string& getStation() { return plotStation; }
-  const std::string& getLastStation() { return lastStation; }
   const std::vector<std::string>& getStationList() { return nameList; }
   const std::vector<float>& getLatitudes() { return latitudeList; }
   const std::vector<float>& getLongitudes() { return longitudeList; }
-  const std::vector<miutil::miTime>& getTimeList() { return timeList; }
+  const plottimes_t& getTimeList() { return timeList; }
 
   std::vector<std::string> getModelNames();
   std::vector<std::string> getModelFiles();
   std::vector <std::string> getReferencetimes(const std::string& model);
   void setSelectedModels(const std::vector<std::string>& models);
+  const std::vector<SelectedModel>& getSelectedModels() const { return selectedModels; }
 
   bool plot(DiGLPainter* gl);
   void mainWindowTimeChanged(const miutil::miTime& time);

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,16 +27,12 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtVcrossInterface.h"
 
+#include "miSetupParser.h"
 #include "qtVcrossWindow.h"
-
-#include <puTools/mi_boost_compatibility.hh>
-#include <puTools/miSetupParser.h>
 
 #define MILOGGER_CATEGORY "diana.VcrossWindowInterface"
 #include <miLogger/miLogging.h>
@@ -44,22 +40,18 @@
 using namespace vcross;
 
 VcrossWindowInterface::VcrossWindowInterface()
-  : vcrossm(miutil::make_shared<QtManager>())
+  : vcrossm(std::make_shared<QtManager>())
   , quickmenues(new VcrossQuickmenues(vcrossm))
   , window(0)
 {
-  connect(quickmenues.get(), SIGNAL(quickmenuUpdate(const std::string&, const std::vector<std::string>&)),
-      this, SIGNAL(quickMenuStrings(const std::string&, const std::vector<std::string>&)));
+  connect(quickmenues.get(), &VcrossQuickmenues::quickmenuUpdate,
+      this, &VcrossWindowInterface::quickMenuStrings);
 
   { vcross::QtManager* m = vcrossm.get();
-    connect(m, SIGNAL(crossectionListChanged()),
-        this, SLOT(crossectionListChangedSlot()));
-    connect(m, SIGNAL(crossectionIndexChanged(int)),
-        this, SLOT(crossectionChangedSlot(int)));
-    connect(m, SIGNAL(timeListChanged()),
-        this, SLOT(timeListChangedSlot()));
-    connect(m, SIGNAL(timeIndexChanged(int)),
-        this, SLOT(timeChangedSlot(int)));
+    connect(m, &vcross::QtManager::crossectionListChanged, this, &VcrossWindowInterface::crossectionListChangedSlot);
+    connect(m, &vcross::QtManager::crossectionIndexChanged, this, &VcrossWindowInterface::crossectionChangedSlot);
+    connect(m, &vcross::QtManager::timeListChanged, this, &VcrossWindowInterface::timeListChangedSlot);
+    connect(m, &vcross::QtManager::timeIndexChanged, this, &VcrossWindowInterface::timeChangedSlot);
   }
 }
 
@@ -73,20 +65,15 @@ bool VcrossWindowInterface::checkWindow()
   if (!window) {
     window = new VcrossWindow(vcrossm);
 
-    connect(window, SIGNAL(VcrossHide()),
-        this, SLOT(onVcrossHide()));
+    connect(window, &VcrossWindow::VcrossHide, this, &VcrossWindowInterface::onVcrossHide);
 
-    connect(window, SIGNAL(requestHelpPage(const std::string&, const std::string&)),
-        this, SIGNAL(requestHelpPage(const std::string&, const std::string&)));
+    connect(window, &VcrossWindow::requestHelpPage, this, &VcrossWindowInterface::requestHelpPage);
 
-    connect(window, SIGNAL(requestVcrossEditor(bool, bool)),
-      this, SIGNAL(requestVcrossEditor(bool, bool)));
+    connect(window, &VcrossWindow::requestVcrossEditor, this, &VcrossWindowInterface::requestVcrossEditor);
 
-    connect(window, SIGNAL(vcrossHistoryPrevious()),
-        this, SIGNAL(vcrossHistoryPrevious()));
+    connect(window, &VcrossWindow::vcrossHistoryPrevious, this, &VcrossWindowInterface::vcrossHistoryPrevious);
 
-    connect(window, SIGNAL(vcrossHistoryNext()),
-        this, SIGNAL(vcrossHistoryNext()));
+    connect(window, &VcrossWindow::vcrossHistoryNext, this, &VcrossWindowInterface::vcrossHistoryNext);
   }
   return window != 0;
 }
@@ -119,9 +106,9 @@ void VcrossWindowInterface::parseSetup()
 }
 
 
-void VcrossWindowInterface::changeCrossection(const std::string& csName)
+void VcrossWindowInterface::changeCrossection(const QString& csName)
 {
-  vcrossm->setCrossectionIndex(vcrossm->findCrossectionIndex(QString::fromStdString(csName)));
+  vcrossm->setCrossectionIndex(vcrossm->findCrossectionIndex(csName));
 }
 
 
@@ -137,7 +124,7 @@ void VcrossWindowInterface::mainWindowTimeChanged(const miutil::miTime& t)
   vcrossm->setTimeToBestMatch(t);
 }
 
-void VcrossWindowInterface::parseQuickMenuStrings(const std::vector<std::string>& qm_strings)
+void VcrossWindowInterface::parseQuickMenuStrings(const PlotCommand_cpv& qm_strings)
 {
   quickmenues->parse(qm_strings);
 }
@@ -178,21 +165,22 @@ void VcrossWindowInterface::timeListChangedSlot()
 {
   METLIBS_LOG_SCOPE();
 
-  std::vector<miutil::miTime> times;
+  plottimes_t times;
   const int count = vcrossm->getTimeCount();
   METLIBS_LOG_DEBUG(LOGVAL(count));
   for (int i=0; i<count; ++i) {
     METLIBS_LOG_DEBUG(LOGVAL(i));
-    times.push_back(vcrossm->getTimeValue(i));
+    times.insert(vcrossm->getTimeValue(i));
   }
 
-  Q_EMIT emitTimes("vcross", times);
+  Q_EMIT sendTimes("vcross", times, true);
 }
 
 
 void VcrossWindowInterface::timeChangedSlot(int current)
 {
-  Q_EMIT setTime("vcross", vcrossm->getTimeValue(current));
+  if (current >= 0)
+    Q_EMIT setTime("vcross", vcrossm->getTimeValue(current));
 }
 
 
@@ -209,5 +197,6 @@ void VcrossWindowInterface::crossectionChangedSlot(int current)
 {
   METLIBS_LOG_SCOPE();
   // send name of current crossection (to mainWindow)
-  Q_EMIT crossectionChanged(vcrossm->getCrossectionLabel());
+  if (current >= 0)
+    Q_EMIT crossectionChanged(vcrossm->getCrossectionLabel());
 }

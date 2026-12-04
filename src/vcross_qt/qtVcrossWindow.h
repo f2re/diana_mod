@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2017 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -36,8 +36,8 @@
 #include "diLogFile.h"
 #include "diPrintOptions.h"
 
-#include <QDialog>
 #include <QVariant>
+#include <QWidget>
 
 #include <vector>
 
@@ -49,6 +49,7 @@ class Controller;
 struct LocationData;
 class ToggleButton;
 class VcrossAddPlotDialog;
+class VcrossImageSource;
 class VcrossReplaceModelDialog;
 class VcrossStyleDialog;
 class VcrossSetupDialog;
@@ -58,14 +59,9 @@ class QAction;
 class QCheckBox;
 class QComboBox;
 class QHBoxLayout;
-class QPrinter;
 class QString;
 class QSpinBox;
 class QStatusBar;
-
-#ifndef Q_DECL_OVERRIDE
-#define Q_DECL_OVERRIDE /* empty */
-#endif
 
 /**
   \brief Window for Vertical Crossections
@@ -108,6 +104,8 @@ private:
   //! setup UI and adjust some things that cannot be done easily with qt designer
   void setupUi();
 
+  void connectRestartAddAfterReplace();
+
   // emits SIGNAL(crossectionSetChanged) with list of crossections from vcross-manager
 
   void enableDynamicCsIfSupported();
@@ -117,6 +115,8 @@ private:
   void repaintPlot();
 
   void ensureStyleDialog();
+
+  VcrossImageSource* imageSource();
 
 private Q_SLOTS:
   // from layer button bar
@@ -152,6 +152,7 @@ private Q_SLOTS:
   void leftTimeClicked();
   void rightTimeClicked();
   void timeBoxActivated(int index);
+  void onRealizationChanged(int value);
 
   void printClicked();
   void saveClicked();
@@ -168,7 +169,7 @@ private Q_SLOTS:
   void changeSetup();
 
 private:
-  std::auto_ptr<Ui_VcrossWindow> ui;
+  std::unique_ptr<Ui_VcrossWindow> ui;
   QStatusBar* mStatusBar;
 
   vcross::QtManager_p vcrossm;
@@ -187,7 +188,7 @@ private:
 
   // printerdefinitions
   printOptions priop;
-  QString mRasterFilename;
+  std::unique_ptr<VcrossImageSource> imageSource_;
 
   bool firstTime, active;
   bool mInFieldChangeGroup;

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,10 +27,11 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#include "drawingpolyline.h"
 #include "editpolyline.h"
+#include "diColour.h"
 #include "diGLPainter.h"
-#include "qtStatusGeopos.h"
+#include "drawingpolyline.h"
+#include "util/qstring_util.h"
 
 #include <diDrawingManager.h>
 #include <EditItems/drawingstylemanager.h>
@@ -68,11 +69,11 @@ DrawingItemBase *PolyLine::cloneSpecial(bool setUniqueId) const
   return item;
 }
 
-bool PolyLine::hit(const QPointF &pos, bool selected) const
+DrawingItemBase::HitType PolyLine::hit(const QPointF &pos, bool selected) const
 {
   // Have we hit a control point?
   if (selected && (hitControlPoint(pos) >= 0))
-    return true;
+    return Point;
 
   return DrawingItem_PolyLine::PolyLine::hit(pos, selected);
 }
@@ -117,7 +118,7 @@ void PolyLine::mouseHover(QMouseEvent *event, bool &repaintNeeded, bool selectin
   EditItemBase::mouseHover(event, repaintNeeded);
   if ((hoverCtrlPointIndex_ < 0) && !(selectingOnly)) {
     hoverLineIndex_ = hitLine(hoverPos_);
-    QToolTip::hideText();
+    EditItemManager::instance()->showToolTipText(2, "");
   } else {
     hoverLineIndex_ = -1;
     showTip();
@@ -129,7 +130,7 @@ void PolyLine::mouseMove(QMouseEvent *event, bool &repaintNeeded)
   EditItemBase::mouseMove(event, repaintNeeded);
   if (hoverCtrlPointIndex_ < 0) {
     hoverLineIndex_ = hitLine(hoverPos_);
-    QToolTip::hideText();
+    EditItemManager::instance()->showToolTipText(2, "");
   } else {
     hoverLineIndex_ = -1;
     showTip();
@@ -138,16 +139,11 @@ void PolyLine::mouseMove(QMouseEvent *event, bool &repaintNeeded)
 
 void PolyLine::showTip()
 {
-  QPointF p = latLonPoints_.at(hoverCtrlPointIndex_);
-  int latDeg, latMin, lonDeg, lonMin;
-  StatusGeopos::degreesMinutes(p.x(), latDeg, latMin);
-  StatusGeopos::degreesMinutes(p.y(), lonDeg, lonMin);
-
-  QString text, ns = (p.x() >= 0.0) ? "N" : "S", we = (p.y() >= 0.0) ? "E" : "W";
-  text = QString("%1\xB0 %2'%3").arg(latDeg).arg(latMin).arg(ns);
-  text += QString(" %1\xB0 %2'%3").arg(lonDeg).arg(lonMin).arg(we);
-
-  QToolTip::showText(QCursor::pos(), text);
+  const QPointF& p = latLonPoints_.at(hoverCtrlPointIndex_);
+  const QString text = diutil::formatLatitudeDegMin(p.x())
+      + " "
+      + diutil::formatLongitudeDegMin(p.y());
+  EditItemManager::instance()->showToolTipText(2, text);
 }
 
 void PolyLine::keyPress(QKeyEvent *event, bool &repaintNeeded)
@@ -155,7 +151,7 @@ void PolyLine::keyPress(QKeyEvent *event, bool &repaintNeeded)
   if ((event->key() == Qt::Key_Backspace) || (event->key() == Qt::Key_Delete) ||
       (event->key() == Qt::Key_Minus)) {
 
-    if (!pressedCtrlPointIndex_.isEmpty()) {
+    if (hoverCtrlPointIndex_ >= 0 || !pressedCtrlPointIndex_.isEmpty()) {
       // Remove selected points
       removePoints();
       repaintNeeded = true;
@@ -218,6 +214,8 @@ void PolyLine::keyPress(QKeyEvent *event, bool &repaintNeeded)
 
       latLonPoints[index] = QPointF(lat, lon);
       repaintNeeded = true;
+      if (hoverCtrlPointIndex_ != -1)
+        showTip();
     }
 
     if (repaintNeeded) {
@@ -317,7 +315,7 @@ void PolyLine::removePoints()
   QList<QPointF> newPoints, newLatLonPoints;
 
   for (int i = 0; i < points_.size(); ++i) {
-    if (!pressedCtrlPointIndex_.contains(i)) {
+    if (hoverCtrlPointIndex_ != i && !pressedCtrlPointIndex_.contains(i)) {
       newPoints.append(points_.at(i));
       newLatLonPoints.append(latLonPoints_.at(i));
     }
@@ -331,13 +329,13 @@ void PolyLine::removePoints()
 
   QSet<int> origHCPIndexes = pressedCtrlPointIndex_;
   pressedCtrlPointIndex_.clear();
-  if (hoverCtrlPointIndex_ >= points_.size())
-    hoverCtrlPointIndex_ = -1;
+  hoverCtrlPointIndex_ = -1;
 
   updateControlPoints();
 
   // unjoin polyline if removing a joined end point
-  if ((origHCPIndexes.contains(0) && (joinId() < 0)) || (origHCPIndexes.contains(points_.size()) && (joinId() > 0))) {
+  const int jid = joinId();
+  if ((origHCPIndexes.contains(0) && (jid < 0)) || (origHCPIndexes.contains(points_.size()) && (jid > 0))) {
     propertiesRef().insert("joinId", 0);
     EditItemManager::instance()->updateJoins();
   }
@@ -380,7 +378,7 @@ void PolyLine::drawHoverHighlighting(DiGLPainter* gl, bool incomplete, bool sele
 
     if (selected && (hoverCtrlPointIndex_ < 0) && (hoverLineIndex_ >= 0)) {
       // highlight the insertion position of a new point
-      gl->Color3ub(0, 200, 0);
+      gl->setColour(Colour(0, 200, 0));
       const int w = 4;
       const int w_2 = w/2;
       const QRectF r(hoverPos_.x() - w_2, hoverPos_.y() - w_2, w, w);

@@ -30,8 +30,9 @@
 #define VCROSSOPTIONS_HH
 
 #include <diField/VcrossData.h>
+#include "util/diKeyValue.h"
 
-#include <boost/shared_ptr.hpp>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -50,12 +51,10 @@ public:
   void setDefaults();
 
   // log and setup
-  std::vector<std::string> writeOptions();
-  void readOptions(const std::vector<std::string>& vstr);
+  std::vector<miutil::KeyValue_v> writeOptions() const;
+  void readOptions(const std::vector<miutil::KeyValue_v>& vstr);
 
-//private:
-  bool changed;
-
+public:
   bool     pText;
   std::string textColour;
 
@@ -106,6 +105,7 @@ public:
   float    verticalMarkerLimit;
 
   bool     pDistance;
+  bool     distanceTickmarks;
   std::string distanceColour;
   std::string distanceUnit;
   std::string distanceStep;
@@ -114,6 +114,7 @@ public:
   std::string xyposColour;
 
   bool     pGeoPos;
+  bool     geoposTickmarks;
   std::string geoposColour;
 
   bool     pCompass;
@@ -163,7 +164,7 @@ public:
   float    vcSelectedOnMapLinewidth;
 };
 
-typedef boost::shared_ptr<VcrossOptions> VcrossOptions_p;
+typedef std::shared_ptr<VcrossOptions> VcrossOptions_p;
 
 } // namespace vcross
 

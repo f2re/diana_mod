@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2014 met.no
+  Copyright (C) 2014-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,6 +29,9 @@
 
 #ifndef DIVCROSSINTERFACE_H
 #define DIVCROSSINTERFACE_H 1
+
+#include "diPlotCommand.h"
+#include "diTimeTypes.h"
 
 #include <puDatatypes/miCoordinates.h>
 #include <puTools/miTime.h>
@@ -73,7 +76,7 @@ Q_SIGNALS: // emitted by vcross
   void crossectionChanged(const QString&);
 
   //! sent if quickmenu history needs to be updated, i.e. new plot (new fields, removed fields, ...)
-  void quickMenuStrings(const std::string&, const std::vector<std::string>&);
+  void quickMenuStrings(const std::string&, const PlotCommand_cpv&);
 
   //! request to navigate to previous quickmenu vcross history item
   void vcrossHistoryPrevious();
@@ -82,7 +85,7 @@ Q_SIGNALS: // emitted by vcross
   void vcrossHistoryNext();
 
   //! time list from crossections updated
-  void emitTimes(const std::string&, const std::vector<miutil::miTime>&);
+  void sendTimes(const std::string& datatype, const plottimes_t& times, bool use);
 
   //! currently selected time has changed in vcross
   void setTime(const std::string&, const miutil::miTime&);
@@ -104,7 +107,7 @@ public:
   virtual void parseSetup() = 0;
 
   //! request to change currently selected crossection
-  virtual void changeCrossection(const std::string& csName) = 0;
+  virtual void changeCrossection(const QString& csName) = 0;
 
   //! request to show timegraph for the given position
   virtual void showTimegraph(const LonLat& position) = 0;
@@ -112,7 +115,7 @@ public:
   //! request to change currently selected time
   virtual void mainWindowTimeChanged(const miutil::miTime& t) = 0;
 
-  virtual void parseQuickMenuStrings(const std::vector<std::string>& vstr) = 0;
+  virtual void parseQuickMenuStrings(const PlotCommand_cpv& vstr) = 0;
 
   virtual void writeLog(LogFileIO& logfile) = 0;
 
@@ -127,6 +130,6 @@ struct CrossSection
 };
 typedef std::vector<CrossSection> CrossSection_v;
 
-Q_DECLARE_INTERFACE(VcrossInterface, "metno.diana.VcrossInterface/1.0");
+//Q_DECLARE_INTERFACE(VcrossInterface, "metno.diana.VcrossInterface/1.0");
 
 #endif

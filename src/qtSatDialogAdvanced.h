@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,22 +29,21 @@
 #ifndef _satdialogadvanced_h
 #define _satdialogadvanced_h
 
-#include <diColour.h>
-#include "qtToggleButton.h"
-#include "diController.h"
+#include <QWidget>
 
-#include <qdialog.h>
-#include <qfont.h>
-#include <qlabel.h>
-#include <qlayout.h>
-#include <QListWidget>
+#include "diColour.h"
+#include "diSatPlotCommand.h"
 
 #include <vector>
+
+class ToggleButton;
+class SliderValues;
 
 class QCheckBox;
 class QSlider;
 class QPushButton;
 class QLCDNumber;
+class QListWidget;
 
 /**
   \brief Advanced dialogue for plotting satellite and radar pictures
@@ -58,35 +55,33 @@ class SatDialogAdvanced: public QWidget
    Q_OBJECT
 
 public:
-   SatDialogAdvanced( QWidget* parent,  SatDialogInfo info);
-  /// the plot info strings
-  std::string getOKString();
-  /// set the dialogue elements from a plot info string
-  std::string putOKString(std::string);
+  SatDialogAdvanced(QWidget* parent, const SliderValues& sv_cut, const SliderValues& sv_alphacut, const SliderValues& sv_alpha);
+
+  /// put settings from widgets into plot command
+  void applyToCommand(SatPlotCommand_p cmd);
+
+  /// set the dialogue elements from a plot command
+  void setFromCommand(SatPlotCommand_cp cmd);
+
   /// set picture string
-  void setPictures(std::string);
+  void setPictures(const std::string&);
   /// set colours from palette in colourlist (to hide colours in picture)
-  void setColours(std::vector<Colour>&);
+  void setColours(const std::vector<Colour>&);
   /// disable/enable options according to type of picture
   void greyOptions();
- // true if selected picture is palette file
-  bool palette;
-  /// true if colourcut button pressed
-  bool colourCutOn(){return (colourcut->isChecked());}
 
-protected:
-  ///called when the dialog is closed by the window manager
-  void closeEvent( QCloseEvent* );
+  void setOff();
 
-signals:
-  /// emit when close selected
-  void SatHide();
+Q_SIGNALS:
   ///emitted when dialog changed
   void SatChanged();
   ///emitted when colourcut clicked
   void getSatColours();
 
-  private slots:
+public Q_SLOTS:
+  void setStandard();
+
+private Q_SLOTS:
   void cutCheckBoxSlot( bool on );
   void greyCut( bool on );
   void greyAlphaCut( bool on );
@@ -97,19 +92,22 @@ signals:
   void colourcutClicked(bool);
   void colourcutOn();
 
-public slots:
-  void setStandard();
-  void setOff();
-
+private:
+  void blockAllSignals(bool b);
 
 private:
-  float m_cutscale;
-  float m_alphacutscale;
-  float m_alphascale;
+  const SliderValues& m_cut;
+  const SliderValues& m_alphacut;
+  const SliderValues& m_alpha;
 
   float m_cutnr;
   float m_alphacutnr;
   float m_alphanr;
+
+  // true if selected picture is palette file
+  bool palette;
+
+  std::string picturestring; // string describing selected picture
 
   QLCDNumber* cutlcd;
   QLCDNumber* alphacutlcd;
@@ -128,18 +126,7 @@ private:
 
   QPushButton* standard;
 
-  SliderValues m_cut;
-  SliderValues m_alphacut;
-  SliderValues m_alpha;
-
   QListWidget * colourList;
-
-  std::string picturestring; //string describing selected picture
-
-  void blockSignals(bool b);
 };
 
 #endif
-
-
-

@@ -1,10 +1,12 @@
 
 #include "qtVcrossStyleDialog.h"
 
+#include "diKVListPlotCommand.h"
+
 #define MILOGGER_CATEGORY "diana.VcrossStyleDialog"
 #include <miLogger/miLogging.h>
 
-#include "vcross_style_dialog.ui.h"
+#include "ui_vcross_style_dialog.h"
 #include "felt.xpm"
 
 namespace {
@@ -20,6 +22,10 @@ VcrossStyleDialog::VcrossStyleDialog(QWidget* parent)
   , ui(new Ui_VcrossStyleDialog)
 {
   setupUi();
+}
+
+VcrossStyleDialog::~VcrossStyleDialog()
+{
 }
 
 void VcrossStyleDialog::setManager(vcross::QtManager_p vsm)
@@ -40,7 +46,7 @@ void VcrossStyleDialog::setManager(vcross::QtManager_p vsm)
   }
   vcrossm = vsm;
   if (vcrossm) {
-    for (int i=0; i<vcrossm->getFieldCount(); ++i)
+    for (size_t i=0; i<vcrossm->getFieldCount(); ++i)
       onFieldAdded(i);
 
     connect(vcrossm.get(), SIGNAL(fieldAdded(int)),
@@ -119,8 +125,8 @@ void VcrossStyleDialog::slotSelectedPlotChanged(int index)
     return;
 
   const std::string fld = vcrossm->getFieldAt(index);
-  const std::string opt  = vcrossm->getOptionsAt(index);
-  const std::string dflt = vcrossm->getPlotOptions(fld, true);
+  const miutil::KeyValue_v& opt  = vcrossm->getOptionsAt(index);
+  const miutil::KeyValue_v& dflt = vcrossm->getPlotOptions(fld, true);
   METLIBS_LOG_DEBUG(LOGVAL(index) << LOGVAL(fld) << LOGVAL(opt) << LOGVAL(dflt));
   ui->styleWidget->setOptions(opt, dflt);
 }

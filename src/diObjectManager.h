@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -11,7 +9,7 @@
   0313 OSLO
   NORWAY
   email: diana@met.no
-  
+
   This file is part of Diana
 
   Diana is free software; you can redistribute it and/or modify
@@ -23,7 +21,7 @@
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
   GNU General Public License for more details.
-  
+
   You should have received a copy of the GNU General Public License
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
@@ -31,23 +29,26 @@
 #ifndef _diObjectManager_h
 #define _diObjectManager_h
 
-#include "diMapMode.h"
-#include "diWeatherObjects.h"
-#include "diEditObjects.h"
-#include "diDisplayObjects.h"
 #include "diAreaBorder.h"
-#include "diCommonTypes.h"
+#include "diDisplayObjects.h"
+#include "diEditObjects.h"
+#include "diMapMode.h"
+#include "diObjTypes.h"
+#include "diPlotCommand.h"
+#include "diTimeTypes.h"
 #include "diUndoFront.h"
+#include "diWeatherObjects.h"
 
-#include <puTools/miTime.h>
-#include <diField/diArea.h>
-#include <diField/TimeFilter.h>
+#include "diField/diArea.h"
+
+#include <puTools/TimeFilter.h>
 
 #include <vector>
 #include <map>
 #include <set>
 
 class PlotModule;
+class PlotElement;
 
 /**
    \brief list of object files
@@ -57,7 +58,7 @@ struct ObjectList{
   std::vector<ObjFileInfo> files; ///< filename and time
   bool updated;              ///< true if list updated
   bool archive;              ///< true if list should include archive
-  TimeFilter filter;         ///< time filter to apply
+  miutil::TimeFilter filter; ///< time filter to apply
   PlotOptions poptions;      ///< plotoptions to apply
 };
 
@@ -75,7 +76,6 @@ private:
   bool doCombine;
 
   //object dialog stuff
-  miutil::miTime ztime;
 
   // from diana.setup:
   std::vector<std::string> objectNames;
@@ -93,14 +93,12 @@ private:
   bool autoJoinOn();
 
   bool getFileName(DisplayObjects &wObjects);
-  miutil::miTime timeFilterFileName(std::string fileName,TimeFilter filter);
-  miutil::miTime timeFromString(std::string timeString);
-  //get time string yyyymmddhh or yyyymmddhhmm from time
-  std::string stringFromTime(const miutil::miTime& t,bool addMinutes);
+  miutil::miTime timeFilterFileName(const std::string& fileName, const miutil::TimeFilter& filter);
 
-  bool checkFileName(std::string &fileName);
+  bool checkFileName(const std::string &fileName);
+
   //test to check whether file exist
-  bool _isafile(const std::string name);
+  bool _isafile(const std::string& name);
 
   DisplayObjects objects;             //objects to be displayed
   EditObjects editobjects;       // fronts,symbols,areas
@@ -111,7 +109,7 @@ public:
   ObjectManager(PlotModule*);
   ~ObjectManager();
 
-  void changeProjection(const Area& newArea);
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize);
   EditObjects& getEditObjects()
     { return editobjects; }
   EditObjects& getCombiningObjects()
@@ -186,32 +184,27 @@ public:
   void changeMarkedComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText);
   /// get text list from complex weather symbol
   std::set <std::string> getComplexList();
-  /// decode string with types of objects to plot
-  std::map <std::string,bool> decodeTypeString(std::string);
 
   /// handles met. objects plot info strings
-  void prepareObjects(const std::vector<std::string>& inp);
+  void prepareObjects(const PlotCommand_cpv& inp);
 
   void addPlotElements(std::vector<PlotElement>& pel);
-  void enablePlotElement(const PlotElement& pe);
+  bool enablePlotElement(const PlotElement& pe);
   void getObjAnnotation(std::string &str, Colour &col);
-  void getObjectsAnnotations(std::vector<std::string>& anno)
-    { objects.getAnnotations(anno); }
-  std::vector<std::string> getObjectLabels()
+  void getDataAnnotations(std::vector<std::string>& anno) const { objects.getDataAnnotations(anno); }
+  const PlotCommand_cpv& getObjectLabels()
     { return objects.getObjectLabels(); }
-  void plotObjects(DiGLPainter* gl, Plot::PlotOrder zorder);
+  void plotObjects(DiGLPainter* gl, PlotOrder zorder);
   void clearObjects()
     { objects.clear(); }
   void setObjAuto(bool autoF)
     { objects.setAutoFile(autoF); }
 
   /// prepare objects for displaying
-  bool prepareObjects(const miutil::miTime& t,
-		      const Area& area);
+  bool prepareObjects(const miutil::miTime& t);
+  bool objectsDefined() const;
   /// reads the file with weather objectPlots
-  bool readEditDrawFile(const std::string file,
-			const Area& area,
-			WeatherObjects& objects);
+  bool readEditDrawFile(const std::string& file, WeatherObjects& objects);
   /// reads the file with edit comments
   bool readEditCommentFile(const std::string file,
 			   WeatherObjects& objects);
@@ -228,7 +221,7 @@ public:
   /// returns true if x,y over any symbols,fronts,areas
   bool editCheckPosition(const float x, const float y);
   /// adds a point at x,y to objects being edited
-  void editAddPoint(const float x, const float y);
+  void editAddPoint(float x, float y);
   /// move marked points, x and y are the distance to be moved
   bool editMoveMarkedPoints(const float x, const float y);
   /// rotate front when one point marked, x and y are the distance to be rotated
@@ -330,20 +323,21 @@ public:
 
   //Object dialog methods
   /// get prefix from a file with name  /.../../prefix_*.yyyymmddhh
-  std::string prefixFileName(std::string fileName);
+  static std::string prefixFileName(const std::string& fileName);
+
   /// get time from a file with name *.yyyymmddhh
-  miutil::miTime timeFileName(std::string fileName);
+  static miutil::miTime timeFileName(const std::string& fileName);
+
   /// returns list of objectfiles for use in dialog
-  std::vector <ObjFileInfo> getObjectFiles(const std::string objectname, bool refresh);
+  std::vector <ObjFileInfo> getObjectFiles(const std::string& objectname, bool refresh);
   /// returns list of times
-  std::vector<miutil::miTime> getObjectTimes();
-  std::vector<miutil::miTime> getObjectTimes(const std::string& pinfo);
+  plottimes_t getTimes();
+
   ///returns union or intersection of plot times from all pinfos
-  void getCapabilitiesTime(std::vector<miutil::miTime>& normalTimes,
-			   int& timediff,
-			   const std::string& pinfo);
+  void getCapabilitiesTime(plottimes_t& normalTimes, int& timediff, const PlotCommand_cp& pinfo);
+
   /// returns plot options for object file with name objectname
-  PlotOptions getPlotOptions(std::string objectName);
+  const PlotOptions &getPlotOptions(std::string objectName);
 };
 
 #endif

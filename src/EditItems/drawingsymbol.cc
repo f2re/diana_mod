@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,8 +27,8 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-
 #include "drawingsymbol.h"
+
 #include "diDrawingManager.h"
 #include "EditItems/drawingstylemanager.h"
 #include "diGLPainter.h"
@@ -73,16 +73,19 @@ QRectF Symbol::boundingRect() const
   return QRectF(points_.at(0).x() - size/2, points_.at(0).y() - aspect*size/2, size, aspect*size);
 }
 
-bool Symbol::hit(const QPointF &pos, bool selected) const
+DrawingItemBase::HitType Symbol::hit(const QPointF &pos, bool selected) const
 {
   const QPolygonF polygon(boundingSquare().toVector());
-  return polygon.containsPoint(pos, Qt::OddEvenFill);
+  if (polygon.containsPoint(pos, Qt::OddEvenFill))
+    return Area;
+  else
+    return None;
 }
 
-bool Symbol::hit(const QRectF &rect) const
+DrawingItemBase::HitType Symbol::hit(const QRectF &rect) const
 {
   Q_UNUSED(rect);
-  return false; // for now
+  return None; // for now
 }
 
 void Symbol::draw(DiGLPainter* gl)

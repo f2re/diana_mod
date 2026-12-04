@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2015 MET Norway
+  Copyright (C) 2015-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,15 +31,15 @@
 
 #include "diUtilities.h"
 #include "WebMapUtilities.h"
+#include "WebMapSlippyOSMLayer.h"
+#include "WebMapSlippyOSMRequest.h"
 
 #include <diField/diArea.h>
 #include <puTools/miStringFunctions.h>
 
 #include <QDomDocument>
 #include <QDomElement>
-#include <QNetworkAccessManager>
 #include <QNetworkReply>
-#include <QNetworkRequest>
 #include <QStringList>
 
 #include <sys/time.h>
@@ -47,13 +47,7 @@
 #define MILOGGER_CATEGORY "diana.WebMapSlippyOSM"
 #include <miLogger/miLogging.h>
 
-#ifdef HAVE_CONFIG_H
-#include "config.h" // for PVERSION
-#endif
-
 namespace /* anonymous */ {
-
-const std::string EPSG_3857 = "EPSG:3857";
 
 const int TILESIZE = 256;
 
@@ -77,93 +71,9 @@ int findZoomForScale(float denominator)
 
 } // anonymous namespace
 
-// ========================================================================
-
-WebMapSlippyOSMRequest::WebMapSlippyOSMRequest(WebMapSlippyOSM_x service,
-    WebMapSlippyOSMLayer_cx layer, int zoom)
-  : mService(service)
-  , mLayer(layer)
-  , mZoom(zoom)
-{
-}
-
-WebMapSlippyOSMRequest::~WebMapSlippyOSMRequest()
-{
-  diutil::delete_all_and_clear(mTiles);
-}
-
-void WebMapSlippyOSMRequest::addTile(int tileX, int tileY)
-{
-  const int nxy = (1<<mZoom);
-  const double x0 = -EARTH_CICRUMFERENCE_M/2,
-      dx = EARTH_CICRUMFERENCE_M / nxy,
-      y0 = -x0,
-      dy = -dx;
-  const double tx0 = x0 + dx*tileX,
-      ty1 = y0 + dy*tileY;
-  const Rectangle rect(tx0, ty1+dy, tx0+dx, ty1);
-  mTiles.push_back(new WebMapTile(tileX, tileY, rect));
-}
-
-void WebMapSlippyOSMRequest::submit()
-{
-  METLIBS_LOG_SCOPE();
-  mUnfinished = mTiles.size();
-  for (size_t i=0; i<mTiles.size(); ++i) {
-    WebMapTile* tile = mTiles[i];
-    connect(tile, SIGNAL(finished(WebMapTile*)),
-        this, SLOT(tileFinished(WebMapTile*)));
-    QNetworkReply* reply = mService->submitRequest(mLayer, mZoom,
-        tile->column(), tile->row());
-    tile->submit(reply);
-  }
-}
-
-void WebMapSlippyOSMRequest::abort()
-{
-  METLIBS_LOG_SCOPE();
-  for (size_t i=0; i<mTiles.size(); ++i)
-    mTiles[i]->abort();
-}
-
-void WebMapSlippyOSMRequest::tileFinished(WebMapTile* tile)
-{
-  METLIBS_LOG_SCOPE();
-  tile->loadImage(mLayer->tileFormat());
-  mUnfinished -= 1;
-  METLIBS_LOG_DEBUG(LOGVAL(mUnfinished));
-  if (mUnfinished == 0)
-    Q_EMIT completed();
-}
-
-const Rectangle& WebMapSlippyOSMRequest::tileRect(size_t idx) const
-{
-  return mTiles.at(idx)->rect();
-}
-
-const QImage& WebMapSlippyOSMRequest::tileImage(size_t idx) const
-{
-  return mTiles.at(idx)->image();
-}
-
-const Projection& WebMapSlippyOSMRequest::tileProjection() const
-{
-  return mService->projection();
-}
-
-// ========================================================================
-
-const std::string& WebMapSlippyOSMLayer::CRS(size_t) const
-{
-  return EPSG_3857;
-}
-
-// ========================================================================
-
 WebMapSlippyOSM::WebMapSlippyOSM(const std::string& identifier, const QUrl& url, QNetworkAccessManager* network)
-  : WebMapService(identifier)
+  : WebMapService(identifier, network)
   , mServiceURL(url)
-  , mNetworkAccess(network)
   , mNextRefresh(0)
   , mRefeshReply(0)
   , mProjection("+init=epsg:3857")
@@ -183,7 +93,7 @@ int WebMapSlippyOSM::refreshInterval() const
 }
 
 WebMapRequest_x WebMapSlippyOSM::createRequest(const std::string& layerIdentifier,
-    const Rectangle& viewRect, const Projection& viewProj, double viewScale)
+    const Rectangle& viewRect, const Projection& viewProj, double viewScale, int w, int h)
 {
   METLIBS_LOG_SCOPE();
   WebMapSlippyOSMLayer_cx layer = static_cast<WebMapSlippyOSMLayer_cx>
@@ -195,17 +105,21 @@ WebMapRequest_x WebMapSlippyOSM::createRequest(const std::string& layerIdentifie
   if (zoom < layer->minZoom() || zoom > layer->maxZoom())
     return 0;
 
+  std::unique_ptr<WebMapSlippyOSMRequest> request(new WebMapSlippyOSMRequest(this, layer, zoom));
   const int nxy = (1<<zoom);
-  const float x0 = -EARTH_CICRUMFERENCE_M/2,
-      dx = EARTH_CICRUMFERENCE_M / nxy,
-      y0 = -x0,
-      dy = -dx;
+  request->x0 = -EARTH_CICRUMFERENCE_M/2;
+  request->dx = EARTH_CICRUMFERENCE_M / nxy;
+  request->y0 = -request->x0;
+  request->dy = -request->dx;
+  request->tilebbx = Rectangle(request->x0, -request->y0, -request->x0, request->y0);
 
   diutil::tilexy_s tiles;
-  diutil::select_tiles(tiles, 0, nxy, x0, dx, 0, nxy, y0, dy,
-      mProjection, viewRect, viewProj);
+  diutil::select_pixel_tiles(tiles, w, h,
+                             nxy, request->x0, request->dx,
+                             nxy, request->y0, request->dy,
+                             request->tilebbx, mProjection, viewRect, viewProj);
+  METLIBS_LOG_DEBUG(LOGVAL(tiles.size()));
 
-  std::auto_ptr<WebMapSlippyOSMRequest> request(new WebMapSlippyOSMRequest(this, layer, zoom));
   for (diutil::tilexy_s::const_iterator it = tiles.begin(); it != tiles.end(); ++it)
     request->addTile(it->x, it->y);
 
@@ -222,13 +136,7 @@ QNetworkReply* WebMapSlippyOSM::submitRequest(WebMapSlippyOSMLayer_cx layer,
   miutil::replace(url, "{y}", miutil::from_number(tileY));
   METLIBS_LOG_DEBUG(LOGVAL(url));
 
-#if 1
-  QNetworkRequest nr(QUrl(QString::fromStdString(url)));
-  nr.setRawHeader("User-Agent", "diana " PVERSION);
-  return mNetworkAccess->get(nr);
-#else
-  return 0;
-#endif
+  return submitUrl(QUrl(QString::fromStdString(url)));
 }
 
 void WebMapSlippyOSM::refresh()
@@ -246,7 +154,7 @@ void WebMapSlippyOSM::refresh()
   mNextRefresh = now.tv_sec + refreshInterval();
   Q_EMIT refreshStarting();
 
-  mRefeshReply = mNetworkAccess->get(QNetworkRequest(mServiceURL));
+  mRefeshReply = submitUrl(mServiceURL);
   connect(mRefeshReply, SIGNAL(finished()), this, SLOT(refreshReplyFinished()));
 }
 
@@ -300,7 +208,7 @@ bool WebMapSlippyOSM::parseReply()
     const std::string sTitle = qs(eService.firstChildElement("title").text());
     const std::string sAttribution = qs(eService.firstChildElement("attribution").text());
 
-    std::auto_ptr<WebMapSlippyOSMLayer> layer(new WebMapSlippyOSMLayer(sId));
+    std::unique_ptr<WebMapSlippyOSMLayer> layer(new WebMapSlippyOSMLayer(sId));
     layer->setTitle(sTitle);
     layer->setAttribution(sAttribution);
     layer->setURLTemplate(sTemplate);

@@ -1,3 +1,31 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2015-2021 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #ifndef DIOPENGLPAINTER_H
 #define DIOPENGLPAINTER_H 1
@@ -13,16 +41,16 @@ class QGLWidget;
 class DiOpenGLCanvas : public DiGLCanvas {
 public:
   DiOpenGLCanvas(QGLWidget* widget);
+  ~DiOpenGLCanvas();
 
-  void setVpGlSize(float vpw, float vph, float glw, float glh);
-  bool setFont(const std::string& font);
-  bool setFont(const std::string& font, float size, FontFace face);
-  bool setFontSize(float size);
-  bool getCharSize(char ch, float& w, float& h);
-  bool getTextSize(const std::string& text, float& w, float& h);
+  void parseFontSetup(const std::vector<std::string>& sect_fonts) Q_DECL_OVERRIDE;
+  void defineFont(const std::string& fontfam, const std::string& fontfilename, diutil::FontFace face, bool use_bitmap) Q_DECL_OVERRIDE;
 
-  inline FontManager* fp()
-    { if (!mFP.get()) initializeFP(); return mFP.get(); }
+  void setVpGlSize(int vpw, int vph, float glw, float glh) override;
+  bool setFontSize(float size) override;
+  bool getTextRect(const QString& text, float& x, float& y, float& w, float& h) override;
+
+  inline FontManager* fp() { return fp_.get(); }
 
   void DeleteLists(GLuint list, GLsizei range) Q_DECL_OVERRIDE;
   GLuint GenLists(GLsizei range) Q_DECL_OVERRIDE;
@@ -31,14 +59,18 @@ public:
 
   QImage convertToGLFormat(const QImage& i) Q_DECL_OVERRIDE;
 
-  GLuint bindTexture(const QImage& image);
-  void deleteTexture(GLuint texid);
+protected:
+  bool selectFont(const std::string& family) override;
+  bool selectFont(const std::string& family, diutil::FontFace face, float size) override;
+  bool hasFont(const std::string& family) override;
 
 private:
-  void initializeFP();
+  void applyVpGlSize();
 
 private:
-  std::auto_ptr<FontManager> mFP;
+  std::unique_ptr<FontManager> fp_;
+  int vpw_, vph_;
+  float glw_, glh_;
   QGLWidget* mWidget;
 };
 
@@ -46,95 +78,66 @@ class DiOpenGLPainter : public DiGLPainter {
 public:
   DiOpenGLPainter(DiOpenGLCanvas* canvas);
 
-  void Begin(GLenum mode);
-  void Color3d(GLdouble red, GLdouble green, GLdouble blue);
-  void Color3f(GLfloat red, GLfloat green, GLfloat blue);
-  void Color3fv(const GLfloat *v);
-  void Color3ub(GLubyte red, GLubyte green, GLubyte blue);
-  void Color3ubv(const GLubyte *v);
-  void Color4d(GLdouble red, GLdouble green, GLdouble blue, GLdouble alpha);
-  void Color4f(GLfloat red, GLfloat green, GLfloat blue, GLfloat alpha);
-  void Color4ub(GLubyte red, GLubyte green, GLubyte blue, GLubyte alpha);
-  void Color4fv(const GLfloat *v);
-  void Color4ubv(const GLubyte *v);
-  void End();
-  void Indexi(GLint c);
-  void RasterPos2f(GLfloat x, GLfloat y);
-  void Rectf(GLfloat x1, GLfloat y1, GLfloat x2, GLfloat y2);
-  void TexCoord2f(GLfloat s, GLfloat t);
-  void Vertex2dv(const GLdouble *v);
-  void Vertex2f(GLfloat x, GLfloat y);
-  void Vertex2i(GLint x, GLint y);
-  void Vertex3f(GLfloat x, GLfloat y, GLfloat z);
-  void Vertex3i(GLint x, GLint y, GLint z);
-  void DrawArrays(GLenum mode, GLint first, GLsizei count);
-  void VertexPointer(GLint size, GLenum type, GLsizei stride, const GLvoid *ptr);
-  void BlendFunc(GLenum sfactor, GLenum dfactor);
-  void ClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha);
-  void Clear(GLbitfield mask);
-  void ColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha);
-  void Disable(GLenum cap);
-  void DisableClientState(GLenum cap); /* 1.1 */
-  void DrawBuffer(GLenum mode);
-  void EdgeFlag(GLboolean flag);
-  void Enable(GLenum cap);
-  void EnableClientState(GLenum cap); /* 1.1 */
-  void Flush(void);
-  void GetFloatv(GLenum pname, GLfloat *params);
-  void GetIntegerv(GLenum pname, GLint *params);
-  GLboolean IsEnabled(GLenum cap);
-  void LineStipple(GLint factor, GLushort pattern);
-  void LineWidth(GLfloat width);
-  void PointSize(GLfloat size);
-  void PolygonMode(GLenum face, GLenum mode);
-  void PolygonStipple(const GLubyte *mask);
-  void PopAttrib(void);
-  void PushAttrib(GLbitfield mask);
+  void Begin(GLenum mode) override;
+  void End() override;
+  void RasterPos2f(GLfloat x, GLfloat y) override;
+  void Vertex2f(GLfloat x, GLfloat y) override;
+  void Vertex3f(GLfloat x, GLfloat y, GLfloat z) override;
+  void Vertex3i(GLint x, GLint y, GLint z) override;
+  void BlendFunc(GLenum sfactor, GLenum dfactor) override;
+  void ClearColor(GLclampf red, GLclampf green, GLclampf blue, GLclampf alpha) override;
+  void Clear(GLbitfield mask) override;
+  void ColorMask(GLboolean red, GLboolean green, GLboolean blue, GLboolean alpha) override;
+  void Disable(GLenum cap) override;
+  void EdgeFlag(GLboolean flag) override;
+  void Enable(GLenum cap) override;
+  void Flush() override;
+  GLboolean IsEnabled(GLenum cap) override;
+  void LineStipple(GLint factor, GLushort pattern) override;
+  void LineWidth(GLfloat width) override;
+  void PolygonMode(GLenum face, GLenum mode) override;
+  void PolygonStipple(const GLubyte *mask) override;
+  void PopAttrib() override;
+  void PushAttrib(GLbitfield mask) override;
   void Ortho(GLdouble left, GLdouble right, GLdouble bottom, GLdouble top,
-             GLdouble near_val, GLdouble far_val);
-  void LoadIdentity(void);
-  void PopMatrix(void);
-  void PushMatrix(void);
-  void Rotatef(GLfloat angle, GLfloat x, GLfloat y, GLfloat z);
-  void Scalef(GLfloat x, GLfloat y, GLfloat z);
-  void Translatef(GLfloat x, GLfloat y, GLfloat z);
-  void Viewport(GLint x, GLint y, GLsizei width, GLsizei height);
-  void CallList(GLuint list);
-  void EndList(void);
-  void NewList(GLuint list, GLenum mode);
-  void ShadeModel(GLenum mode);
-  void Bitmap(GLsizei width, GLsizei height, GLfloat xorig, GLfloat yorig,
-      GLfloat xmove, GLfloat ymove, const GLubyte *bitmap);
+             GLdouble near_val, GLdouble far_val) override;
+  void LoadIdentity() override;
+  void PopMatrix() override;
+  void PushMatrix() override;
+  void Rotatef(GLfloat angle, GLfloat x, GLfloat y, GLfloat z) override;
+  void Scalef(GLfloat x, GLfloat y, GLfloat z) override;
+  void Translatef(GLfloat x, GLfloat y, GLfloat z) override;
+  void Viewport(GLint x, GLint y, GLsizei width, GLsizei height) override;
+  void CallList(GLuint list) override;
+  void EndList() override;
+  void NewList(GLuint list, GLenum mode) override;
+  void ShadeModel(GLenum mode) override;
   void DrawPixels(GLsizei width, GLsizei height, GLenum format, GLenum type,
-      const GLvoid *pixels);
-  void PixelStorei(GLenum pname, GLint param);
-  void PixelTransferf(GLenum pname, GLfloat param);
-  void PixelZoom(GLfloat xfactor, GLfloat yfactor);
+      const GLvoid *pixels) override;
+  void PixelStorei(GLenum pname, GLint param) override;
+  void PixelTransferf(GLenum pname, GLfloat param) override;
+  void PixelZoom(GLfloat xfactor, GLfloat yfactor) override;
   void ReadPixels(GLint x, GLint y, GLsizei width, GLsizei height,
-      GLenum format, GLenum type, GLvoid *pixels);
-  void DepthMask(GLboolean flag);
-  void ClearStencil(GLint s);
-  void StencilFunc(GLenum func, GLint ref, GLuint mask);
-  void StencilOp(GLenum fail, GLenum zfail, GLenum zpass);
-  void BindTexture(GLenum target, GLuint texture);
-  void DeleteTextures(GLsizei n, const GLuint *textures);
-  void GenTextures(GLsizei n, GLuint *textures);
-  void TexEnvf(GLenum target, GLenum pname, GLfloat param);
-  void TexParameteri(GLenum target, GLenum pname, GLint param);
-  void TexImage2D(GLenum target, GLint level, GLint internalFormat,
-      GLsizei width, GLsizei height, GLint border,
-      GLenum format, GLenum type, const GLvoid *pixels);
-  bool supportsReadPixels() const
+      GLenum format, GLenum type, GLvoid *pixels) override;
+  void DepthMask(GLboolean flag) override;
+  void ClearStencil(GLint s) override;
+  void StencilFunc(GLenum func, GLint ref, GLuint mask) override;
+  void StencilOp(GLenum fail, GLenum zfail, GLenum zpass) override;
+  bool supportsReadPixels() const override
     { return true; }
 
   // ========================================
 
-  bool drawText(const std::string& text, float x, float y, float angle);
-  void drawPolygon(const QPolygonF& points);
-  void drawPolygons(const QList<QPolygonF>& polygons) Q_DECL_OVERRIDE;
+  Colour getColour() override;
 
-  void drawReprojectedImage(const QImage& image, const float* mapPositionsXY,
-      const diutil::Rect_v& imageparts, bool smooth);
+  // ========================================
+
+  void setColour(const Colour& c, bool alpha = true) override;
+  bool drawText(const QString& text, const QPointF& xy, float angle) override;
+  void drawPolygon(const QPolygonF& points) override;
+  void drawPolygons(const QList<QPolygonF>& polygons) override;
+
+  void drawScreenImage(const QPointF&, const QImage&) override;
 };
 
 #endif // DIOPENGLPAINTER_H

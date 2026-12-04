@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,12 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
-#include "diTrajectoryPlot.h"
+#include "diana_config.h"
 
 #include "diGLPainter.h"
+#include "diStaticPlot.h"
+#include "diTrajectoryPlot.h"
+#include "util/string_util.h"
 
 #include <puTools/miStringFunctions.h>
 
@@ -49,7 +48,6 @@
 #define MILOGGER_CATEGORY "diana.TrajectoryPlot"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
 
 namespace {
@@ -74,17 +72,23 @@ TrajectoryPlot::~TrajectoryPlot()
 
 void TrajectoryPlot::setTrajectoryData(const TrajectoryData_v& t)
 {
-  reprojectedXY.clear();
+  mNeedPrepare = true;
   trajectories = t;
-  prepare();
+  setPlotName("Trajektorier" + fieldStr);
+  switchProjection();
 }
 
-bool TrajectoryPlot::prepare()
+void TrajectoryPlot::changeProjection(const Area& /*mapArea*/, const Rectangle& /*plotSize*/, const diutil::PointI& /*physSize*/)
+{
+  switchProjection();
+}
+
+void TrajectoryPlot::switchProjection()
 {
   METLIBS_LOG_SCOPE();
 
   if (!mNeedPrepare && oldArea.P() == getStaticPlot()->getMapArea().P())
-    return true;
+    return;
 
   reprojectedXY.clear();
 
@@ -130,11 +134,14 @@ bool TrajectoryPlot::prepare()
 
   oldArea = getStaticPlot()->getMapArea();
   mNeedPrepare = false;
-
-  return true;
 }
 
-int TrajectoryPlot::trajPos(const vector<string>& vstr)
+void TrajectoryPlot::changeTime(const miutil::miTime& newTime)
+{
+  mapTime_ = newTime;
+}
+
+int TrajectoryPlot::trajPos(const std::vector<std::string>& vstr)
 {
   METLIBS_LOG_SCOPE();
   if (METLIBS_LOG_DEBUG_ENABLED()) {
@@ -147,18 +154,18 @@ int TrajectoryPlot::trajPos(const vector<string>& vstr)
   int nvstr = vstr.size();
   for(int k=0; k<nvstr; k++){
 
-    std::string value,orig_value,key;
-    std::string pin = vstr[k];
-    vector<std::string> tokens = miutil::split_protected(pin, '"','"');
-    int n = tokens.size();
+    int numMarker = 1; // number of actual startpositions
+    float markerRadius = 50*1000; // size of multi-startposition rectangle, in m
 
-    for( int i=0; i<n; i++){
-      vector<std::string> stokens = miutil::split(tokens[i], 0, "=");
+    const std::vector<std::string> tokens = miutil::split_protected(vstr[k], '"','"');
+    for (size_t i=0; i<tokens.size(); i++) {
+      const std::vector<std::string> stokens = miutil::split(tokens[i], 0, "=");
       if (METLIBS_LOG_DEBUG_ENABLED()) {
         METLIBS_LOG_DEBUG("stokens:");
         for (size_t j=0; j<stokens.size(); j++)
           METLIBS_LOG_DEBUG("  " << stokens[j]);
       }
+      std::string value, orig_value, key;
       if (stokens.size() == 1) {
         key= miutil::to_lower(stokens[0]);
         if (key == "clear") {
@@ -168,36 +175,45 @@ int TrajectoryPlot::trajPos(const vector<string>& vstr)
           clearData();
           startPositions.clear();
         }
-      } else if( stokens.size() == 2) {
+      } else if (stokens.size() == 2) {
         key        = miutil::to_lower(stokens[0]);
         orig_value = stokens[1];
         value      = miutil::to_lower(stokens[1]);
-        if (key == "plot" ){
-          if(value == "on")
+        if (key == "plot") {
+          if (value == "on")
             plot_on = true;
           else
             plot_on = false;
           action= 1;  // add or remove annotation
         } else if (key == "longitudelatitude" || key == "latitudelongitude") {
           const int dilon = (key == "longitudelatitude") ? 0 : 1, dilat = 1 - dilon;
-          const vector<std::string> lonlat = miutil::split(value, 0, ",");
+          const std::vector<std::string> lonlat = miutil::split(value, 0, ",");
           const int n = lonlat.size();
           for (int i=0; i<n; i+=2) {
             const float lon = miutil::to_double(lonlat[i+dilon]),
                 lat = miutil::to_double(lonlat[i+dilat]);
-            startPositions.push_back(LonLat::fromDegrees(lon, lat));
+            const LonLat sp = LonLat::fromDegrees(lon, lat);
+            startPositions.push_back(sp);
+
+            const int numExtra = numMarker - 1;
+            if (numExtra > 0 && markerRadius > 0) {
+              for (int j=0; j<numExtra; ++j)
+                startPositions.push_back(sp.stepDirection(markerRadius, j * (2*M_PI/numExtra)));
+            }
           }
         } else if (key == "field" ) {
-          if (orig_value[0]=='"')
-            fieldStr= orig_value.substr(1,orig_value.length()-2);
-          else
-            fieldStr = orig_value;
+          fieldStr = diutil::quote_removed(orig_value);
         } else if (key == "colour" )
           colourPast = Colour(value);
         else if (key == "linewidth" )
           lineWidth = atoi(value.c_str());
         else if (key == "linetype" )
           lineType = Linetype(value);
+        else if (key == "radius" )
+          // "radius" is given in km, we want to keep m
+          markerRadius = 1000*miutil::to_float(value);
+        else if (key == "numpos" )
+          numMarker = miutil::to_int(value);
       }
     }
   }
@@ -214,10 +230,10 @@ void TrajectoryPlot::plot(DiGLPainter* gl, PlotOrder zorder)
 {
   METLIBS_LOG_SCOPE();
 
-  if (!plot_on || !isEnabled() || zorder != LINES)
+  if (!plot_on || !isEnabled() || zorder != PO_LINES)
     return;
 
-  prepare();
+  switchProjection();
 
   const Colour& cP = getStaticPlot()->notBackgroundColour(colourPast);
   const Colour& cF = getStaticPlot()->notBackgroundColour(colourFuture);
@@ -230,14 +246,12 @@ void TrajectoryPlot::plot(DiGLPainter* gl, PlotOrder zorder)
     // only draw marker positions, trajectories not yet calculated/set
     const QPolygonF& r = reprojectedXY.at(0);
     for (int i=0; i<r.size(); ++i)
-      gl->fillCircle(r.at(i).x(), r.at(i).y(), d);
+      gl->drawCircle(true, r.at(i).x(), r.at(i).y(), d);
     return;
   } else if (trajectories.size() != reprojectedXY.size()) {
     METLIBS_LOG_ERROR("trajectories.size() != reprojectedXY.size()");
     return;
   }
-
-  const miutil::miTime& tnow = getStaticPlot()->getTime();
 
   for (size_t i=0; i<reprojectedXY.size(); ++i) {
     const TrajectoryData& t = trajectories[i];
@@ -245,9 +259,9 @@ void TrajectoryPlot::plot(DiGLPainter* gl, PlotOrder zorder)
 
     QPolygonF past, future;
     for (int j = 0; j < t.size(); j += 1) {
-      if (t.time(j) <= tnow)
+      if (t.time(j) <= mapTime_)
         past << r.at(j);
-      if (t.time(j) >= tnow)
+      if (t.time(j) >= mapTime_)
         future << r.at(j);
     }
 
@@ -269,39 +283,35 @@ void TrajectoryPlot::plot(DiGLPainter* gl, PlotOrder zorder)
       gl->drawArrowHead(p1.x(), p1.y(), p2.x(), p2.y(), d*10);
     }
 
-    if (t.time(t.mStartIndex) <= tnow)
+    if (t.time(t.mStartIndex) <= mapTime_)
       gl->setColour(cP);
     else
       gl->setColour(cF);
-    gl->fillCircle(r.at(t.mStartIndex).x(), r.at(t.mStartIndex).y(), d);
+    gl->drawCircle(true, r.at(t.mStartIndex).x(), r.at(t.mStartIndex).y(), d);
   }
 }
 
+std::string TrajectoryPlot::getEnabledStateKey() const
+{
+  return "trajectory-" + fieldStr;
+}
 
 void TrajectoryPlot::clearData()
 {
   trajectories.clear();
   reprojectedXY.clear();
+  setPlotName("");
 }
 
-void TrajectoryPlot::getTrajectoryAnnotation(string& s, Colour& c)
+void TrajectoryPlot::getAnnotation(std::string& s, Colour& c) const
 {
   if (plot_on && !trajectories.empty()) {
-    //int l= 16;
-    //if (firstTime.min()==0 && lastTime.min()==0)
-    //  l= 13;
-    s= "Trajektorier " + fieldStr
-        /*+ " "   + firstTime.isoTime().substr(0,l)
-          + " - " +  lastTime.isoTime().substr(0,l) + " UTC"*/;
+    s = getPlotName();
     c = getStaticPlot()->notBackgroundColour(colourPast);
   } else {
-    s= "";
+    s.clear();
   }
-
-  // ADC temporary hack
-  setPlotName(s);
 }
-
 
 bool TrajectoryPlot::printTrajectoryPositions(const std::string& filename)
 {
@@ -321,7 +331,7 @@ bool TrajectoryPlot::printTrajectoryPositions(const std::string& filename)
   fs << "[NAME TRAJECTORY]" << std::endl
      << "[COLUMNS " << std::endl
      << "Date:d   Time:t      Lon:r   Lat:r   No:r]" << std::endl
-     << "[DATA]" << endl;
+     << "[DATA]" << std::endl;
   fs.setf(std::ios::showpoint);
   fs.precision(7);
 

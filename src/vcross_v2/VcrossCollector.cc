@@ -1,27 +1,44 @@
+/*
+  Diana - A Free Meteorological Visualisation Tool
+
+  Copyright (C) 2014-2021 met.no
+
+  Contact information:
+  Norwegian Meteorological Institute
+  Box 43 Blindern
+  0313 OSLO
+  NORWAY
+  email: diana@met.no
+
+  This file is part of Diana
+
+  Diana is free software; you can redistribute it and/or modify
+  it under the terms of the GNU General Public License as published by
+  the Free Software Foundation; either version 2 of the License, or
+  (at your option) any later version.
+
+  Diana is distributed in the hope that it will be useful,
+  but WITHOUT ANY WARRANTY; without even the implied warranty of
+  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+  GNU General Public License for more details.
+
+  You should have received a copy of the GNU General Public License
+  along with Diana; if not, write to the Free Software
+  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
+*/
 
 #include "VcrossCollector.h"
 #include "VcrossComputer.h"
 #include <diField/VcrossUtil.h>
-#include <puTools/mi_boost_compatibility.hh>
 #include <puTools/miStringFunctions.h>
-
-#include <boost/algorithm/string/join.hpp>
-#include <boost/make_shared.hpp>
 
 #define MILOGGER_CATEGORY "vcross.Collector"
 #include "miLogger/miLogging.h"
 
 namespace vcross {
 
-std::string SelectedPlot::optionString() const
-{
-  return boost::algorithm::join(options, " ");
-}
-
-// ########################################################################
-
 Collector::Collector(Setup_p setup)
-  : mResolver(miutil::make_shared<Resolver>(setup))
+  : mResolver(std::make_shared<Resolver>(setup))
 {
 }
 
@@ -55,13 +72,13 @@ bool Collector::clear()
 
 // ------------------------------------------------------------------------
 
-int Collector::selectPlot(const ModelReftime& model, const std::string& plot, const string_v& options)
+int Collector::selectPlot(const ModelReftime& model, const std::string& plot, const miutil::KeyValue_v& options)
 {
   return insertPlot(model, plot, options, -1);
 }
 
 
-int Collector::insertPlot(const ModelReftime& model, const std::string& plot, const string_v& options, int index)
+int Collector::insertPlot(const ModelReftime& model, const std::string& plot, const miutil::KeyValue_v& options, int index)
 {
   METLIBS_LOG_SCOPE(LOGVAL(model) << LOGVAL(plot));
   ResolvedPlot_cp rp = mResolver->getResolvedPlot(model, plot);
@@ -96,11 +113,20 @@ bool Collector::removePlot(int index)
 }
 
 
+bool Collector::hasVisiblePlot() const
+{
+  for (const SelectedPlot_p sp : mSelectedPlots)
+    if (sp->visible)
+      return true;
+  return false;
+}
+
+
 ModelReftime Collector::getFirstModel() const
 {
-  for (SelectedPlot_pv::const_iterator itSP = mSelectedPlots.begin(); itSP != mSelectedPlots.end(); ++itSP)
-    if ((*itSP)->visible)
-      return (*itSP)->model;
+  for (const SelectedPlot_p sp : mSelectedPlots)
+    if (sp->visible)
+      return sp->model;
   return ModelReftime();
 }
 
@@ -127,11 +153,11 @@ void Collector::requireField(const ModelReftime& model, InventoryBase_cp field)
 
 void Collector::requireVertical(Z_AXIS_TYPE zType)
 {
-  for (model_required_m::iterator it = mModelRequired.begin(); it != mModelRequired.end(); ++it) {
-    InventoryBase_cps& required = it->second;
-    const InventoryBase_cps fields = it->second; // take copy, not reference, as we modify it->second in the following loop
-    for (InventoryBase_cps::const_iterator it = fields.begin(); it != fields.end(); ++it)
-      vcross::collectRequiredVertical(required, *it, zType);
+  for (auto& mr : mModelRequired) {
+    InventoryBase_cps& required = mr.second;
+    const InventoryBase_cps fields = mr.second; // take copy, not reference, as we modify it->second in the following loop
+    for (InventoryBase_cp f : fields)
+      vcross::collectRequiredVertical(required, f, zType);
   }
 }
 
@@ -149,9 +175,8 @@ void Collector::requirePlot(SelectedPlot_p sp)
     return;
 
   InventoryBase_cps& required = mModelRequired[sp->model];
-  const FieldData_cpv& args = sp->resolved->arguments;
-  for (FieldData_cpv::const_iterator it = args.begin(); it != args.end(); ++it)
-    collectRequired(required, *it);
+  for (FieldData_cp fd : sp->resolved->arguments)
+    collectRequired(required, fd);
 }
 
 

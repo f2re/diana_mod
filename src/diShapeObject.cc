@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2015 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,35 +27,34 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diShapeObject.h"
 
 #include "diColourShading.h"
+#include "diField/diPoint.h"
 #include "diGLPainter.h"
 #include "diPoint.h"
-#include "diUtilities.h"
+#include "diStaticPlot.h"
+#include "util/polygon_util.h"
 
-#include <diField/VcrossUtil.h> // minimize + maximize
+#include <mi_fieldcalc/math_util.h>
+
 #include <puTools/miStringFunctions.h>
 
 #include <QFile>
-#include <QRegExp>
 
 #include <cfloat>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.ShapeObject"
 #include <miLogger/miLogging.h>
 
 /* Created at Wed Oct 12 15:31:16 2005 */
 
-using namespace std;
 using namespace miutil;
 
 namespace /* anonymous */ {
-
 inline XY fromQ(const QPointF& p) { return XY(p.x(), p.y()); }
 
 inline bool encloses(const Rectangle& outer, const Rectangle& inner)
@@ -70,22 +69,21 @@ inline bool encloses(const Rectangle& outer, const Rectangle& inner)
 const int MIN_PIXELS = 1;
 
 // factor by which to extend the map area
-const float AREA_EXTRA = 0.02;
+const float AREA_EXTRA = 0.02f;
 
 // parts/polygons smaller than this fraction of the map are regarded
 // as invisible
-const float AREA_VISIBLE = 0.005;
+const float AREA_VISIBLE = 0.005f;
 
 const bool SKIP_SMALL = false;
 
 } // anonymous namespace
 
 ShapeObject::ShapeObject()
-  : mReductionScale(0, 0) // invalid
+    : ObjectPlot(ShapeXXX)
+    , mReductionScale(0, 0) // invalid
 {
   projection = Projection::geographic();
-
-  typeOfObject = ShapeXXX;
 
   ColourShading cs("standard");
   colours=cs.getColourShading();
@@ -103,10 +101,9 @@ bool ShapeObject::changeProj()
   int npoints = 0;
   float *tx = 0, *ty = 0;
 
+  const auto tf = getStaticPlot()->getMapProjection().transformationFrom(projection);
   bool success = true;
   for (ShpData_v::iterator s = shapes.begin(); s != shapes.end(); ++s) {
-    const SHPObject_p shp = s->shape;
-
     if (npoints < s->nvertices()) {
       npoints = s->nvertices();
       delete[] tx;
@@ -121,26 +118,24 @@ bool ShapeObject::changeProj()
 
       if (projection.isGeographic()) {
         // an ugly fix to avoid problem with -180.0, 180.0
-        const float DEG_LIM = 179.9;
+        const float DEG_LIM = 179.9f;
         if (tx[j] < -DEG_LIM)
           tx[j] = -DEG_LIM;
         else if (tx[j] > DEG_LIM)
           tx[j] = DEG_LIM;
-        tx[j] *= DEG_TO_RAD;
-        ty[j] *= DEG_TO_RAD;
       }
     }
-    success &= getStaticPlot()->ProjToMap(projection, s->nvertices(), tx, ty);
+    tf->forward(s->nvertices(), tx, ty);
 
     s->contours.clear();
     s->rect = Rectangle(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
     s->partRects.clear();
 
-    int np = s->nparts();
-    if (np == 0 && s->type() == SHPT_POINT && s->nvertices() == 1)
-      np = 1;
-    for (int p=0; p<np; ++p) {
-      const int pb = s->pbegin(p), pe = s->pend(p);
+    const int np = s->nparts();
+    const bool single_point = (np == 0 && s->type() == SHPT_POINT && s->nvertices() == 1);
+    for (int p=0; (single_point && p==0) || p<np; ++p) {
+      const int pb = single_point ? 0 : s->pbegin(p);
+      const int pe = single_point ? 0 : s->pend(p);
 
       QPolygonF polygon;
       polygon << QPointF(tx[pb], ty[pb]);
@@ -150,16 +145,16 @@ bool ShapeObject::changeProj()
 
       for (int v=pb+1; v<pe; v++) {
         polygon << QPointF(tx[v], ty[v]);
-        vcross::util::minimaximize(pr.x1, pr.x2, tx[v]);
-        vcross::util::minimaximize(pr.y1, pr.y2, ty[v]);
+        miutil::minimaximize(pr.x1, pr.x2, tx[v]);
+        miutil::minimaximize(pr.y1, pr.y2, ty[v]);
       }
 
       s->contours << polygon;
 
-      vcross::util::minimize(s->rect.x1, pr.x1);
-      vcross::util::minimize(s->rect.y1, pr.y1);
-      vcross::util::maximize(s->rect.x2, pr.x2);
-      vcross::util::maximize(s->rect.y2, pr.y2);
+      miutil::minimize(s->rect.x1, pr.x1);
+      miutil::minimize(s->rect.y1, pr.y1);
+      miutil::maximize(s->rect.x2, pr.x2);
+      miutil::maximize(s->rect.y2, pr.y2);
     }
   }
 
@@ -189,8 +184,18 @@ bool ShapeObject::read(const std::string& filename)
   for (int i = 0; i < nEntities; i++) {
     SHPObject_p shp(SHPReadObject(hSHP, i), SHPDestroyObject);
     const int type = shp->nSHPType;
-    if (type == SHPT_POLYGON || type == SHPT_ARC || type == SHPT_POINT)
+    const bool xytype =
+        (  type == SHPT_POLYGON  || type == SHPT_ARC  || type == SHPT_POINT);
+    const bool xyzmtype =
+        (  type == SHPT_POLYGONZ || type == SHPT_ARCZ || type == SHPT_POINTZ
+        || type == SHPT_POLYGONM || type == SHPT_ARCM || type == SHPT_POINTM);
+    if (xyzmtype)
+      METLIBS_LOG_INFO("SHPObject[" << i << "]: z and m data will be ignored");
+    if (xytype || xyzmtype) {
       shapes.push_back(ShpData(shp));
+    } else {
+      METLIBS_LOG_INFO("SHPObject[" << i << "]: unsupported  type " << type);
+    }
   }
 
   SHPClose(hSHP);
@@ -249,12 +254,12 @@ void ShapeObject::plot(DiGLPainter* gl, PlotOrder porder)
   METLIBS_LOG_TIME(LOGVAL(shapes.size()));
   makeColourmap();
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
-  for (ShpData_v::const_iterator s = shapes.begin(); s != shapes.end(); ++s) {
-    if (s->type() != SHPT_POLYGON)
+  for (ShpData& s : shapes) {
+    if (s.type() != SHPT_POLYGON)
       continue;
 
-    gl->setLineStyle(s->colour, 2);
-    gl->drawPolygons(s->contours); // TODO optimize like in the other plot(...) function
+    gl->setLineStyle(s.colour, 2);
+    gl->drawPolygons(s.contours); // TODO optimize like in the other plot(...) function
   }
 }
 
@@ -276,10 +281,10 @@ bool ShapeObject::plot(DiGLPainter* gl,
   reduceForScale();
 
   //also scale according to windowheight and width (standard is 500)
-  float scalefactor = sqrtf(getStaticPlot()->getPhysHeight()*getStaticPlot()->getPhysHeight()
-      +getStaticPlot()->getPhysWidth()*getStaticPlot()->getPhysWidth())/500;
-  int fontSizeToPlot = int(2*7000000/gcd * scalefactor);
-  int symbol_rad = symbol;
+  const float scalefactor = getStaticPlot()->getPhysDiagonal();
+  const int fontSizeToPlot = int(2*7000000/gcd * scalefactor/500);
+  const float symbol_rad = symbol/scalefactor;
+  const float point_rad = linewidth*2/scalefactor;
 
   const Rectangle areaX = diutil::adjustedRectangle(area.R(),
       AREA_EXTRA*area.R().width()  + 2*linewidth * getStaticPlot()->getPhysToMapScaleX(),
@@ -289,6 +294,8 @@ bool ShapeObject::plot(DiGLPainter* gl,
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
 
+  size_t item_count = 0;
+  const size_t item_limit = 0;
   for (ShpData_v::const_iterator s = shapes.begin(); s != shapes.end(); ++s) {
     if (s->contours.isEmpty())
       continue;
@@ -296,20 +303,26 @@ bool ShapeObject::plot(DiGLPainter* gl,
     if (!areaX.intersects(s->rect))
       continue;
 
+    if (item_limit > 0 && ++item_count >= item_limit) {
+      METLIBS_LOG_WARN("stop plotting after " << item_limit << " items");
+      break;
+    }
+
     if (s->type() == SHPT_POINT) {
-      gl->setColour(lcolour);
       const QPolygonF& p = s->contours.at(0);
       if (s->nparts() == 0 && special==true && s->nvertices()==1) {
-        gl->setFont(poptions.fontname, fontSizeToPlot, DiCanvas::F_NORMAL);
+        // METLIBS_LOG_DEBUG("plotting a special SHPT_POINT");
+        gl->setFont(poptions.fontname, diutil::F_NORMAL, fontSizeToPlot);
         gl->drawText("SSS", s->shape->padfX[0], s->shape->padfY[0], 0.0);
         gl->setLineStyle(lcolour, 2);
-        gl->fillCircle(p.at(0).x(), p.at(0).y(), symbol_rad);
+        gl->drawCircle(true, p.at(0).x(), p.at(0).y(), symbol_rad);
       } else {
+        // METLIBS_LOG_DEBUG("plotting SHPT_POINT(s)");
         gl->setColour(lcolour);
         for (int k = 0; k < p.size(); k++) {
           const QPointF& ppk = p.at(k);
           if (areaX.isinside(ppk.x(), ppk.y()))
-            gl->fillCircle(ppk.x(), ppk.y(), linewidth*2);
+            gl->drawCircle(true, ppk.x(), ppk.y(), point_rad);
         }
       }
       continue;
@@ -322,10 +335,10 @@ bool ShapeObject::plot(DiGLPainter* gl,
     if (SKIP_SMALL && fabs(s->rect.width()) < visibleW && fabs(s->rect.height()) < visibleH)
       continue;
 
-    QList<QPolygonF> contours;
+    QList<QPolygonF> lines, fills;
     for (int p=0; p < s->nparts(); p++) {
       const QPolygonF& part =s->reduced.at(p);
-      if (part.size() < 3)
+      if (part.size() < 2 || (!cont && land && part.size() < 3))
         continue;
 
       const Rectangle& pr = s->partRects[p];
@@ -343,22 +356,24 @@ bool ShapeObject::plot(DiGLPainter* gl,
         const QPolygonF trimmed = diutil::trimToRectangle(areaX, part);
         METLIBS_LOG_DEBUG(LOGVAL(part.size()) << LOGVAL(trimmed.size()));
         if (trimmed.size() >= 3)
-          contours << trimmed;
+          fills << trimmed;
+        else if (cont && trimmed.size() == 2)
+          lines << trimmed;
       } else {
-        contours << part;
+        fills << part;
       }
     }
-    if (contours.isEmpty())
-      continue;
 
-    if (land && s->type() == SHPT_POLYGON) {
+    if (!fills.isEmpty() && land && s->type() == SHPT_POLYGON) {
       gl->setColour(fcolour);
-      gl->drawPolygons(contours);
+      gl->drawPolygons(fills);
     }
-    if (cont) {
+    if (cont && !(fills.isEmpty() && lines.isEmpty())) {
       gl->setLineStyle(lcolour, linewidth, linetype);
-      for (int i=0; i<contours.size(); ++i)
-        gl->drawPolyline(contours.at(i));
+      for (int i=0; i<fills.size(); ++i)
+        gl->drawPolyline(fills.at(i));
+      for (int i=0; i<lines.size(); ++i)
+        gl->drawPolyline(lines.at(i));
     }
   }
   return true;
@@ -366,8 +381,8 @@ bool ShapeObject::plot(DiGLPainter* gl,
 
 static void writeColour(std::ostream& rs, const Colour& col)
 {
-  rs << ";" << (int) col.R() << ":" << (int) col.G() << ":"
-     << (int) col.B() <<";;";
+  rs << ";" << int(col.R()) << ":" << int(col.G()) << ":"
+     << int(col.B()) <<";;";
 }
 
 bool ShapeObject::getAnnoTable(std::string& str)
@@ -376,22 +391,19 @@ bool ShapeObject::getAnnoTable(std::string& str)
   std::ostringstream rs;
   rs << "table=\"" << fname;
   if (stringcolourmapMade) {
-    map <std::string,Colour>::iterator q=stringcolourmap.begin();
-    for (; q!=stringcolourmap.end(); q++) {
-      writeColour(rs, q->second);
-      rs << q->first;
+    for (auto&& q : stringcolourmap) {
+      writeColour(rs, q.second);
+      rs << q.first;
     }
   } else if (intcolourmapMade) {
-    map <int,Colour>::iterator q=intcolourmap.begin();
-    for (; q!=intcolourmap.end(); q++) {
-      writeColour(rs, q->second);
-      rs << q->first;
+    for (auto&& q : intcolourmap) {
+      writeColour(rs, q.second);
+      rs << q.first;
     }
   } else if (doublecolourmapMade) {
-    map <double,Colour>::iterator q=doublecolourmap.begin();
-    for (; q!=doublecolourmap.end(); q++) {
-      writeColour(rs, q->second);
-      rs << q->first;
+    for (auto&& q : doublecolourmap) {
+      writeColour(rs, q.second);
+      rs << q.first;
     }
   }
   str = rs.str();
@@ -416,7 +428,7 @@ void ShapeObject::makeColourmap()
   else if (dbfIntName.size())
     fname=dbfIntName[0];
 
-  const int ncolours = colours.size();
+  const size_t ncolours = colours.size();
 
   // strings, first find which vector of strings to use, dbfStringDescr
   for (size_t idsn=0; idsn < dbfStringName.size(); idsn++) {
@@ -621,27 +633,16 @@ bool ShapeObject::readProjection(const std::string& shpfilename)
   METLIBS_LOG_DEBUG(LOGVAL(prjfile.size()));
 
   prjfile.open(QIODevice::ReadOnly);
-  const QString prj(prjfile.readAll());
+  const std::string prj = QString(prjfile.readAll()).toStdString();
   prjfile.close();
 
-  METLIBS_LOG_DEBUG(LOGVAL(prj.toStdString()));
-  if (prj.isEmpty())
+  METLIBS_LOG_DEBUG(LOGVAL(prj));
+  if (prj.empty())
     return false;
 
-  if (prj.startsWith("PROJCS[\"")) {
-    const QRegExp r_utm("\"WGS_1984_UTM_Zone_(\\d+).\"");
-    if (r_utm.indexIn(prj, 0) != -1) {
-      const QString proj4 = "+proj=utm +zone=" + r_utm.cap(1)
-          + " +ellps=WGS84 +datum=WGS84 +units=m";
-      METLIBS_LOG_DEBUG(LOGVAL(proj4.toStdString()));
-      projection.set_proj_definition(proj4.toStdString());
-    }
-  } else if (prj.startsWith("GEOGCS[\"GCS_WGS_1984\"")) {
-    projection = Projection::geographic();
-  } else {
-    METLIBS_LOG_WARN("shapefile prj not understood: " << prj.toStdString());
-    return false;
-  }
+  if (projection.setFromWKT(prj))
+    return true;
 
-  return true;
+  METLIBS_LOG_WARN("shapefile prj not understood: '" << prj << "'");
+  return false;
 }

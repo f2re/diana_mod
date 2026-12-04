@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,30 +28,44 @@
  */
 //#define DEBUGREDRAW
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
+
+#include "diEditManager.h"
+
+#include "diAnnotationPlot.h"
+#include "diEventResult.h"
+#include "diField/diField.h"
+#include "diFieldEdit.h"
+#include "diFieldPlot.h"
+#include "diFieldPlotCluster.h"
+#include "diFieldPlotCommand.h"
+#include "diFieldPlotManager.h"
+#include "diLabelPlotCommand.h"
+#include "diMapMode.h"
+#include "diObjectManager.h"
+#include "diObsPositions.h"
+#include "diPlotCommandFactory.h"
+#include "diPlotModule.h"
+#include "diStaticPlot.h"
+#include "diUndoFront.h"
+#include "diUtilities.h"
+#include "diWeatherArea.h"
+#include "diWeatherFront.h"
+#include "diWeatherSymbol.h"
+#include "miSetupParser.h"
+#include "util/charsets.h"
+#include "util/misc_util.h"
+#include "util/subprocess.h"
+
+#include <mi_fieldcalc/math_util.h>
+
+#include <puTools/miDirtools.h>
+#include <puTools/miStringFunctions.h>
 
 #include <fstream>
-
-#include <diEditManager.h>
-#include <diPlotModule.h>
-#include <diObjectManager.h>
-#include <diFieldPlotManager.h>
-#include <diWeatherFront.h>
-#include <diWeatherSymbol.h>
-#include <diWeatherArea.h>
-#include <diMapMode.h>
-#include <diFieldPlot.h>
-#include <diUndoFront.h>
-#include <diFieldEdit.h>
-#include <diAnnotationPlot.h>
-#include "diUtilities.h"
-#include <puTools/miDirtools.h>
-#include <puTools/miSetupParser.h>
-
 #include <iomanip>
 #include <set>
+#include <sstream>
 #include <cmath>
 
 #include <QKeyEvent>
@@ -66,60 +78,20 @@
 
 //#define DEBUGPRINT
 using namespace miutil;
-using namespace std;
-
-namespace {
-//useful functions not belonging to EditManager
-
-editToolInfo newEditToolInfo(const std::string & newName,
-    const int newIndex,
-    const std::string & newColour="black",
-    const std::string & newBorderColour="black",
-    const int & newSizeIncrement=0,
-    const bool & newSpline=true,
-    const std::string& newLinetype ="solid",
-    const std::string& newFilltype="")
-{
-  editToolInfo eToolInfo;
-  eToolInfo.name=  newName;
-  eToolInfo.index= newIndex;
-  eToolInfo.colour= newColour;
-  eToolInfo.borderColour= newBorderColour;
-  eToolInfo.sizeIncrement= newSizeIncrement;
-  eToolInfo.spline=newSpline;
-  eToolInfo.linetype=newLinetype;
-  eToolInfo.filltype=newFilltype;
-  return eToolInfo;
-}
-
-editModeInfo newEditModeInfo(const std::string & newmode,
-    const vector<editToolInfo>& newtools)
-{
-  editModeInfo eModeInfo;
-  eModeInfo.editmode=newmode;
-  eModeInfo.edittools=newtools;
-  return eModeInfo;
-}
-
-mapModeInfo newMapModeInfo(const std::string & newmode,
-    const vector<editModeInfo>& newmodeinfo)
-{
-  mapModeInfo mModeInfo;
-  mModeInfo.mapmode= newmode;
-  mModeInfo.editmodeinfo= newmodeinfo;
-  return mModeInfo;
-}
-
-} // namespace
-
 
 EditManager::EditManager(PlotModule* pm, ObjectManager* om, FieldPlotManager* fm)
-: plotm(pm), objm(om), fieldPlotManager(fm), mapmode(normal_mode), edittool(0), editpause(false),
-combinematrix(0),numregs(0), hiddenObjects(false),
-hiddenCombining(false), hiddenCombineObjects(false), showRegion(-1)
-, apEditmessage(0)
-, inEdit(false)
-, producttimedefined(false)
+    : plotm(pm)
+    , objm(om)
+    , fieldPlotManager(fm)
+    , mapmode(normal_mode)
+    , editpause(false)
+    , moved(false)
+    , numregs(0)
+    , hiddenObjects(false)
+    , hiddenCombining(false)
+    , hiddenCombineObjects(false)
+    , showRegion(-1)
+    , producttimedefined(false)
 {
   if (plotm==0 || objm==0){
     METLIBS_LOG_WARN("Catastrophic error: plotm or objm == 0");
@@ -127,14 +99,10 @@ hiddenCombining(false), hiddenCombineObjects(false), showRegion(-1)
 
   initEditTools();
   ObjectPlot::defineTranslations();
-  unsentProduct = false;
-  moved=false;
 }
 
 EditManager::~EditManager()
 {
-  delete apEditmessage;
-  apEditmessage = 0;
 }
 
 bool EditManager::parseSetup()
@@ -142,26 +110,25 @@ bool EditManager::parseSetup()
   METLIBS_LOG_SCOPE();
 
   std::string section="EDIT";
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
 
   if (!SetupParser::getSection(section,vstr)){
-    METLIBS_LOG_ERROR("No " << section << " section in setupfile, ok.");
+    METLIBS_LOG_WARN("No " << section << " section in setupfile, ok.");
     return true;
   }
 
-  int i,n,nval, nv=0, nvstr=vstr.size();
+  size_t nv=0;
+  const size_t nvstr=vstr.size();
   std::string key,error;
-  vector<std::string> values, vsub;
+  std::vector<std::string> values, vsub;
   bool ok= true;
 
   while (ok && nv<nvstr) {
 
     SetupParser::splitKeyValue(vstr[nv],key,values);
-    nval= values.size();
 
     // yet only products in this setup section...
     EditProduct ep;
-    ep.areaminimize= false;
     ep.standardSymbolSize=60;
     ep.complexSymbolSize=6;
     ep.frontLineWidth=8;
@@ -171,11 +138,9 @@ bool EditManager::parseSetup()
     ep.minutesStartEarly= 0;
     ep.minutesStartLate=  0;
     ep.combineBorders="./ANAborders.";  // default as old version
-    ep.winX=  0;
-    ep.winY=  0;
     ep.autoremove= -1;
 
-    if (key=="product" && nval==1) {
+    if (key=="product" && values.size()==1) {
       ep.name= values[0];
       nv++;
     } else {
@@ -185,24 +150,20 @@ bool EditManager::parseSetup()
     while (ok && nv<nvstr) {
 
       SetupParser::splitKeyValue(vstr[nv],key,values);
-      nval= values.size();
+      const size_t nval= values.size();
       if (key=="end.product") {
         nv++;
         break;
-      } else if (key=="drawtools"){
-        for (int j=0; j<nval; j++)
-          ep.drawtools.push_back(values[j]);
       } else if (nval==0) {
         // keywords without any values
-        if (key=="grid.minimize")
-          ep.areaminimize= true;
-        else
+        if (key != "grid.minimize")
           ok= false;
-      } else if (key=="local_save_dir" && nval==1) {
-        ep.local_savedir = values[0];
 
-      } else if (key=="prod_save_dir" && nval==1) {
-        ep.prod_savedir = values[0];
+      } else if (key=="local_save_dir") {
+        diutil::insert_all(ep.local_savedirs, values);
+
+      } else if (key=="prod_save_dir") {
+        diutil::insert_all(ep.prod_savedirs, values);
 
       } else if (key=="input_dir") {
         ep.inputdirs.insert(ep.inputdirs.end(),
@@ -227,7 +188,7 @@ bool EditManager::parseSetup()
         epf.minValue= fieldUndef;
         epf.maxValue= fieldUndef;
         epf.editTools.push_back("standard");
-        for (int j=0; j<nval; j++) {
+        for (size_t j=0; j<nval; j++) {
           vsub= miutil::split(values[j], 0, ":");
           if (vsub.size()==2) {
             if (vsub[0]=="filenamepart") {
@@ -259,7 +220,7 @@ bool EditManager::parseSetup()
         ep.commentFilenamePart= values[0];
 
       } else if (key=="local_idents") {
-        for (i=0; i<nval; i++) {
+        for (size_t i=0; i<nval; i++) {
           EditProductId pid;
           pid.name= values[i];
           pid.sendable= false;
@@ -268,7 +229,7 @@ bool EditManager::parseSetup()
         }
 
       } else if (key=="prod_idents") {
-        for (i=0; i<nval; i++) {
+        for (size_t i=0; i<nval; i++) {
           EditProductId pid;
           pid.name= values[i];
           pid.sendable= true;
@@ -277,13 +238,13 @@ bool EditManager::parseSetup()
         }
 
       } else if (key=="combine_ident" && nval>=3) {
-        n= ep.pids.size();
-        i= 0;
+        const size_t n= ep.pids.size();
+        size_t i= 0;
         while (i<n && ep.pids[i].name!=values[0]) i++;
         if (i<n) {
           ep.pids[i].combinable= true;
           ep.pids[i].combineids.clear();
-          for (int j=1; j<nval; j++)
+          for (size_t j=1; j<nval; j++)
             ep.pids[i].combineids.push_back(values[j]);
         } else {
           ok= false;
@@ -299,12 +260,8 @@ bool EditManager::parseSetup()
         ep.frontLineWidth = atoi(values[0].c_str());
       } else if (key=="arealinewidth" && nval==1){
         ep.areaLineWidth = atoi(values[0].c_str());
-      } else if (key=="window_x" && nval==1){
-        ep.winX = atoi(values[0].c_str());
-      } else if (key=="window_y" && nval==1){
-        ep.winY = atoi(values[0].c_str());
       } else if (key=="time_start_early" && nval==1){
-        vector<std::string> vs= miutil::split(values[0], 0, ":", true);
+        std::vector<std::string> vs = miutil::split(values[0], 0, ":", true);
         if (vs.size()==2) {
           int hr= atoi(vs[0].c_str());
           int mn= atoi(vs[1].c_str());
@@ -317,7 +274,7 @@ bool EditManager::parseSetup()
           ok= false;
         }
       } else if (key=="time_start_late" && nval==1){
-        vector<std::string> vs= miutil::split(values[0], 0, ":", true);
+        std::vector<std::string> vs = miutil::split(values[0], 0, ":", true);
         if (vs.size()==2) {
           int hr= atoi(vs[0].c_str());
           int mn= atoi(vs[1].c_str());
@@ -342,16 +299,12 @@ bool EditManager::parseSetup()
 
     if (ok) {
       //
-      if (ep.local_savedir.empty()) ep.local_savedir= ".";
+      if (!ep.local_savedirs.size())
+        ep.local_savedirs.push_back(".");
       // insert savedir as the last inputdir and the last combinedir,
       // this sequence is also kept when timesorting
-      ep.inputdirs.push_back(ep.local_savedir);
-      ep.combinedirs.push_back(ep.local_savedir);
-      //HK !!! important ! default drawtools if not specified in setup
-      if (ep.drawtools.empty()) {
-        ep.drawtools.push_back(OBJECTS_ANALYSIS);
-        ep.drawtools.push_back(OBJECTS_SIGMAPS);
-      }
+      ep.inputdirs.push_back(ep.local_savedirs[0]);
+      ep.combinedirs.push_back(ep.local_savedirs[0]);
       //read commands(OKstrings) from commandfile
       if (not ep.commandFilename.empty())
         readCommandFile(ep);
@@ -386,18 +339,20 @@ void EditManager::readCommandFile(EditProduct & ep)
   // and the OKstrings stored for each product
   std::string s;
   bool merge= false, newmerge;
-  int n,linenum=0;
-  vector<std::string> tmplines;
+  int linenum=0;
+  std::vector<std::string> tmplines;
 
   // open filestream
-  ifstream file(ep.commandFilename.c_str());
+  std::ifstream file(ep.commandFilename.c_str());
   if (!file){
     METLIBS_LOG_ERROR("ERROR OPEN (READ) " << ep.commandFilename);
     return;
   }
-  while (getline(file,s)){
+
+  diutil::GetLineConverter convertline("#");
+  while (convertline(file,s)){
     linenum++;
-    n= s.length();
+    const size_t n = s.length();
     if (n>0) {
       newmerge= false;
       if (s[n-1] == '\\'){
@@ -412,27 +367,22 @@ void EditManager::readCommandFile(EditProduct & ep)
     }
   }
   //split up in LABEL and OTHER info...
-  vector <std::string> labcom,commands;
-  n=tmplines.size();
-  for (int i=0; i<n; i++){
-    std::string s= tmplines[i];
+  ep.labels.clear();
+  ep.OKstrings.clear();
+  for (std::string s : tmplines) {
     miutil::trim(s);
     if (s.empty())
       continue;
-    vector<std::string> vs= miutil::split(s, " ");
-    std::string pre= miutil::to_upper(vs[0]);
-    if (pre=="LABEL")
-      labcom.push_back(s);
+    PlotCommand_cp cmd = makeCommand(s);
+    if (cmd->commandKey()=="LABEL")
+      ep.labels.push_back(cmd);
     else
-      commands.push_back(s);
+      ep.OKstrings.push_back(cmd);
   }
-  ep.labels = labcom;
   METLIBS_LOG_DEBUG("++ EditManager::readCommandFile start reading --------");
-  for (size_t ari=0; ari<ep.labels.size(); ari++)
-       METLIBS_LOG_DEBUG("   " << ep.labels[ari ] << "  ");
+  for (PlotCommand_cp cmd : ep.labels)
+    METLIBS_LOG_DEBUG("   " << cmd->toString());
   METLIBS_LOG_DEBUG("++ EditManager::readCommandFile finish reading ------------");
-
-  ep.OKstrings = commands;
 }
 
 /*----------------------------------------------------------------------
@@ -472,11 +422,8 @@ void EditManager::setEditMode(const std::string mmode,  // mapmode
   bool modeChange= (oldMapMode!=mapmode);
 
   if (mapmode==normal_mode){
-    editmode= edittool= 0;
-    inEdit = false;
+    editmode = 0;
     return;
-  } else {
-    inEdit = true;
   }
 
   int n= mapmodeinfo.size();
@@ -484,14 +431,14 @@ void EditManager::setEditMode(const std::string mmode,  // mapmode
   while (mmidx<n && mmode!=mapmodeinfo[mmidx].mapmode) mmidx++;
   if (mmidx==n){
     METLIBS_LOG_ERROR("diEditManager::setEditMode  no info for mapmode:"
-    << mmode);
-    editmode=edittool=0;
+        << mmode);
+    editmode = 0;
     return;
   }
 
   n= mapmodeinfo[mmidx].editmodeinfo.size();
   if (n==0){ // no defined modes or tools for this mapmode
-    editmode=edittool=0;
+    editmode = 0;
     return;
   }
   int emidx=0;
@@ -499,7 +446,7 @@ void EditManager::setEditMode(const std::string mmode,  // mapmode
       emode!=mapmodeinfo[mmidx].editmodeinfo[emidx].editmode) emidx++;
   if (emidx==n){
     METLIBS_LOG_ERROR("diEditManager::setEditMode  unknown editmode:" << emode);
-    editmode=edittool=0;
+    editmode = 0;
     return;
   }
   editmode= emidx;
@@ -507,12 +454,6 @@ void EditManager::setEditMode(const std::string mmode,  // mapmode
   if (modeChange) showAllObjects();
 
   objm->setEditMode(mapmode, editmode, etool);
-}
-
-
-mapMode EditManager::getMapMode()
-{
-  return mapmode;
 }
 
 /*----------------------------------------------------------------------
@@ -524,103 +465,77 @@ mapMode EditManager::getMapMode()
 ----------------------------  keyboard/mouse event ----------------------
  -----------------------------------------------------------------------*/
 
-void EditManager::sendMouseEvent(QMouseEvent* me, EventResult& res)
+namespace {
+inline bool matchButton(const QMouseEvent* me, Qt::MouseButton button)
 {
-  //  METLIBS_LOG_DEBUG("EditManager::sendMouseEvent");
-  res.savebackground= true;
-  res.background= false;
+  if (me->type() == QEvent::MouseMove)
+    return (me->buttons() & button);
+  else if (me->type() == QEvent::MouseButtonPress)
+    return (me->button() == button);
+  else
+    return false;
+}
+} // namespace
+
+bool EditManager::sendMouseEvent(QMouseEvent* me, EventResult& res)
+{
+  //  METLIBS_LOG_SCOPE();
+  res.enable_background_buffer = true;
+  res.update_background_buffer = false;
   res.repaint= false;
   res.newcursor= edit_cursor;
 
   if (showRegion>=0 && mapmode!=combine_mode)
-    return;
+    return false;
 
   plotm->PhysToMap(me->x(),me->y(),newx,newy);
   objm->getEditObjects().setMouseCoordinates(newx,newy);
 
-  if (mapmode== fedit_mode){
-
-    //field editing
-    if (me->type() == QEvent::MouseButtonPress){
-      if (me->button() == Qt::LeftButton){         // LEFT MOUSE-BUTTON
-        EditEvent ee;                     // send an editevent
-        ee.type= edit_pos;                // ..type edit_pos
-        ee.order= start_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      } else if (me->button() == Qt::MidButton){
-        EditEvent ee;                     // send an edit-event
-        ee.type= edit_inspection;         // ..type edit_inspection
-        ee.order= start_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      } else if (me->button() == Qt::RightButton){ // RIGHT MOUSE-BUTTON
-        EditEvent ee;                     // send an editevent
-        ee.type= edit_size;               // ..type edit_size
-        ee.order= start_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      }
-    } else if (me->type() == QEvent::MouseMove){
-      res.action = quick_browsing;
-      if (me->buttons() == Qt::NoButton){
-        //HK ??? edittool=0, alltid
-        if (edittool != 0)                // ..just set correct cursor
-          res.newcursor= edit_move_cursor;
-        else
-          res.newcursor= edit_value_cursor;
-        res.action = browsing;
-      } else if (me->buttons() & Qt::LeftButton){  // LEFT MOUSE-BUTTON
-        EditEvent ee;                     // send an edit-event
-        ee.type= edit_pos;                // ...type edit_pos
-        ee.order= normal_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      } else if (me->buttons() & Qt::MidButton){
-        EditEvent ee;                     // send an edit-event
-        ee.type= edit_inspection;         // ..type edit_inspection
-        ee.order= normal_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      } else if (me->buttons() & Qt::RightButton){ // RIGHT MOUSE-BUTTON
-        EditEvent ee;                     // send an edit-event
-        ee.type= edit_size;               // ..type edit_size
-        ee.order= normal_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
-      }
+  if (mapmode == fedit_mode) { // field editing
+    const bool m_move = (me->type() == QEvent::MouseMove), m_press = (me->type() == QEvent::MouseButtonPress);
+    if (m_move && me->buttons() == Qt::NoButton) {
+      res.newcursor = edit_value_cursor;
+      res.action = browsing;
+      return true;
     }
-    else if (me->type() == QEvent::MouseButtonRelease){
-      if (me->button() == Qt::LeftButton){         // LEFT MOUSE-BUTTON
-        EditEvent ee;                     // send an edit-event
-        ee.type= edit_pos;                // ..type edit_pos
-        ee.order= stop_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
+    EditEvent ee(newx, newy);
+    if (m_move || m_press) {
+      if (m_press) {
+        ee.order = start_event;
+      } else {
+        res.action = quick_browsing;
+        ee.order = normal_event;
+      }
+      if (matchButton(me, Qt::LeftButton)) {
+        ee.type = edit_pos;
+      } else if (matchButton(me, Qt::MidButton)) {
+        ee.type = edit_inspection;
+      } else if (matchButton(me, Qt::RightButton)) {
+        ee.type = edit_size;
+      } else {
+        return false;
+      }
+      res.repaint = notifyEditEvent(ee);
+    } else if (me->type() == QEvent::MouseButtonRelease) {
+      if (me->button() == Qt::LeftButton) {
+        ee.type = edit_pos;
+        ee.order = stop_event;
+        res.repaint = notifyEditEvent(ee);
         if (res.repaint)
           res.action = fields_changed;
+      } else {
+        return false;
       }
-    } else if (me->type() == QEvent::MouseButtonDblClick){
+    } else if (me->type() == QEvent::MouseButtonDblClick) {
       if (me->button() == Qt::LeftButton) {
-        EditEvent ee;                     // send an editevent
-        ee.type= edit_pos;                // ..type edit_pos
-        ee.order= start_event;
-        ee.x= newx;
-        ee.y= newy;
-        res.repaint= notifyEditEvent(ee);
+        ee.type = edit_pos; // ..type edit_pos
+        ee.order = start_event;
+        res.repaint = notifyEditEvent(ee);
+      } else {
+        return false;
       }
     }
-
-  } else {
-
-    //draw_mode or combine mode
+  } else { // draw_mode or combine mode
     if (me->type() == QEvent::MouseButtonPress){
       if (me->button() == Qt::LeftButton){         // LEFT MOUSE-BUTTON
         if (objm->inDrawing()){
@@ -644,6 +559,8 @@ void EditManager::sendMouseEvent(QMouseEvent* me, EventResult& res)
         objm->editStopDrawing();
         res.newcursor= edit_cursor;
         res.repaint= true;
+      } else {
+        return false;
       }
     } else if (me->type() == QEvent::MouseMove){
       //METLIBS_LOG_DEBUG("mousemove ");
@@ -679,6 +596,8 @@ void EditManager::sendMouseEvent(QMouseEvent* me, EventResult& res)
               editCombine();
           }
         }
+      } else {
+        return false;
       }
     } else if (me->type() == QEvent::MouseButtonRelease){
       if (me->button() == Qt::LeftButton || me->button() == Qt::MidButton){
@@ -699,34 +618,38 @@ void EditManager::sendMouseEvent(QMouseEvent* me, EventResult& res)
       objm->editStopDrawing();
       res.newcursor= edit_cursor;
       res.repaint= true;
+    } else {
+      return false;
     }
   }
 
-//  METLIBS_LOG_DEBUG("EditManager::sendMouseEvent return res.repaint= "<<res.repaint);
+  return true;
 }
 
-
-void EditManager::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
+bool EditManager::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
 {
-//  METLIBS_LOG_DEBUG("EditManager::sendKeyboardEvent");
-  res.savebackground= true;
-  res.background= false;
+  //  METLIBS_LOG_SCOPE();
+  res.enable_background_buffer = true;
+  res.update_background_buffer = false;
   res.repaint= false;
 
   // numregs==0 if not combine (and then edit)
-  int keyRegMin= Qt::Key_1;
-  int keyRegMax= (numregs<10) ? Qt::Key_0 + numregs : Qt::Key_9;
+  const int keyRegMin = Qt::Key_1;
+  const int keyRegMax = std::min((Qt::Key)(Qt::Key_0 + numregs), Qt::Key_9);
 
+  const bool isKeyReg = (ke->key() >= keyRegMin && ke->key() <= keyRegMax);
   if (showRegion>=0 && mapmode!=combine_mode) {
-    if (ke->type() != QEvent::KeyPress || ke->key() < keyRegMin || ke->key() > keyRegMax)
-      return;
+    if (ke->type() != QEvent::KeyPress || !isKeyReg)
+      return false;
   }
 
   if (ke->type() == QEvent::KeyPress){
     if (ke->key() == Qt::Key_Shift) {
       res.newcursor= normal_cursor; // show user possible mode-change
-      return;
-    } else if (ke->key() == Qt::Key_G) {
+      return true;
+    }
+    bool handled = true;
+    if (ke->key() == Qt::Key_G) {
       //hide/show all objects.
       if (hiddenObjects || hiddenCombineObjects) {
         objm->editUnHideAll();
@@ -736,7 +659,7 @@ void EditManager::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
         hiddenObjects= true;
       }
       hiddenCombineObjects= false;
-      res.background= (mapmode==fedit_mode);
+      res.update_background_buffer = (mapmode==fedit_mode);
       setEditMessage("");
     }
     else if (ke->key() == Qt::Key_L) {
@@ -746,27 +669,32 @@ void EditManager::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
       else
         objm->editHideCombining();
       hiddenCombining= !hiddenCombining;
-      res.background= true;
-    }
-    else if (ke->key() >= keyRegMin && ke->key() <= keyRegMax){
+      res.update_background_buffer = true;
+    } else if (isKeyReg) {
       // show objects and fields from one region (during and after combine)
-      std::string msg;
       int reg= ke->key() - keyRegMin;
       if (reg!=showRegion) {
         showRegion= reg;
-        msg=regnames[showRegion];
+        setEditMessage(regnames[showRegion]);
       } else {
         showRegion= -1;
+        setEditMessage(std::string());
       }
-      res.background= true;
-      setEditMessage(msg);
+      res.update_background_buffer = true;
+    } else {
+      handled = false;
     }
-    res.repaint= true;
+    if (handled) {
+      res.repaint = true;
+      return true;
+    }
   }
 
   if (mapmode!= fedit_mode){
     // first keypress events
+    bool handled = false;
     if (ke->type() == QEvent::KeyPress){
+      handled = true;
       if (ke->key() == Qt::Key_N){
         objm->createNewObject();
         res.newcursor= draw_cursor;
@@ -839,36 +767,36 @@ void EditManager::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
       else if (ke->key()==Qt::Key_B)
         //set marked objects to default size...
         objm->editDefaultSize();
-      else {
-        return;
-      }
+      else
+        handled = false;
     }
-    res.repaint= true;
-    if(mapmode==combine_mode){
-      objm->setAllPassive();
-      if (objm->toDoCombine())
-        editCombine();
-    } else { //OK?
-      if (objm->haveObjectsChanged())
-        res.action = objects_changed;
+    if (handled) {
+      if (mapmode == combine_mode) {
+        objm->setAllPassive();
+        if (objm->toDoCombine())
+          editCombine();
+      } else { // OK?
+        if (objm->haveObjectsChanged())
+          res.action = objects_changed;
+      }
+      res.repaint = true;
+      return true;
     }
   }
-
 
   // then key release events
-  if (ke->type() == QEvent::KeyRelease){
-
-    if (ke->key() == Qt::Key_Shift){ // reset cursor
-      if (mapmode!=fedit_mode){
-        res.newcursor= (objm->inDrawing()?draw_cursor:edit_cursor);
+  if (ke->type() == QEvent::KeyRelease) {
+    if (ke->key() == Qt::Key_Shift) { // reset cursor
+      if (mapmode != fedit_mode) {
+        res.newcursor = (objm->inDrawing() ? draw_cursor : edit_cursor);
       } else {                            // field-editing
-        if (edittool != 0)                // ..just set correct cursor
-          res.newcursor= edit_move_cursor;
-        else
-          res.newcursor= edit_value_cursor;
+        res.newcursor = edit_value_cursor;
       }
+      return true;
     }
   }
+
+  return false;
 }
 
 
@@ -884,11 +812,8 @@ bool EditManager::notifyEditEvent(const EditEvent& ee){
   if (nf>0) return fedits[0]->notifyEditEvent(ee);
 
   // no objects, probably only setting static members (not often)
-  FieldEdit* fed= new FieldEdit( fieldPlotManager );
-  bool res= fed->notifyEditEvent(ee);
-  delete fed;
-
-  return res;
+  std::unique_ptr<FieldEdit> fed(new FieldEdit(fieldPlotManager));
+  return fed->notifyEditEvent(ee);
 }
 
 
@@ -947,24 +872,15 @@ bool EditManager::unsavedEditChanges(){
 }
 
 
-bool EditManager::unsentEditChanges(){
-  //returns true if objects or fields changed since last send
-  return unsentProduct;
-}
-
-
-
-
-bool EditManager::getProductTime(miTime& t){
-  //METLIBS_LOG_DEBUG("EditManager::getProductTime");
-  //returns the current product time
-  if (producttimedefined){
+bool EditManager::getProductTime(miTime& t) const
+{
+  //METLIBS_LOG_SCOPE();
+  if (producttimedefined) {
     t = producttime;
     return true;
   } else
     return false;
 }
-
 
 std::string EditManager::getProductName(){
   //METLIBS_LOG_DEBUG("EditManager::getProductName");
@@ -973,7 +889,7 @@ std::string EditManager::getProductName(){
 }
 
 
-void EditManager::saveProductLabels(vector <std::string> labels)
+void EditManager::saveProductLabels(const PlotCommand_cpv& labels)
 {
   objm->getEditObjects().saveEditLabels(labels);
 }
@@ -992,12 +908,9 @@ std::string EditManager::editFileName(const std::string directory,
   int hh  = t.hour();
   int min = t.min();
 
-  ostringstream ostr;
-  ostr << setw(4) << setfill('0') << yyyy
-  << setw(2) << setfill('0') << mm
-  << setw(2) << setfill('0') << dd
-  << setw(2) << setfill('0') << hh
-  << setw(2) << setfill('0') << min;
+  std::ostringstream ostr;
+  ostr << std::setw(4) << std::setfill('0') << yyyy << std::setw(2) << std::setfill('0') << mm << std::setw(2) << std::setfill('0') << dd << std::setw(2)
+       << std::setfill('0') << hh << std::setw(2) << std::setfill('0') << min;
 
   std::string filename;
 
@@ -1037,54 +950,57 @@ bool EditManager::fileExists(const EditProduct& ep, const EditProductId& ci,
 
     std::string time_string;
     if ( !time.undef() ) {
-      time_string = "_" + time.format("%Y%m%dt%H%M%S");
+      time_string = "_" + time.format("%Y%m%dt%H%M%S", "", true);
     }
 
     if (ci.sendable ) {
-      outputFilename = ep.prod_savedir + "/work/";
-      std::string filename = ci.name + "_" + ep.fields[j].filenamePart + time_string + ".nc";
-      outputFilename += filename;
-      QString qs(outputFilename.c_str());
-      QFile qfile(qs);
-      if ( qfile.exists() ) {
-        message = qs + " already exists, do you want to continue?";
-        return false;
+      for (size_t i=0; i<ep.prod_savedirs.size();++i) {
+        outputFilename = ep.prod_savedirs[i] + "/work/";
+        std::string filename = ci.name + "_" + ep.fields[j].filenamePart + time_string + ".nc";
+        outputFilename += filename;
+        QString qs(outputFilename.c_str());
+	if ( QFile::exists(qs) ) {
+          message = qs + " already exists, do you want to continue?";
+          return false;
+        }
       }
     }
 
-    outputFilename = ep.local_savedir + "/";
-    std::string filename = ci.name + "_" + ep.fields[j].filenamePart + time_string + ".nc";
-    outputFilename += filename;
-    QString qs(outputFilename.c_str());
-    QFile qfile(qs);
-    if ( qfile.exists() ) {
-      message = qs + " already exists, do you want to continue?";
-      return false;
+    for (size_t i=0; i<ep.local_savedirs.size();++i) {
+      outputFilename = ep.local_savedirs[i] + "/";
+      std::string filename = ci.name + "_" + ep.fields[j].filenamePart + time_string + ".nc";
+      outputFilename += filename;
+      QString qs(outputFilename.c_str());
+      if ( QFile::exists(qs) ) {
+        message = qs + " already exists, do you want to continue?";
+        return false;
+      }
     }
 
   }
 
 
   if (ci.sendable ) {
-    std::string outputFilename = ep.prod_savedir + "/work/";
-    std::string objectsFilename= editFileName(outputFilename,ci.name,
+    for (size_t i=0; i<ep.prod_savedirs.size();++i) {
+      std::string outputFilename = ep.prod_savedirs[i] + "/work/";
+      std::string objectsFilename= editFileName(outputFilename,ci.name,
+          ep.objectsFilenamePart,time);
+      QString qstr(objectsFilename.c_str());
+      if ( QFile::exists(qstr) ) {
+        message = qstr + " already exists, do you want to continue?";
+        return false;
+      }
+    }
+  }
+  for (size_t i=0; i<ep.local_savedirs.size();++i) {
+    std::string objectsFilename= editFileName(ep.local_savedirs[i],ci.name,
         ep.objectsFilenamePart,time);
     QString qstr(objectsFilename.c_str());
-    QFile qfile(qstr);
-    if ( qfile.exists() ) {
+    if ( QFile::exists(qstr) ) {
       message = qstr + " already exists, do you want to continue?";
       return false;
     }
   }
-  std::string objectsFilename= editFileName(ep.local_savedir,ci.name,
-      ep.objectsFilenamePart,time);
-  QString qstr(objectsFilename.c_str());
-  QFile qfile(qstr);
-  if ( qfile.exists() ) {
-    message = qstr + " already exists, do you want to continue?";
-    return false;
-  }
-
   return true;
 }
 
@@ -1100,69 +1016,62 @@ bool EditManager::makeNewFile(int fnum, bool local, QString& message)
   }
   QFile qfile(EdProd.templateFilename.c_str());
 
-  std::string outputFilename;
+  std::vector<std::string> outputFilenames;
 
   std::string time_string;
   if ( producttimedefined )
-    time_string= "_" + producttime.format("%Y%m%dt%H%M%S");
+    time_string= "_" + producttime.format("%Y%m%dt%H%M%S", "", true);
+  EdProd.fields[fnum].filename = EdProdId.name + "_" + EdProd.fields[fnum].filenamePart + time_string + ".nc";
 
   if ( local ) {
-    outputFilename = EdProd.local_savedir + "/";
-  } else {
-    QDir qdir(EdProd.prod_savedir.c_str());
-    if ( !qdir.exists() ) {
-      if ( !qdir.mkpath(EdProd.prod_savedir.c_str())) {
-        METLIBS_LOG_WARN("could not make:" <<EdProd.prod_savedir);
-      }
+    for (size_t i=0; i<EdProd.local_savedirs.size();++i) {
+      outputFilenames.push_back(EdProd.local_savedirs[i] + "/" + EdProd.fields[fnum].filename);
     }
+  } else {
+    for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
+      METLIBS_LOG_INFO(LOGVAL(EdProd.prod_savedirs[i]));
+      QDir qdir(EdProd.prod_savedirs[i].c_str());
+      if ( !qdir.exists() ) {
+        if ( !qdir.mkpath(EdProd.prod_savedirs[i].c_str())) {
+          METLIBS_LOG_WARN("could not make:" <<EdProd.prod_savedirs[i]);
+        }
+      }
       if ( !qdir.mkpath("work")) {
-        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedir<<"work");
+        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedirs[i]<<"work");
       }
       if ( !qdir.mkpath("products")) {
-        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedir<<"products");
+        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedirs[i]<<"products");
       }
 
-    outputFilename = EdProd.prod_savedir + "/work/";
+      outputFilenames.push_back(EdProd.prod_savedirs[i] + "/work/" + EdProd.fields[fnum].filename);
+    }
   }
 
-  EdProd.fields[fnum].filename = EdProdId.name + "_" + EdProd.fields[fnum].filenamePart + time_string + ".nc";
-  outputFilename += EdProd.fields[fnum].filename;
-  if ( qfile.exists(outputFilename.c_str()) && !qfile.remove(outputFilename.c_str()) ){
-    message = "Copy from " + QString(EdProd.templateFilename.c_str()) + " to " + QString(outputFilename.c_str()) + "  failed. (File exsists, but can't be overwritten.)";
-    return false;
-  }
-  if (!qfile.copy(outputFilename.c_str())){
-    message = "Copy from "  + QString(EdProd.templateFilename.c_str()) + " to " + QString(outputFilename.c_str()) + "  failed";
-    return false;
-  }
   if ( local ) {
-    EdProd.fields[fnum].localFilename = outputFilename;
+    EdProd.fields[fnum].localFilename = outputFilenames;
   } else {
-    EdProd.fields[fnum].prodFilename = outputFilename;
+    EdProd.fields[fnum].prodFilename = outputFilenames;
   }
 
-  std::string fileType = "fimex";
+  //  outputFilename += EdProd.fields[fnum].filename;
+  for (const std::string& ofi : outputFilenames) {
+    const QString qofi = QString::fromStdString(ofi);
+    const QString qtfi = QString::fromStdString(EdProd.templateFilename);
+    if (QFile::exists(qofi) && !QFile::remove(qofi)) {
+      METLIBS_LOG_WARN("Copy from " << qtfi.toStdString() << " to " << qofi.toStdString() << "  failed. (File exsists, but can't be overwritten.)");
+    }
+    if (!qfile.copy(qofi)) {
+      METLIBS_LOG_WARN("Copy from " << qtfi.toStdString() << " to " << qofi.toStdString() << "  failed");
+    }
 
-  std::vector<std::string> filenames;
-  std::string modelName = outputFilename;
-  filenames.push_back(outputFilename);
+    const std::string modelName = ofi;
+    fieldPlotManager->addGridCollection(modelName, ofi, true);
 
-  std::vector<std::string> format;
-  format.push_back("netcdf");
-
-  std::vector<std::string> config;
-
-  std::vector<std::string> option;
-  std::string opt = "writeable=true";
-  option.push_back(opt);
-
-  fieldPlotManager->addGridCollection(fileType, modelName, filenames,
-      format,config, option);
-
-  vector<FieldGroupInfo> fgi;
-  std::string reftime = fieldPlotManager->getBestFieldReferenceTime(modelName,0,-1 );
-  fieldPlotManager->getFieldGroups(modelName,reftime,true,fgi);
-
+    FieldPlotGroupInfo_v fgi;
+    std::string reftime = fieldPlotManager->getBestFieldReferenceTime(modelName, 0, -1);
+    METLIBS_LOG_INFO(LOGVAL(modelName) << LOGVAL(reftime));
+    fieldPlotManager->getFieldPlotGroups(modelName, reftime, true, fgi);
+  }
   return true;
 
 }
@@ -1182,6 +1091,7 @@ bool EditManager::startEdit(const EditProduct& ep,
   //If EditProductId is sendable check that OK to start
   // then startProduction.
 
+  removeEditFiles(ep);
 
   //EdProd and EdProdId contains information about production
   EdProd = ep;
@@ -1202,7 +1112,7 @@ bool EditManager::startEdit(const EditProduct& ep,
 
   for (unsigned int j=0; j<EdProd.fields.size(); j++) {
     // spec. used when reading and writing field
-    FieldEdit *fed= new FieldEdit( fieldPlotManager );
+    std::unique_ptr<FieldEdit> fed(new FieldEdit(fieldPlotManager));
     fed->setSpec(EdProd, j);
 
     const std::string& fieldname= EdProd.fields[j].name;
@@ -1211,8 +1121,8 @@ bool EditManager::startEdit(const EditProduct& ep,
 
       // edit field from existing field, find correct fieldplot
 
-      const std::vector<FieldPlot*>& vfp = plotm->getFieldPlots();
-      vector<Field*> vf;
+      const std::vector<FieldPlot*> vfp = plotm->fieldplots()->getFieldPlots();
+      Field_pv vf;
       size_t i=0;
       for (; i<vfp.size(); i++){
         vf = vfp[i]->getFields();
@@ -1228,7 +1138,6 @@ bool EditManager::startEdit(const EditProduct& ep,
 
       }
       fed->setData(vf, fieldname, producttime);
-      fedits.push_back(fed);
 
     } else {
 
@@ -1237,9 +1146,9 @@ bool EditManager::startEdit(const EditProduct& ep,
       METLIBS_LOG_DEBUG("filename for saved field file to open:" << filename);
       if(!fed->readEditFieldFile(filename, fieldname, producttime))
         return false;
-      fedits.push_back(fed);
 
     }
+    fedits.push_back(fed.release());
 
     //make new local file from template
     if (!makeNewFile(j,true, message)){
@@ -1287,90 +1196,135 @@ bool EditManager::startEdit(const EditProduct& ep,
   objm->putCommentStartLines(EdProd.name,EdProdId.name, commentstring);
 
   // set correct time for labels
-  for (vector<std::string>::iterator p=EdProd.labels.begin(); p!=EdProd.labels.end(); p++)
-    *p=insertTime(*p,valid);
+  for (PlotCommand_cp& lc : EdProd.labels)
+    lc = insertTime(lc, valid);
   //Merge labels from EdProd  with object label input strings
   plotm->updateEditLabels(EdProd.labels,EdProd.name,newProduct);
   //save merged labels in editobjects
-  vector <std::string> labels = plotm->writeAnnotations(EdProd.name);
+  PlotCommand_cpv labels = plotm->writeAnnotations(EdProd.name);
   saveProductLabels(labels);
   objm->getEditObjects().labelsAreSaved();
 
-  if (fedits.size()>0) fedits[0]->activate();
+  if (!fedits.empty())
+    fedits[0]->activate();
 
   return true;
 }
 
+void EditManager::removeEditFiles(const EditProduct& ep)
+{
+  METLIBS_LOG_SCOPE(LOGVAL(ep.name));
 
-bool EditManager::writeEditProduct(QString&  message,
-    const bool wfield,
-    const bool wobjects,
-    const bool send,
-    const bool isapproved){
+  if (ep.autoremove <= 0)
+    return;
 
-  METLIBS_LOG_DEBUG("EditManager::writeEditProduct");
-message.clear();
-  //
-  QDir qdir(EdProd.local_savedir.c_str());
-  if ( !qdir.exists() ) {
-    if ( !qdir.mkpath(EdProd.local_savedir.c_str())) {
-      METLIBS_LOG_WARN("could not make:" <<EdProd.local_savedir);
+  std::string filenamePart;
+  int n = ep.fields.size();
+  for (int i = -1; i < n; i++) {
+    if (i == -1)
+      filenamePart = "/*_" + ep.objectsFilenamePart + "*";
+    else
+      filenamePart = "/*_" + ep.fields[i].filenamePart + "*";
+
+    // remove old files from the production directories (work and products)
+    for (const std::string& dir : ep.prod_savedirs) {
+      std::string fileString = dir + "/work" + filenamePart;
+      removeFiles(fileString, ep.autoremove);
+      fileString = dir + "/products" + filenamePart;
+      removeFiles(fileString, ep.autoremove);
+    }
+
+    // remove old files from the local directory
+    for (const std::string& dir : ep.local_savedirs) {
+      std::string fileString = dir + filenamePart;
+      removeFiles(fileString, ep.autoremove);
+    }
+  }
+}
+
+void EditManager::removeFiles(const std::string& fileString, int autoremove)
+{
+  miTime now = miTime::nowTime();
+
+  for (const std::string& name : diutil::glob(fileString)) {
+    miTime ptime = objm->timeFileName(name);
+    if (autoremove > 0 && !ptime.undef() && miTime::hourDiff(now, ptime) > autoremove) {
+      METLIBS_LOG_DEBUG("Removing file: " << name);
+      QFile::remove(name.c_str());
+    }
+  }
+}
+
+void EditManager::writeEditProduct(QString& message, const bool wfield, const bool wobjects, const bool send, const bool isapproved)
+{
+  METLIBS_LOG_SCOPE();
+
+  message.clear();
+
+  for (size_t i=0; i<EdProd.local_savedirs.size();++i) {
+  QDir qdir(EdProd.local_savedirs[i].c_str());
+    if ( !qdir.exists() ) {
+      if ( !qdir.mkpath(EdProd.local_savedirs[i].c_str())) {
+        METLIBS_LOG_WARN("could not make:" <<EdProd.local_savedirs[i]);
+      }
     }
   }
   if( EdProdId.sendable && send ) {
-  QDir qdir(EdProd.prod_savedir.c_str());
-  if ( !qdir.exists() ) {
-    if ( !qdir.mkpath(EdProd.prod_savedir.c_str())) {
-      METLIBS_LOG_WARN("could not make:" <<EdProd.prod_savedir);
-    }
-  }
-    if ( !qdir.mkpath("work")) {
-      METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedir<<"/work");
-    }
-    if ( !qdir.mkpath("products")) {
-      METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedir<<"/products");
+    for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
+      QDir qdir(EdProd.prod_savedirs[i].c_str());
+      if ( !qdir.exists() ) {
+        if ( !qdir.mkpath(EdProd.prod_savedirs[i].c_str())) {
+          METLIBS_LOG_WARN("could not make:" <<EdProd.prod_savedirs[i]);
+        }
+      }
+      if ( !qdir.mkpath("work")) {
+        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedirs[i]<<"/work");
+      }
+      if ( !qdir.mkpath("products")) {
+        METLIBS_LOG_WARN("could not make dir:" <<EdProd.prod_savedirs[i]<<"/products");
+      }
     }
   }
 
-  bool res= true;
   miTime t = producttime;
 
   if (wfield) {
     for (unsigned int i=0; i<fedits.size(); i++) {
-      if(fedits[i]->writeEditFieldFile(EdProd.fields[i].localFilename) ) {
-      METLIBS_LOG_INFO("Writing field:" << EdProd.fields[i].localFilename);
-      } else {
-        res= false;
-        message += QString("Could not write field to file:") + QString(EdProd.fields[i].localFilename.c_str()) + "\n";
+      for (size_t j=0; j<EdProd.fields[i].localFilename.size();++j) {
+        if(fedits[i]->writeEditFieldFile(EdProd.fields[i].localFilename[j]) ) {
+          METLIBS_LOG_INFO("Writing field:" << EdProd.fields[i].localFilename[j]);
+        } else {
+          message += QString("Could not write field to file:") + QString(EdProd.fields[i].localFilename[j].c_str()) + "\n\n";
+        }
       }
       if(EdProdId.sendable ) {
-        if ( send ) {
-          if(fedits[i]->writeEditFieldFile(EdProd.fields[i].prodFilename) ) {
-          METLIBS_LOG_INFO("Writing field:" << EdProd.fields[i].prodFilename);
-          } else {
-            res= false;
-            message += "Could not write field to file:" + QString(EdProd.fields[i].prodFilename.c_str()) + "\n";
+        for (size_t j=0; j<EdProd.fields[i].prodFilename.size();++j) {
+          if ( send ) {
+            if(fedits[i]->writeEditFieldFile(EdProd.fields[i].prodFilename[j]) ) {
+              METLIBS_LOG_INFO("Writing field:" << EdProd.fields[i].prodFilename[j]);
+            } else {
+              message += "Could not write field to file:" + QString(EdProd.fields[i].prodFilename[j].c_str()) + "\n\n";
+            }
           }
-        }
-        if( isapproved ) {
-          QString workFile = EdProd.fields[i].prodFilename.c_str();
-          QFile qfile(workFile);
-          QString prodFile = workFile.replace("work","products");
-          METLIBS_LOG_INFO("Writing field:" << prodFile.toStdString());
-          if ( qfile.exists(prodFile) && !qfile.remove(prodFile) ) {
-            METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
-            res = false;
-            message += "Could not write field to file:" + prodFile + "\n";
-          } else if (!qfile.copy(prodFile) ) {
-            METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
-            makeNewFile(i,false,message);
-            res = false;
-            message += "Could not write field to file:" + prodFile + "\n";
+          if( isapproved ) {
+            QString workFile = EdProd.fields[i].prodFilename[j].c_str();
+            QFile qfile(workFile);
+            QString prodFile = workFile.replace("work","products");
+            METLIBS_LOG_INFO("Writing field:" << prodFile.toStdString());
+            if ( QFile::exists(prodFile) && !QFile::remove(prodFile) ) {
+              METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
+              message += "Could not write field to file:" + prodFile + "\n\n";
+            } else if (!qfile.copy(prodFile) ) {
+              METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
+              makeNewFile(i,false,message);
+              message += "Could not write field to file:" + prodFile + "\n\n";
+            }
           }
         }
       }
     }
   }
+
 
   if (wobjects){
     bool saveok = true;
@@ -1381,128 +1335,134 @@ message.clear();
     if (not editObjectsString.empty()) {
       //first save to local file
       objectsFilenamePart= EdProd.objectsFilenamePart;
-      objectsFilename= editFileName(EdProd.local_savedir,EdProdId.name,
-          objectsFilenamePart,t);
-
-      if (!objm->writeEditDrawFile(objectsFilename,editObjectsString)){
-        res= false;
-        saveok= false;
-        message += "Could not write objects to file:" + QString(objectsFilename.c_str()) + "\n";
+      for (size_t i=0; i<EdProd.local_savedirs.size();++i) {
+        objectsFilename= editFileName(EdProd.local_savedirs[i],EdProdId.name,
+            objectsFilenamePart,t);
+ 	if( QFile::exists(QString(objectsFilename.c_str())) && !QFile::remove(QString(objectsFilename.c_str())))
+	      METLIBS_LOG_WARN("Could not save file: "<<objectsFilename<<" (File already exists and could not be removed)");
+        if (!objm->writeEditDrawFile(objectsFilename,editObjectsString)){
+          saveok= false;
+          message += "Could not write objects to file:" + QString(objectsFilename.c_str()) + "\n\n";
+        }
       }
 
       if (EdProdId.sendable ) {
-        if ( send ) {
-          objectsFilename = editFileName(EdProd.prod_savedir + "/work",EdProdId.name,
-              objectsFilenamePart,t);
+        for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
+          if ( send ) {
+            objectsFilename = editFileName(EdProd.prod_savedirs[i] + "/work",EdProdId.name,
+                objectsFilenamePart,t);
+	    if( QFile::exists(QString(objectsFilename.c_str())) && !QFile::remove(QString(objectsFilename.c_str())))
+	      METLIBS_LOG_WARN("Could not save file: "<<objectsFilename<<" (File already exists and could not be removed)");
+	    if (!objm->writeEditDrawFile(objectsFilename,editObjectsString)){
+              saveok= false;
+              message += "Could not write objects to file:" + QString(objectsFilename.c_str()) + "\n\n";
+            }
+          }
 
-          if (!objm->writeEditDrawFile(objectsFilename,editObjectsString)){
-            res= false;
-            saveok= false;
-            message += "Could not write objects to file:" + QString(objectsFilename.c_str()) + "\n";
+
+          if( isapproved ) {
+            QString workFile = objectsFilename.c_str();
+            QFile qfile(workFile);
+            QString prodFile = workFile.replace("work","products");
+	    if ( QFile::exists(prodFile) && !QFile::remove(prodFile) ) {
+              METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
+              message += "Could not write objects to file:" + prodFile + "\n";
+            } else if (!qfile.copy(prodFile) ) {
+              METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
+              message += "Could not write objects to file:" +  prodFile+ "\n";
+            }
           }
         }
-        if( isapproved ) {
-          QString workFile = objectsFilename.c_str();
-          QFile qfile(workFile);
-          QString prodFile = workFile.replace("work","products");
-          if ( qfile.exists(prodFile) && !qfile.remove(prodFile) ) {
-            METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
-            res = false;
-            message += "Could not write objects to file:" + prodFile + "\n";
-          } else if (!qfile.copy(prodFile) ) {
-            METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
-            res = false;
-            message += "Could not write objects to file:" +  prodFile+ "\n";
-          }
-        }
+
       }
+
 
     }
-
     objm->setObjectsSaved(saveok);
     if (saveok) objm->getEditObjects().labelsAreSaved();
-  }
 
-  if ( objm->getEditObjects().hasComments() ) {
-    bool saveok= true;
-    //get comment string from objm to put in database and local files
-    //only do this if comments have changed !
+    if ( objm->getEditObjects().hasComments() ) {
+      bool saveok= true;
+      //get comment string from objm to put in database and local files
+      //only do this if comments have changed !
 
-    std::string commentFilename, commentFilenamePart,editCommentString;
-    editCommentString = objm->getComments();
+      std::string commentFilename, commentFilenamePart,editCommentString;
+      editCommentString = objm->getComments();
 
-    if (not editCommentString.empty()) {
-      //first save to local file
-      commentFilenamePart= EdProd.commentFilenamePart;
-      commentFilename= editFileName(EdProd.local_savedir,EdProdId.name,
-          commentFilenamePart,t);
-
-      if (!objm->writeEditDrawFile(commentFilename,editCommentString)){
-        res= false;
-        saveok= false;
-        message += "Could not write comments to file:" + QString(commentFilename.c_str()) + "\n";
-      }
-
-      if (EdProdId.sendable ) {
-        if ( send ) {
-
-          commentFilename= editFileName(EdProd.prod_savedir + "/work",EdProdId.name,
+      if (not editCommentString.empty()) {
+        //first save to local file
+        commentFilenamePart= EdProd.commentFilenamePart;
+        for (size_t i=0; i<EdProd.local_savedirs.size();++i) {
+          commentFilename= editFileName(EdProd.local_savedirs[i],EdProdId.name,
               commentFilenamePart,t);
 
           if (!objm->writeEditDrawFile(commentFilename,editCommentString)){
-            res= false;
             saveok= false;
             message += "Could not write comments to file:" + QString(commentFilename.c_str()) + "\n";
           }
         }
-        if( isapproved ) {
-          QString workFile = commentFilename.c_str();
-          QFile qfile(workFile);
-          QString prodFile = workFile.replace("work","products");
-          if ( qfile.exists(prodFile) && !qfile.remove(prodFile) ) {
-            METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
-            res = false;
-            message += "Could not write field to file:" + prodFile + "\n";
-          }
+        if (EdProdId.sendable ) {
+          if ( send ) {
+            for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
 
-          if (!qfile.copy(prodFile) ) {
-            METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
-            res = false;
-            message += "Could not write field to file:" +  prodFile+ "\n";
+              commentFilename= editFileName(EdProd.prod_savedirs[i] + "/work",EdProdId.name,
+                  commentFilenamePart,t);
+
+              if (!objm->writeEditDrawFile(commentFilename,editCommentString)){
+                saveok= false;
+                message += "Could not write comments to file:" + QString(commentFilename.c_str()) + "\n";
+              }
+            }
           }
-          qfile.copy(prodFile);
+          if( isapproved ) {
+            QString workFile = commentFilename.c_str();
+            QFile qfile(workFile);
+            QString prodFile = workFile.replace("work","products");
+	    if ( QFile::exists(prodFile) && !QFile::remove(prodFile) ) {
+              METLIBS_LOG_WARN("Could not save file: "<<prodFile.toStdString()<<"(File already exists and could not be removed)");
+              message += "Could not write field to file:" + prodFile + "\n";
+            }
+
+            if (!qfile.copy(prodFile) ) {
+              METLIBS_LOG_WARN("Could not copy file: "<<prodFile.toStdString());
+              message += "Could not write field to file:" +  prodFile+ "\n";
+            }
+          }
+        }
+      }
+      if (saveok) objm->getEditObjects().commentsAreSaved();
+    }
+
+
+    if ( EdProdId.sendable ) {
+      std::string text =t.isoTime("t") + "\n" +miutil::miTime::nowTime().isoTime("t");
+      if( send ) {
+        for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
+          std::string filename = EdProd.prod_savedirs[i] + "/lastsaved." + EdProdId.name;
+          QFile lastsaved(filename.c_str());
+          lastsaved.open(QIODevice::WriteOnly);
+          lastsaved.write(text.c_str());
+          lastsaved.close();
+        }
+      }
+      if ( isapproved ) {
+        for (size_t i=0; i<EdProd.prod_savedirs.size();++i) {
+          std::string filename = EdProd.prod_savedirs[i] + "/lastfinished." + EdProdId.name;
+          QFile lastfinnished(filename.c_str());
+          lastfinnished.open(QIODevice::WriteOnly);
+          lastfinnished.write(text.c_str());
+          lastfinnished.close();
         }
       }
     }
-    if (saveok) objm->getEditObjects().commentsAreSaved();
   }
-
-
-  if ( EdProdId.sendable ) {
-    std::string text =t.isoTime("t") + "\n" +miutil::miTime::nowTime().isoTime("t");
-    if( send ) {
-      std::string filename = EdProd.prod_savedir + "/lastsaved." + EdProdId.name;
-      QFile lastsaved(filename.c_str());
-      lastsaved.open(QIODevice::WriteOnly);
-      lastsaved.write(text.c_str());
-      lastsaved.close();
-    }
-    if ( isapproved ) {
-      std::string filename = EdProd.prod_savedir + "/lastfinished." + EdProdId.name;
-      QFile lastfinnished(filename.c_str());
-      lastfinnished.open(QIODevice::WriteOnly);
-      lastfinnished.write(text.c_str());
-      lastfinnished.close();
-    }
-  }
-  return res;
 }
 
 
-bool EditManager::findProduct(EditProduct& ep, std::string pname){
+  bool EditManager::findProduct(EditProduct& ep, std::string pname){
 
-  //find product with name = pname
-  int n= editproducts.size();
+    //find product with name = pname
+    int n= editproducts.size();
   int i= 0;
   while (i<n && editproducts[i].name!=pname) i++;
 
@@ -1516,10 +1476,8 @@ bool EditManager::findProduct(EditProduct& ep, std::string pname){
   }
 }
 
-
-
-vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep,
-    std::string fieldname){
+std::vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep, std::string fieldname)
+{
   METLIBS_LOG_SCOPE();
   int num=-1,n=ep.fields.size();
   for (int i=0;i<n;i++){
@@ -1531,14 +1489,11 @@ vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep,
   return getSavedProducts(ep,num);
 }
 
-
-vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep,
-    int element)
+std::vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep, int element)
 {
-  vector<savedProduct> prods;
+  std::vector<savedProduct> prods;
 
   std::string fileString,filenamePart, dir,pid;
-  dataSource dsource;
 
   // element objects or fields
   if (element==-1)
@@ -1557,10 +1512,7 @@ vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep,
     dir= ep.inputdirs[i];
     // filestring to search
     fileString = dir + "/" + pid + "_" + filenamePart+ "*";
-    //datasource info for dialog (inputdirs[n-1]==savedir)
-    if (i==n-1) dsource= data_local;
-    else        dsource= data_server;
-    findSavedProducts(prods,fileString,dsource,element,ep.autoremove);
+    findSavedProducts(prods, fileString, (i == n - 1), element);
   }
 
   //give correct product name
@@ -1571,13 +1523,11 @@ vector<savedProduct> EditManager::getSavedProducts(const EditProduct& ep,
   return prods;
 }
 
-
-vector<miTime> EditManager::getCombineProducts(const EditProduct& ep,
-    const EditProductId& ei)
+std::vector<miTime> EditManager::getCombineProducts(const EditProduct& ep, const EditProductId& ei)
 {
   METLIBS_LOG_DEBUG("getCombineProducts");
 
-  vector<miTime> ctime;
+  std::vector<miTime> ctime;
 
   int ncombdirs= ep.combinedirs.size();
   // disable the last (savedir) if a sendable ProductId
@@ -1598,17 +1548,24 @@ vector<miTime> EditManager::getCombineProducts(const EditProduct& ep,
   // loop over directories
   for (int i=0; i<ncombdirs; i++) {
     dir = ep.combinedirs[i];
-    dataSource dsource= (dir==ep.local_savedir) ? data_local : data_server;
     METLIBS_LOG_DEBUG("Looking in directory " << dir);
     for (int j=-1; j<numfields; j++) {
       if (j == -1) filenamePart= ep.objectsFilenamePart;
       else         filenamePart= ep.fields[j].filenamePart;
       fileString = dir + "/" + pid + "_" + filenamePart+ "*";
       METLIBS_LOG_DEBUG("    find " << fileString);
-      findSavedProducts(combineprods,fileString,dsource,j,ep.autoremove);
+      findSavedProducts(combineprods, fileString, false, j);
     }
   }
-
+  dir = ep.local_savedirs[0];
+  METLIBS_LOG_DEBUG("Looking in directory " << dir);
+  for (int j=-1; j<numfields; j++) {
+    if (j == -1) filenamePart= ep.objectsFilenamePart;
+    else         filenamePart= ep.fields[j].filenamePart;
+    fileString = dir + "/" + pid + "_" + filenamePart+ "*";
+    METLIBS_LOG_DEBUG("    find " << fileString);
+    findSavedProducts(combineprods, fileString, true, j);
+  }
   // combineprods are timesorted, newest first
   int ncp= combineprods.size();
 
@@ -1617,7 +1574,7 @@ vector<miTime> EditManager::getCombineProducts(const EditProduct& ep,
   // some test on combinations (pids and objects/fields)
   // before adding legal time
 
-  vector<std::string> okpids;
+  std::vector<std::string> okpids;
 
   int i=0;
   while (i<ncp) {
@@ -1634,14 +1591,12 @@ vector<miTime> EditManager::getCombineProducts(const EditProduct& ep,
   return ctime;
 }
 
-
-vector<std::string> EditManager::findAcceptedCombine(int ibegin, int iend,
-    const EditProduct& ep,
-    const EditProductId& ei){
+std::vector<std::string> EditManager::findAcceptedCombine(int ibegin, int iend, const EditProduct& ep, const EditProductId& ei)
+{
 
   METLIBS_LOG_SCOPE();
 
-  vector<std::string> okpids;
+  std::vector<std::string> okpids;
 
   // a "table" of found pids and object/fields
   int nf= ep.fields.size();
@@ -1649,7 +1604,7 @@ vector<std::string> EditManager::findAcceptedCombine(int ibegin, int iend,
   int np= ei.combineids.size();
   int j,ip;
 
-  bool *table= new bool[mf*np];
+  std::unique_ptr<bool[]> table(new bool[mf * np]);
   for (j=0; j<mf*np; j++) table[j]= false;
 
   for (int i=ibegin; i<iend; i++) {
@@ -1657,7 +1612,7 @@ vector<std::string> EditManager::findAcceptedCombine(int ibegin, int iend,
     while (ip<np && combineprods[i].pid!=ei.combineids[ip]) ip++;
     if (ip<np) {
       j= combineprods[i].element + 1;
-    if (j>=0 && j<mf) table[ip*mf+j]= true;
+      if (j>=0 && j<mf) table[ip*mf+j]= true;
     }
   }
 
@@ -1668,20 +1623,14 @@ vector<std::string> EditManager::findAcceptedCombine(int ibegin, int iend,
     if (j==mf) okpids.push_back(ei.combineids[ip]);
   }
 
-  delete[] table;
-
   // and finally: one pid is nothing to combine!
   if (okpids.size()==1) okpids.clear();
 
   return okpids;
 }
 
-
-void EditManager::findSavedProducts(vector <savedProduct> & prods,
-    const std::string fileString,
-    dataSource dsource, int element, int autoremove){
-
-  miTime now = miTime::nowTime();
+void EditManager::findSavedProducts(std::vector<savedProduct>& prods, const std::string fileString, bool localSource, int element)
+{
 
   diutil::string_v matches = diutil::glob(fileString);
   for (diutil::string_v::const_iterator it = matches.begin(); it != matches.end(); ++it) {
@@ -1689,58 +1638,37 @@ void EditManager::findSavedProducts(vector <savedProduct> & prods,
     METLIBS_LOG_DEBUG("Found a file " << name);
     savedProduct savedprod;
     savedprod.ptime= objm->timeFileName(name);
-    // remove files older than autoremove
-    if (autoremove > 0 && !savedprod.ptime.undef() && miTime::hourDiff(now,savedprod.ptime) > autoremove ) {
-      METLIBS_LOG_DEBUG("Removing file: "<<name );
-      QFile::remove(name.c_str());
-      continue;
-    }
     savedprod.pid= objm->prefixFileName(name);
     savedprod.filename = name;
-    savedprod.source = dsource;
+    savedprod.localSource = localSource;
     savedprod.element= element;
     // sort files with the newest files first !
     if (prods.empty()) {
       prods.push_back(savedprod);
     } else {
-      vector <savedProduct>::iterator p =  prods.begin();
+      std::vector<savedProduct>::iterator p = prods.begin();
       // test >= to keep directory sequence for each time too
       while (p!=prods.end() && p->ptime>=savedprod.ptime) p++;
       prods.insert(p,savedprod);
     }
   }
 
-  // remove files older than autoremove from the products dir
-  std::string prod_str = fileString;
-  miutil::replace(prod_str,"work","products");
-  matches = diutil::glob(prod_str);
-  for (diutil::string_v::const_iterator it = matches.begin(); it != matches.end(); ++it) {
-    const std::string& name = *it;
-    METLIBS_LOG_DEBUG("Found a file " << name);
-    miTime ptime= objm->timeFileName(name);
-    if (autoremove > 0 && !ptime.undef() && miTime::hourDiff(now,ptime) > autoremove ) {
-      METLIBS_LOG_DEBUG("Removing file: "<<name );
-      QFile::remove(name.c_str());
-    }
-  }
 }
 
-
-vector<std::string> EditManager::getValidEditFields(const EditProduct& ep,
-    const int element){
+std::vector<std::string> EditManager::getValidEditFields(const EditProduct& ep, const int element)
+{
   METLIBS_LOG_SCOPE();
 
   // return names of existing fields valid for editing
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
   std::string fname= miutil::to_lower(ep.fields[element].name);
-
-  const std::vector<FieldPlot*>& vfp = plotm->getFieldPlots();
+  const std::vector<FieldPlot*> vfp = plotm->fieldplots()->getFieldPlots();
   for (size_t i=0; i<vfp.size(); i++){
-    vector<Field*> vf = vfp[i]->getFields();
-    // for now, only accept scalar fields
+    Field_pv vf = vfp[i]->getFields();
+    // only accept scalar fields
     if (vf.size() == 1) {
       std::string s= miutil::to_lower(vf[0]->name);
-      if (s.find(fname)!=string::npos) {
+      if (s == fname) {
         vstr.push_back(vf[0]->fieldText);
       }
     }
@@ -1749,8 +1677,6 @@ vector<std::string> EditManager::getValidEditFields(const EditProduct& ep,
   return vstr;
 }
 
-
-
 // close edit-session
 void EditManager::stopEdit()
 {
@@ -1758,7 +1684,7 @@ void EditManager::stopEdit()
 
   producttimedefined = false;
 
-  if (!inEdit)
+  if (!isInEdit())
     return;
 
   cleanCombineData(true);
@@ -1770,34 +1696,33 @@ void EditManager::stopEdit()
 
   objm->setObjectsSaved(true);
   objm->undofrontClear();
-
-  unsentProduct = false;
 }
 
-vector<std::string> EditManager::getEditProductNames(){
+std::vector<std::string> EditManager::getEditProductNames()
+{
   METLIBS_LOG_SCOPE();
 
-  vector<std::string> names;
+  std::vector<std::string> names;
   for ( size_t i = 0; i<editproducts.size(); ++i ) {
     names.push_back(editproducts[i].name);
   }
   return names;
 }
 
-vector<EditProduct> EditManager::getEditProducts(){
+std::vector<EditProduct> EditManager::getEditProducts()
+{
   return editproducts;
 }
 
-
-std::string EditManager::savedProductString(savedProduct sp)
+std::string EditManager::savedProductString(const savedProduct& sp)
 {
-  if (sp.ptime.undef()){
-    return sp.pid + " " + sp.productName + " "
-         + " " + sp.selectObjectTypes + " " + sp.filename;
-  } else {
-    return sp.pid + " " + sp.productName + " "
-        + sp.ptime.isoTime() + " " + sp.selectObjectTypes + " " + sp.filename;
-  }
+  std::string str = sp.pid
+      + " " + sp.productName;
+  if (!sp.ptime.undef())
+    str += " " + sp.ptime.isoTime();
+  str += " types=" + sp.selectObjectTypes
+        + " " + sp.filename;
+  return str;
 }
 
 
@@ -1825,7 +1750,7 @@ void EditManager::cleanCombineData(bool cleanData){
   }
 
   //delete all combiningobjects except borders
-  vector <ObjectPlot*>::iterator p = objm->getCombiningObjects().objects.begin();
+  std::vector<ObjectPlot*>::iterator p = objm->getCombiningObjects().objects.begin();
   while (p!=objm->getCombiningObjects().objects.end()){
     ObjectPlot * pobject = *p;
     if (!pobject->objectIs(Border)){
@@ -1837,13 +1762,11 @@ void EditManager::cleanCombineData(bool cleanData){
 
 }
 
-
-vector <std::string> EditManager::getCombineIds(const miTime & valid,
-    const EditProduct& ep,
-    const EditProductId& ei){
+std::vector<std::string> EditManager::getCombineIds(const miTime& valid, const EditProduct& ep, const EditProductId& ei)
+{
   METLIBS_LOG_SCOPE();
 
-  vector <std::string> pids;
+  std::vector<std::string> pids;
   int ipc=0, npc=combineprods.size();
   while (ipc<npc && combineprods[ipc].ptime!=valid) ipc++;
   if (ipc==npc) return pids;
@@ -1857,13 +1780,7 @@ vector <std::string> EditManager::getCombineIds(const miTime & valid,
   return pids;
 }
 
-
-
-bool EditManager::startCombineEdit(const EditProduct& ep,
-    const EditProductId& ei,
-    const miTime& valid,
-    vector<std::string>& pids,
-    QString& message)
+bool EditManager::startCombineEdit(const EditProduct& ep, const EditProductId& ei, const miTime& valid, std::vector<std::string>& pids, QString& message)
 {
   METLIBS_LOG_SCOPE("Time = " << valid);
 
@@ -1917,7 +1834,7 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
 
   std::string filename = EdProd.combineBorders + EdProdId.name;
   //read AreaBorders
-  if(!objm->getCombiningObjects().readAreaBorders(filename,plotm->getMapArea())){
+  if (!objm->getCombiningObjects().readAreaBorders(filename)) {
     message = "EditManager::startCombineEdit  error reading borders";
     return false;
   }
@@ -1946,7 +1863,7 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
       while (ipc<ipcend && (combineprods[ipc].pid!=regnames[i] ||
           combineprods[ipc].element!=j)) ipc++;
       if (ipc<ipcend) {
-        FieldEdit *fed= new FieldEdit( fieldPlotManager );
+        std::unique_ptr<FieldEdit> fed(new FieldEdit(fieldPlotManager));
         // spec. used when reading field
         if (!makeNewFile(j, true, message)){
           return false;
@@ -1970,8 +1887,8 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
         } else {
           ok= false;
         }
-        if (ok) combinefields[j].push_back(fed);
-        else    delete fed;
+        if (ok)
+          combinefields[j].push_back(fed.release());
       } else {
         ok= false;
       }
@@ -1989,10 +1906,10 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
 
   // init editfield(s)
   for (j=0; j<nf; j++) {
-    FieldEdit *fed= new FieldEdit( fieldPlotManager );
+    std::unique_ptr<FieldEdit> fed(new FieldEdit(fieldPlotManager));
     *(fed)= *(combinefields[j][0]);
     fed->setConstantValue(fieldUndef);
-    fedits.push_back(fed);
+    fedits.push_back(fed.release());
     if (EdProdId.sendable) {
       //make new prd file from template
       if (!makeNewFile(j, false, message)){
@@ -2002,7 +1919,7 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
 
   }
 
-  objm->getCombiningObjects().changeProjection(newarea);
+  objm->getCombiningObjects().switchProjection(newarea);
 
   combineobjects.clear();
 
@@ -2017,7 +1934,7 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
       EditObjects wo;
       //init weather objects with correct prefix (region name)
       wo.setPrefix(combineprods[ipc].pid);
-      objm->readEditDrawFile(filename, newarea, wo);
+      objm->readEditDrawFile(filename, wo);
       combineobjects.push_back(wo);
       //open the comments file, which should have same path and
       //extension as the object file
@@ -2029,29 +1946,26 @@ bool EditManager::startCombineEdit(const EditProduct& ep,
   }
 
   objm->getEditObjects().setTime(producttime);
-  
+
   std::string lines;
   objm->putCommentStartLines(EdProd.name,EdProdId.name,lines);
 
   // the list is needed later (editmanager or editdialog)
   combineprods.clear();
 
-  delete[] combinematrix;
-
   long fsize= matrix_nx*matrix_ny;
-  combinematrix= new int[fsize];
+  combinematrix.reset(new int[fsize]);
   for (int i=0; i<fsize; i++)
     combinematrix[i]= -1;
 
 
   // set correct time for labels
-  for (vector<string>::iterator p=EdProd.labels.begin();p!=EdProd.labels.
-  end();p++)
-    *p=insertTime(*p,valid);
+  for (PlotCommand_cp& lc : EdProd.labels)
+    lc = insertTime(lc, valid);
   //Merge labels from EdProd  with object label input strings
   plotm->updateEditLabels(EdProd.labels,EdProd.name,true);
   //save merged labels in editobjects
-  vector <std::string> labels = plotm->writeAnnotations(EdProd.name);
+  PlotCommand_cpv labels = plotm->writeAnnotations(EdProd.name);
   saveProductLabels(labels);
   objm->getEditObjects().labelsAreSaved();
 
@@ -2090,14 +2004,14 @@ bool EditManager::editCombine()
   //or regions changed
 
   // first convert all remaining objects to editfield area
-  objm->getEditObjects().changeProjection(newarea);
-  objm->getCombiningObjects().changeProjection(newarea);
+  objm->getEditObjects().switchProjection(newarea);
+  objm->getCombiningObjects().switchProjection(newarea);
 
   // projection may have been changed when showing single region data
   for (int i=0; i<numregs; i++)
-    combineobjects[i].changeProjection(newarea);
+    combineobjects[i].switchProjection(newarea);
 
-  int *regindex= new int[nparts];
+  std::unique_ptr<int[]> regindex(new int[nparts]);
 
   for (int i=0; i<nparts; i++)
     regindex[i]=-1;
@@ -2109,7 +2023,7 @@ bool EditManager::editCombine()
   for (int j=0; j<cosize; j++){
     ObjectPlot * pobject = objm->getCombiningObjects().objects[j];
     if (!pobject->objectIs(RegionName)) continue;
-    int idxold= pobject->combIndex(matrix_nx,matrix_ny,gridResolutionX,gridResolutionY,combinematrix);
+    int idxold = pobject->combIndex(matrix_nx, matrix_ny, gridResolutionX, gridResolutionY, combinematrix.get());
     int idxnew= pobject->getType();
     if (idxold<0 || idxold>=nparts || idxnew<0 || idxnew>=nparts){
       error= true;
@@ -2124,10 +2038,9 @@ bool EditManager::editCombine()
     if(regindex[i]==-1) error= true;
 
   if (error) {
-    delete[] regindex;
     // convert all objects to map area again
-    objm->getCombiningObjects().changeProjection(plotm->getMapArea());
-    objm->getEditObjects().changeProjection(plotm->getMapArea());
+    objm->getCombiningObjects().switchProjection(plotm->getMapArea());
+    objm->getEditObjects().switchProjection(plotm->getMapArea());
 
     return false;
   }
@@ -2136,8 +2049,6 @@ bool EditManager::editCombine()
   for (int i=0; i<fsize; i++)
     combinematrix[i]= regindex[combinematrix[i]];
 
-  delete[] regindex;
-
   //loop over regions , VA ,VV, VNN
   for (int i=0; i<numregs; i++){
 
@@ -2145,15 +2056,16 @@ bool EditManager::editCombine()
     int obsize = combineobjects[i].objects.size();
     for (int j = 0;j<obsize;j++){
       ObjectPlot * pobject = combineobjects[i].objects[j];
-      if (pobject->isInRegion(i,matrix_nx, matrix_ny,gridResolutionX,gridResolutionY,combinematrix)){
-        ObjectPlot * newobject;
+      if (pobject->isInRegion(i, matrix_nx, matrix_ny, gridResolutionX, gridResolutionY, combinematrix.get())) {
+        std::unique_ptr<ObjectPlot> newobject;
         if (pobject->objectIs(wFront))
-          newobject = new WeatherFront(*((WeatherFront*)(pobject)));
+          newobject.reset(new WeatherFront(*((WeatherFront*)(pobject))));
         else if (pobject->objectIs(wSymbol))
-          newobject = new WeatherSymbol(*((WeatherSymbol*)(pobject)));
+          newobject.reset(new WeatherSymbol(*((WeatherSymbol*)(pobject))));
         else if (pobject->objectIs(wArea))
-          newobject = new WeatherArea(*((WeatherArea*)(pobject)));
-        objm->getEditObjects().objects.push_back(newobject);
+          newobject.reset(new WeatherArea(*((WeatherArea*)(pobject))));
+        if (newobject)
+          objm->getEditObjects().objects.push_back(newobject.release());
       }
     }
   }
@@ -2165,8 +2077,8 @@ bool EditManager::editCombine()
     objm->editHideCombineObjects(showRegion);
 
   // then convert all objects to map area again
-  objm->getCombiningObjects().changeProjection(plotm->getMapArea());
-  objm->getEditObjects().changeProjection(plotm->getMapArea());
+  objm->getCombiningObjects().switchProjection(plotm->getMapArea());
+  objm->getEditObjects().switchProjection(plotm->getMapArea());
 
   objm->getCombiningObjects().updateObjects();
   objm->getEditObjects().updateObjects();
@@ -2200,18 +2112,17 @@ void EditManager::stopCombine()
   objm->setDoCombine(false);
   objm->editNewObjectsAdded(0);
 
-  vector <std::string> labels = plotm->writeAnnotations(EdProd.name);
+  PlotCommand_cpv labels = plotm->writeAnnotations(EdProd.name);
   saveProductLabels(labels);
   objm->getEditObjects().labelsAreSaved();
 
   cleanCombineData(false);
 
   //delete combinematrix
-  if (matrix_nx > 0 && matrix_ny > 0 && combinematrix!=0){
-    delete[] combinematrix;
+  if (matrix_nx > 0 && matrix_ny > 0 && combinematrix) {
     matrix_nx= 0;
     matrix_ny= 0;
-    combinematrix= 0;
+    combinematrix.reset(0);
   }
 
   if (!fieldsCombined) {
@@ -2220,7 +2131,7 @@ void EditManager::stopCombine()
   }
 
   // always matching dialog ???????????
-  if (fedits.size() > 0)
+  if (!fedits.empty())
     fedits[0]->activate();
 }
 
@@ -2256,7 +2167,7 @@ bool EditManager::combineFields(float zoneWidth) {
   // (much faster than calling standard smoothing functions
   //  that computes something at every gridpoint)
 
-  bool *mark= new bool[size];
+  std::unique_ptr<bool[]> mark(new bool[size]);
 
   int ij,io,jo,j,i1,i2,j1,j2;
 
@@ -2286,21 +2197,15 @@ bool EditManager::combineFields(float zoneWidth) {
   n= 0;
   for (ij=0; ij<size; ij++) if (mark[ij]) n++;
 
-  int *xdir= new int[n];
-  int *ydir= new int[n];
-  int *xdircp= new int[n];
-  int *ydircp= new int[n];
+  std::unique_ptr<int[]> xdir(new int[n]);
+  std::unique_ptr<int[]> ydir(new int[n]);
+  std::unique_ptr<int[]> xdircp(new int[n]);
+  std::unique_ptr<int[]> ydircp(new int[n]);
 
-  float *f2= new float[size];
+  std::unique_ptr<float[]> f2(new float[size]);
 
-  if (xdir==NULL || ydir==NULL || xdircp==NULL || ydircp==NULL || f2==NULL) {
-    delete[] xdir;
-    delete[] ydir;
-    delete[] xdircp;
-    delete[] ydircp;
-    delete[] f2;
-    METLIBS_LOG_ERROR("ERROR: OUT OF MEMORY in combineFields !!!!!!!!");
-    METLIBS_LOG_ERROR("       NOT ABLE TO SMOOTH the result field !!!");
+  if (!xdir || !ydir || !xdircp || !ydircp || !f2) {
+    METLIBS_LOG_ERROR("ERROR: OUT OF MEMORY in combineFields !!!!!!!! NOT ABLE TO SMOOTH the result field !!!");
     return true;
   }
 
@@ -2367,21 +2272,13 @@ bool EditManager::combineFields(float zoneWidth) {
     }
   }
 
-  delete[] mark;
-
-  delete[] xdir;
-  delete[] ydir;
-  delete[] xdircp;
-  delete[] ydircp;
-  delete[] f2;
-
   return true;
 }
 
 
 struct polygon{
-  vector<float> x;
-  vector<float> y;
+  std::vector<float> x;
+  std::vector<float> y;
 };
 
 
@@ -2398,8 +2295,8 @@ bool EditManager::recalcCombineMatrix(){
 
   int npos= 0;
   int n = 0;
-  int *numv= new int[cosize];
-  int *startv= new int[cosize];
+  std::unique_ptr<int[]> numv(new int[cosize]);
+  std::unique_ptr<int[]> startv(new int[cosize]);
   for (int i=0; i<cosize; i++){
     //check if objects are borders
     if (objm->getCombiningObjects().objects[i]->objectIs(Border)){
@@ -2410,8 +2307,8 @@ bool EditManager::recalcCombineMatrix(){
     }
   }
 
-  float *xposis= new float[npos];
-  float *yposis= new float[npos];
+  std::unique_ptr<float[]> xposis(new float[npos]);
+  std::unique_ptr<float[]> yposis(new float[npos]);
 
   int nborders = 0;
   int nposition=0;
@@ -2427,33 +2324,33 @@ bool EditManager::recalcCombineMatrix(){
     }
   }
   //####################################################################
-//  METLIBS_LOG_DEBUG("recalcCombineMatrix  nborders=" << nborders);
-//  for (int nb=0; nb<nborders; nb++) {
-//    METLIBS_LOG_DEBUG("PRE CONV border "<<nb);
-//    for (int ip=startv[nb]; ip<startv[nb]+numv[nb]; ip++)
-//      METLIBS_LOG_DEBUG("  x,y:  " << xposis[ip] << "  " << yposis[ip]);
-//  }
+  //  METLIBS_LOG_DEBUG("recalcCombineMatrix  nborders=" << nborders);
+  //  for (int nb=0; nb<nborders; nb++) {
+  //    METLIBS_LOG_DEBUG("PRE CONV border "<<nb);
+  //    for (int ip=startv[nb]; ip<startv[nb]+numv[nb]; ip++)
+  //      METLIBS_LOG_DEBUG("  x,y:  " << xposis[ip] << "  " << yposis[ip]);
+  //  }
   //####################################################################
 
   const Area& oldArea= plotm->getMapArea();
   const Area& newArea= fedits[0]->editfield->area;
-  if (!gc.getPoints(oldArea.P(),newArea.P(),npos,xposis,yposis)) {
+  if (!newArea.P().convertPoints(oldArea.P(), npos, xposis.get(), yposis.get())) {
     METLIBS_LOG_ERROR("changeProjection: getPoints error");
     return false;
   }
   //####################################################################
-//  for (int nb=0; nb<nborders; nb++) {
-//    METLIBS_LOG_DEBUG("AFTER CONV border "<<nb);
-//    for (int ip=startv[nb]; ip<startv[nb]+numv[nb]; ip++)
-//      METLIBS_LOG_DEBUG("  x,y:  " << xposis[ip] << "  " << yposis[ip]);
-//  }
+  //  for (int nb=0; nb<nborders; nb++) {
+  //    METLIBS_LOG_DEBUG("AFTER CONV border "<<nb);
+  //    for (int ip=startv[nb]; ip<startv[nb]+numv[nb]; ip++)
+  //      METLIBS_LOG_DEBUG("  x,y:  " << xposis[ip] << "  " << yposis[ip]);
+  //  }
   //####################################################################
 
   // Splines as shown (maybe approx due to map conversion...)
   int ndivs= 5;
   int m= npos*(ndivs+1) - nborders*ndivs;
-  float *xpos= new float[m];
-  float *ypos= new float[m];
+  std::unique_ptr<float[]> xpos(new float[m]);
+  std::unique_ptr<float[]> ypos(new float[m]);
   npos= 0;
   for (int i=0; i<nborders; i++){
     int is= startv[i];
@@ -2467,15 +2364,11 @@ bool EditManager::recalcCombineMatrix(){
     npos+=ns;
   }
 
-  delete[] xposis;
-  delete[] yposis;
-
   // find crossing with fieldarea
-  vector<int> crossp, quadr; // 0=Down, 1=Left, 2=Up, 3=Right
-  vector<float> crossx, crossy;
-  Rectangle r= fedits[0]->editfield->area.R();
-
-  r.setExtension(0.5*gridResolutionX);
+  std::vector<int> crossp, quadr; // 0=Down, 1=Left, 2=Up, 3=Right
+  std::vector<float> crossx, crossy;
+  const Rectangle& r = fedits[0]->editfield->area.R();
+  const Rectangle rex = diutil::extendedRectangle(r, 0.5 * gridResolutionX);
 
   bool crossing;
 
@@ -2486,7 +2379,7 @@ bool EditManager::recalcCombineMatrix(){
     crossy.push_back(-1);
     crossing = false;
     for (int j=startv[i]; j<numv[i]+startv[i]; j++){
-      if (!r.isnear(xpos[j],ypos[j])){
+      if (!rex.isinside(xpos[j], ypos[j])) {
         if (j==startv[i]) break;
         crossing= true;
         crossp[i]= j-1;
@@ -2527,7 +2420,8 @@ bool EditManager::recalcCombineMatrix(){
       float dy1= yc[0] - ypos[p];
       float dx2= xc[1] - xpos[p];
       float dy2= yc[1] - ypos[p];
-      if (dx1*dx1+dy1*dy1<dx2*dx2+dy2*dy2) nc= 1;
+      if (miutil::absval2(dx1, dy1) < miutil::absval2(dx2, dy2))
+        nc = 1;
     }
     nc--;
     crossx[i]= xc[nc];
@@ -2536,7 +2430,7 @@ bool EditManager::recalcCombineMatrix(){
   }
 
   // sort legs counter-clockwise
-  vector<int> legorder;
+  std::vector<int> legorder;
   for (int j=0; j<4; j++)
     for (int i=0; i<nborders; i++)
       if (quadr[i]==j)
@@ -2627,7 +2521,7 @@ bool EditManager::recalcCombineMatrix(){
   for (i=0; i<fsize; ++i)
     combinematrix[i]= -1;
 
-  int *mark= new int[fsize];
+  std::unique_ptr<int[]> mark(new int[fsize]);
 
   float x1,x2,y1,y2;
   int j1,j2;
@@ -2674,13 +2568,6 @@ bool EditManager::recalcCombineMatrix(){
 
   }
 
-  delete[] mark;
-
-  delete[] xpos;
-  delete[] ypos;
-  delete[] numv;
-  delete[] startv;
-
   return true;
 }
 
@@ -2697,75 +2584,89 @@ bool EditManager::recalcCombineMatrix(){
  -----------------------------------------------------------------------*/
 
 
-void EditManager::prepareEditFields(const std::string& plotName, const vector<std::string>& inp)
+void EditManager::prepareEditFields(const PlotCommand_cpv& inp)
 {
   METLIBS_LOG_SCOPE();
 
+  if (!isInEdit() || inp.empty())
+    return;
+
+  FieldPlotCommand_cp cmd = std::dynamic_pointer_cast<const FieldPlotCommand>(inp[0]);
+  if (!cmd)
+    return;
+
+  const std::string& plotName = cmd->field.plot;
+
   // setting plot options
 
-  if (fedits.size()==0) return;
+  if (fedits.empty())
+    return;
 
-  vector<std::string> vip= inp;
-  unsigned int npi= vip.size();
-  if (npi>fedits.size()) npi= fedits.size();
-
-  for (unsigned int i=0; i<npi; i++) {
-    fedits[i]->editfieldplot->prepare(plotName, vip[i]);
+  const size_t npif = std::min(inp.size(), fedits.size());
+  for (size_t i=0; i<npif; i++) {
+    if (FieldPlotCommand_cp cmdi = std::dynamic_pointer_cast<const FieldPlotCommand>(inp[i])) {
+      fieldPlotManager->applySetupOptionsToCommand(plotName, cmdi);
+      fedits[i]->editfieldplot->prepare(cmdi);
+    }
   }
 
   // for showing single region during and after combine
-  npi= vip.size();
-  if (npi>combinefields.size()) npi= combinefields.size();
-
-  for (unsigned int i=0; i<npi; i++) {
-    int nreg=combinefields[i].size();
-    for (int r=0; r<nreg; r++) {
-      combinefields[i][r]->editfieldplot->prepare(plotName, vip[i]);
+  const size_t npic = std::min(inp.size(), combinefields.size());
+  for (size_t i=0; i<npic; i++) {
+    size_t nreg = combinefields[i].size();
+    for (size_t r=0; r<nreg; r++) {
+      if (FieldPlotCommand_cp cmdi = std::dynamic_pointer_cast<const FieldPlotCommand>(inp[i])) {
+        fieldPlotManager->applySetupOptionsToCommand(plotName, cmdi);
+        combinefields[i][r]->editfieldplot->prepare(cmdi);
+      }
     }
   }
 }
-
 
 bool EditManager::getFieldArea(Area& a)
 {
-  for (unsigned int i=0; i<fedits.size(); i++) {
-    if (fedits[i]->editfield) {
-      a= fedits[i]->editfield->area;
-      return true;
+  if (isInEdit()) {
+    for (FieldEdit* fe : fedits) {
+      if (fe->editfield) {
+        a = fe->editfield->area;
+        return true;
+      }
     }
   }
-
   return false;
 }
 
-void EditManager::setEditMessage(const string& str)
+void EditManager::setEditMessage(const std::string& str)
 {
   // set or remove (if empty string) an edit message
 
-  if (apEditmessage) {
-    delete apEditmessage;
-    apEditmessage = 0;
-  }
+  apEditmessage.reset(0);
 
-  if (not str.empty()) {
-    string labelstr;
-    labelstr = "LABEL text=\"" + str + "\"";
-    labelstr += " tcolour=blue bcolour=red fcolour=red:128";
-    labelstr += " polystyle=both halign=left valign=top";
-    labelstr += " xoffset=0.01 yoffset=0.1 fontsize=30";
-    apEditmessage = new AnnotationPlot();
-    if (!apEditmessage->prepare(labelstr)) {
-      delete apEditmessage;
-      apEditmessage = 0;
-    }
+  if (!str.empty()) {
+    LabelPlotCommand_p cmd = std::make_shared<LabelPlotCommand>();
+    cmd->add(miutil::KeyValue("text", "\"" + str + "\"", true));
+    cmd->add("tcolour", "blue");
+    cmd->add("bcolour", "red");
+    cmd->add("fcolour", "red:128");
+    cmd->add("polystyle", "both");
+    cmd->add("halign", "left");
+    cmd->add("valign", "top");
+    cmd->add("xoffset", "0.01");
+    cmd->add("yoffset", "0.1");
+    cmd->add("fontsize", "30");
+    apEditmessage.reset(new AnnotationPlot());
+    if (!apEditmessage->prepare(cmd))
+      apEditmessage.reset(0);
   }
 }
 
-
-void EditManager::plot(DiGLPainter* gl, Plot::PlotOrder zorder)
+void EditManager::plot(DiGLPainter* gl, PlotOrder zorder)
 {
-  const bool under = (zorder == Plot::LINES);
-  const bool over = (zorder == Plot::OVERLAY);
+  const bool under = (zorder == PO_LINES);
+  const bool over = (zorder == PO_OVERLAY);
+
+  if (!isInEdit() || !(under || over))
+    return;
 
   if (apEditmessage)
     apEditmessage->plot(gl, zorder);
@@ -2800,11 +2701,11 @@ void EditManager::plot(DiGLPainter* gl, Plot::PlotOrder zorder)
 
   bool plotinfluence= (mapmode==fedit_mode);
 
-//  METLIBS_LOG_DEBUG(" plototherfield="<<plototherfield
-//  <<" plotactivefield="<<plotactivefield
-//  <<" plotobjects="<<plotobjects
-//  <<" plotinfluence="<<plotinfluence
-//  <<" plotregion="<<plotregion);
+  //  METLIBS_LOG_DEBUG(" plototherfield="<<plototherfield
+  //  <<" plotactivefield="<<plotactivefield
+  //  <<" plotobjects="<<plotobjects
+  //  <<" plotinfluence="<<plotinfluence
+  //  <<" plotregion="<<plotregion);
 
   if (plotcombine && under){
     int n= objm->getCombiningObjects().objects.size();
@@ -2840,8 +2741,8 @@ void EditManager::plot(DiGLPainter* gl, Plot::PlotOrder zorder)
       for (int i=0; i<n; i++)
         if (objm->getCombiningObjects().objects[i]->objectIs(Border))
           npos+=objm->getCombiningObjects().objects[i]->getXYZsize();
-      float *x= new float[npos*2];
-      float *y= new float[npos*2];
+      std::unique_ptr<float[]> x(new float[npos * 2]);
+      std::unique_ptr<float[]> y(new float[npos * 2]);
       npos= 0;
       for (int i=0; i<n; i++) {
         if (objm->getCombiningObjects().objects[i]->objectIs(Border)){
@@ -2855,19 +2756,18 @@ void EditManager::plot(DiGLPainter* gl, Plot::PlotOrder zorder)
           }
         }
       }
-      if (plotm->getStaticPlot()->MapToProj(fedits[0]->editfield->area.P(),npos,x,y)) {
+      const auto tf = fedits[0]->editfield->area.P().transformationFrom(plotm->getStaticPlot()->getMapProjection());
+      if (tf->forward(npos, x.get(), y.get())) {
         float s= 0.;
         for (int j=0; j<npos; j+=2) {
           float dx= x[j] - x[j+1];
           float dy= y[j] - y[j+1];
-          s+= sqrtf(dx*dx+dy*dy)/sqrtf(2.0);
+          s += miutil::absval(dx, dy) / sqrtf(2.0);
         }
         scale= npos*0.5*gridResolutionX/s;
       } else {
         METLIBS_LOG_ERROR("EditManager::plot : getPoints error");
       }
-      delete[] x;
-      delete[] y;
     }
 
     objm->getCombiningObjects().setScaleToField(scale);
@@ -2878,8 +2778,7 @@ void EditManager::plot(DiGLPainter* gl, Plot::PlotOrder zorder)
   }
 }
 
-
-void EditManager::plotSingleRegion(DiGLPainter* gl, Plot::PlotOrder zorder)
+void EditManager::plotSingleRegion(DiGLPainter* gl, PlotOrder zorder)
 {
   METLIBS_LOG_SCOPE();
 
@@ -2898,336 +2797,233 @@ void EditManager::plotSingleRegion(DiGLPainter* gl, Plot::PlotOrder zorder)
 
   if (showRegion<int(combineobjects.size())) {
     // projection may have been changed when showing single region data
-    combineobjects[showRegion].changeProjection(plotm->getMapArea());
+    combineobjects[showRegion].switchProjection(plotm->getMapArea());
 
     combineobjects[showRegion].plot(gl, zorder);
   }
 }
 
 
-bool EditManager::obs_mslp(ObsPositions& obsPositions) {
+bool EditManager::interpolateEditField(ObsPositions* obsPositions)
+{
+  // TODO this is one step in changeProjection of all ObsPlot's with mslp() == true
+  // TODO does something when staticplot area changes or fedits[0]->editfield->area changes
 
-  if (fedits.size()==0) return false;
-
-  if (!fedits[0]->editfield) return false;
-
-  //change projection if needed
-  if ( obsPositions.obsArea.P() != fedits[0]->editfield->area.P() ){
-    gc.getPoints(obsPositions.obsArea.P(), fedits[0]->editfield->area.P(),
-        obsPositions.numObs, obsPositions.xpos, obsPositions.ypos);
-    obsPositions.obsArea= fedits[0]->editfield->area;
-  }
-
-  if ( obsPositions.convertToGrid ) {
-    fedits[0]->editfield->convertToGrid(obsPositions.numObs,
-        obsPositions.xpos, obsPositions.ypos);
-    obsPositions.convertToGrid = false;
-  }
-
-  //get values
-  if (!fedits[0]->editfield->interpolate(obsPositions.numObs,
-          obsPositions.xpos, obsPositions.ypos,
-          obsPositions.values,
-          Field::I_BESSEL))
+  if (fedits.empty() || !obsPositions)
     return false;
 
-  return true;
+  Field_cp ef = fedits[0]->editfield;
+  if (!ef)
+    return false;
+
+  // TODO this does not properly detect if only ef->area is changed
+
+  // change projection if needed
+  if (obsPositions->obsArea.P() != ef->area.P()) {
+    ef->area.P().convertPoints(obsPositions->obsArea.P(), obsPositions->numObs, obsPositions->xpos, obsPositions->ypos);
+    obsPositions->obsArea= ef->area;
+  }
+
+  if (obsPositions->convertToGrid) {
+    ef->convertToGrid(obsPositions->numObs, obsPositions->xpos, obsPositions->ypos);
+    obsPositions->convertToGrid = false;
+  }
+
+  // interpolate values
+  return ef->interpolate(obsPositions->numObs, obsPositions->xpos, obsPositions->ypos,
+      obsPositions->interpolatedEditField, Field::I_BESSEL);
 }
 
 /*----------------------------------------------------------------------
 ----------------   end functions called from PlotModule   --------------
  -----------------------------------------------------------------------*/
 
-void EditManager::initEditTools(){
-  /* called from EditManager constructor. Defines edit tools used
-     for editing fields, and displaying and editing objects  */
+void EditManager::initEditTools()
+{
   METLIBS_LOG_SCOPE();
-  //defines edit and drawing tools
+  eToolFieldStandard = std::vector<editToolInfo>{{"Change value", edit_value},
+                                                 {"Move", edit_move},
+                                                 {"Change gradient", edit_gradient},
+                                                 {"Line, without smooth", edit_line},
+                                                 {"Line, with smooth", edit_line_smooth},
+                                                 {"Line, limited, without smooth", edit_line_limited},
+                                                 {"Line, limited, with smooth", edit_line_limited_smooth},
+                                                 {"Smooth", edit_smooth},
+                                                 {"Replace undefined values", edit_replace_undef}};
 
-  eToolFieldStandard.push_back(newEditToolInfo("Change value",      edit_value));
-  eToolFieldStandard.push_back(newEditToolInfo("Move",           edit_move));
-  eToolFieldStandard.push_back(newEditToolInfo("Change gradient",   edit_gradient));
-  eToolFieldStandard.push_back(newEditToolInfo("Line, without smooth",edit_line));
-  eToolFieldStandard.push_back(newEditToolInfo("Line, with smooth",edit_line_smooth));
-  eToolFieldStandard.push_back(newEditToolInfo("Line, limited, without smooth",
-      edit_line_limited));
-  eToolFieldStandard.push_back(newEditToolInfo("Line, limited, with smooth",
-      edit_line_limited_smooth));
-  eToolFieldStandard.push_back(newEditToolInfo("Smooth",           edit_smooth));
-  eToolFieldStandard.push_back(newEditToolInfo("Replace undefined values",
-      edit_replace_undef));
+  eToolFieldClasses = std::vector<editToolInfo>{{"Line", edit_class_line}, {"Copy value", edit_class_copy}};
 
-  eToolFieldClasses.push_back(newEditToolInfo("Line",             edit_class_line));
-  eToolFieldClasses.push_back(newEditToolInfo("Copy value",      edit_class_copy));
-
-  eToolFieldNumbers.push_back(newEditToolInfo("Copy value",      edit_class_copy));
-  eToolFieldNumbers.push_back(newEditToolInfo("Change value",       edit_value));
-  eToolFieldNumbers.push_back(newEditToolInfo("Move",            edit_move));
-  eToolFieldNumbers.push_back(newEditToolInfo("Change gradient",    edit_gradient));
-  eToolFieldNumbers.push_back(newEditToolInfo("Set undefined",    edit_set_undef));
-  eToolFieldNumbers.push_back(newEditToolInfo("Smooth",            edit_smooth));
-  eToolFieldNumbers.push_back(newEditToolInfo("Replace undefined values",
-      edit_replace_undef));
+  eToolFieldNumbers = std::vector<editToolInfo>{
+      {"Copy value", edit_class_copy},
+      {"Change value", edit_value},
+      {"Move", edit_move},
+      {"Change gradient", edit_gradient},
+      {"Set undefined", edit_set_undef},
+      {"Smooth", edit_smooth},
+      {"Replace undefined values", edit_replace_undef},
+  };
 
   // draw_mode types
-#ifdef SMHI
-  fronts.push_back(newEditToolInfo("Cold front",Cold,"blue"));
-  fronts.push_back(newEditToolInfo("Warm front",Warm,"red"));
-  fronts.push_back(newEditToolInfo("Occlusion",Occluded,"purple"));
-  fronts.push_back(newEditToolInfo("Cold occlusion",Occluded,"blue"));
-  fronts.push_back(newEditToolInfo("Warm occlusion",Occluded,"red"));
-  fronts.push_back(newEditToolInfo("Stationary front",Stationary,"grey50"));
-  fronts.push_back(newEditToolInfo("Trough",TroughLine,"black"));
-#else
-  fronts.push_back(newEditToolInfo("Cold front",Cold,"blue"));
-  fronts.push_back(newEditToolInfo("Warm front",Warm,"red"));
-  fronts.push_back(newEditToolInfo("Occlusion",Occluded,"purple"));
-  fronts.push_back(newEditToolInfo("Trough",Line,"blue"));
-  fronts.push_back(newEditToolInfo("Squall line",SquallLine,"blue"));
-#endif
-#ifdef SMHI
-    //fronts.push_back(newEditToolInfo("Signifikant vÃ¯Â¿Â½der",SigweatherFront,"green"));
-  fronts.push_back(newEditToolInfo("Clouds",SigweatherFront,"green4"));
-  fronts.push_back(newEditToolInfo("VMC-line",Line,"black","black",-2,true,"dash2"));
-  fronts.push_back(newEditToolInfo("CAT-line",Line,"black","black",-2,true,"longlongdash"));
-  fronts.push_back(newEditToolInfo("Jet stream",ArrowLine,"grey50"));
-  fronts.push_back(newEditToolInfo("Line of thunderstorms red",Line,"red","red",0,false));
-  fronts.push_back(newEditToolInfo("Line of thunderstorms green",Line,"green","green",0,false,"dash3"));
-  fronts.push_back(newEditToolInfo("Line of thunderstorms blue",Line,"blue","blue",0,false,"dot"));
-#else
-  fronts.push_back(newEditToolInfo("Significant weather",SigweatherFront,"black"));
-  fronts.push_back(newEditToolInfo("Significant weather TURB/VA/RC",SigweatherFront,"red"));
-  fronts.push_back(newEditToolInfo("Significant weather ICE/TCU/CB",SigweatherFront,"blue"));
-  fronts.push_back(newEditToolInfo("Jet stream",ArrowLine,"black","black",0,true));
-  fronts.push_back(newEditToolInfo("Cold occlusion",Occluded,"blue"));
-  fronts.push_back(newEditToolInfo("Warm occlusion",Occluded,"red"));
-  fronts.push_back(newEditToolInfo("Stationary front",Stationary,"grey50"));
-  fronts.push_back(newEditToolInfo("Black sharp line",Line,"black","black",0,false));
-  fronts.push_back(newEditToolInfo("Black smooth line",Line,"black","black",0,true));
-  fronts.push_back(newEditToolInfo("Red sharp line",Line,"red","red",0,false));
-  fronts.push_back(newEditToolInfo("Red smooth line",Line,"red"));
-  fronts.push_back(newEditToolInfo("Blue sharp line",Line,"blue","blue",0,false));
-  fronts.push_back(newEditToolInfo("Blue smooth line",Line,"blue"));
-  fronts.push_back(newEditToolInfo("Green sharp line",Line,"green","green",0,false));
-  fronts.push_back(newEditToolInfo("Green smooth line",Line,"green"));
-  fronts.push_back(newEditToolInfo("Black sharp line stipple",Line,"black","black",0,false,"dash2"));
-  fronts.push_back(newEditToolInfo("Black smooth line stipple",Line,"black","black",0,true,"dash2"));
-  fronts.push_back(newEditToolInfo("Red sharp line stipple",Line,"red","red",0,false,"dash2"));
-  fronts.push_back(newEditToolInfo("Red smooth line stipple",Line,"red","red",0,true,"dash2"));
-  fronts.push_back(newEditToolInfo("Blue sharp line stipple",Line,"blue","blue",0,false,"dash2"));
-  fronts.push_back(newEditToolInfo("Blue smooth line stipple",Line,"blue","blue",0,true,"dash2"));
-  fronts.push_back(newEditToolInfo("Green sharp line stipple",Line,"green","green",0,false,"dash2"));
-  fronts.push_back(newEditToolInfo("Green smooth line stipple",Line,"green","green",0,true,"dash2"));
-  fronts.push_back(newEditToolInfo("Black sharp arrow",ArrowLine,"black","black",0,false));
-  fronts.push_back(newEditToolInfo("Black sharp thin arrow",ArrowLine,"black","black",-2,false));
-  fronts.push_back(newEditToolInfo("Black smooth arrow",ArrowLine,"black"));
-  fronts.push_back(newEditToolInfo("Red sharp arrow",ArrowLine,"red","red",0,false));
-  fronts.push_back(newEditToolInfo("Red smooth arrow",ArrowLine,"red"));
-  fronts.push_back(newEditToolInfo("Blue sharp arrow",ArrowLine,"blue","blue",0,false));
-  fronts.push_back(newEditToolInfo("Blue smooth arrow",ArrowLine,"blue"));
-#endif
+  fronts = std::vector<editToolInfo>{
+      {"Cold front", Cold, "blue"},
+      {"Warm front", Warm, "red"},
+      {"Occlusion", Occluded, "purple"},
+      {"Trough", Line, "blue"},
+      {"Squall line", SquallLine, "blue"},
+      {"Significant weather", SigweatherFront, "black"},
+      {"Significant weather TURB/VA/RC", SigweatherFront, "red"},
+      {"Significant weather ICE/TCU/CB", SigweatherFront, "blue"},
+      {"Jet stream", ArrowLine, "black", "black", 0, true},
+      {"Cold occlusion", Occluded, "blue"},
+      {"Warm occlusion", Occluded, "red"},
+      {"Stationary front", Stationary, "grey50"},
+      {"Black sharp line", Line, "black", "black", 0, false},
+      {"Black smooth line", Line, "black", "black", 0, true},
+      {"Red sharp line", Line, "red", "red", 0, false},
+      {"Red smooth line", Line, "red"},
+      {"Blue sharp line", Line, "blue", "blue", 0, false},
+      {"Blue smooth line", Line, "blue"},
+      {"Green sharp line", Line, "green", "green", 0, false},
+      {"Green smooth line", Line, "green"},
+      {"Black sharp line stipple", Line, "black", "black", 0, false, "dash2"},
+      {"Black smooth line stipple", Line, "black", "black", 0, true, "dash2"},
+      {"Red sharp line stipple", Line, "red", "red", 0, false, "dash2"},
+      {"Red smooth line stipple", Line, "red", "red", 0, true, "dash2"},
+      {"Blue sharp line stipple", Line, "blue", "blue", 0, false, "dash2"},
+      {"Blue smooth line stipple", Line, "blue", "blue", 0, true, "dash2"},
+      {"Green sharp line stipple", Line, "green", "green", 0, false, "dash2"},
+      {"Green smooth line stipple", Line, "green", "green", 0, true, "dash2"},
+      {"Black sharp arrow", ArrowLine, "black", "black", 0, false},
+      {"Black sharp thin arrow", ArrowLine, "black", "black", -2, false},
+      {"Black smooth arrow", ArrowLine, "black"},
+      {"Red sharp arrow", ArrowLine, "red", "red", 0, false},
+      {"Red smooth arrow", ArrowLine, "red"},
+      {"Blue sharp arrow", ArrowLine, "blue", "blue", 0, false},
+      {"Blue smooth arrow", ArrowLine, "blue"},
+  };
 
+  symbols = std::vector<editToolInfo>{
+      {"Low pressure", 242, "red"},
+      {"High pressure", 243, "blue"},
+      {"Fog", 62, "darkYellow"},
+      {"Thunderstorm", 119, "red"},
+      {"Freezing rain", 93, "red"},
+      {"Freezing drizzle", 83, "red"},
+      {"Showers", 109, "green"},
+      {"Snow showers", 114, "green"},
+      {"Hail showers", 117, "green"},
+      {"Snow", 254, "green"},
+      {"Rain", 89, "green"},
+      {"Drizzle", 80, "green"},
+      {"Cold", 244, "blue"},
+      {"Warm", 245, "red"},
+      {"Rain showers", 110, "green"},
+      {"Sleet showers", 126, "green"},
+      {"Thunderstorm with hail", 122, "red"},
+      {"Sleet", 96, "green"},
+      {"Hurricane", 253, "black"},
+      {"Disk", 241, "red"},
+      {"Circle", 35, "blue"},
+      {"Cross", 255, "red"},
+      {"Text", 0, "black"},
+  };
 
-#ifdef SMHI
-  symbols.push_back(newEditToolInfo("Drizzle",180,"green4"));
-  //symbols.push_back(newEditToolInfo("Duggregn",79,"green4"));
-  symbols.push_back(newEditToolInfo( "Snow",254,"green4"));
-  //symbols.push_back(newEditToolInfo( "Regnskurar",1044,"green4","green4",4));
-  symbols.push_back(newEditToolInfo( "Rain showers",109,"green4"));
-  symbols.push_back(newEditToolInfo( "Thunderstorm",119,"red"));
-  symbols.push_back(newEditToolInfo( "Thunderstorm with hail",122,"red"));
-  //symbols.push_back(newEditToolInfo("Torrdis",88,"black"));
-  //symbols.push_back(newEditToolInfo("RÃ¶k",42,"black"));
-  //symbols.push_back(newEditToolInfo("SnÃ¶blandad regn",78,"green4"));
-  symbols.push_back(newEditToolInfo( "Sleet showers",43,"green4"));
-  symbols.push_back(newEditToolInfo( "Snow showers",114,"green4","green4",4));
-  //symbols.push_back(newEditToolInfo( "SnÃ¶by",1043,"green4","green4",3));
-  symbols.push_back(newEditToolInfo( "Freezing drizzle",83,"red"));
-  symbols.push_back(newEditToolInfo( "Freezing rain",93,"red"));
-  symbols.push_back(newEditToolInfo( "Hail showers",118,"green4"));
-  symbols.push_back(newEditToolInfo( "Graupel",44,"red"));
-  symbols.push_back(newEditToolInfo( "Drifting snow",46,"black"));
-  //symbols.push_back(newEditToolInfo("Mountain waves",130,"black"));
-  //symbols.push_back(newEditToolInfo( "Dimma",1041,"gulbrun"));
-  symbols.push_back(newEditToolInfo( "Fog",62,"gulbrun"));
-  //symbols.push_back(newEditToolInfo( "LÃ¥gtryck",1019,"black","black",1));
-  symbols.push_back(newEditToolInfo( "Low pressure",242,"black","black",1));
-  //symbols.push_back(newEditToolInfo( "HÃ¶gtryck",1020,"black","black",1));
-  symbols.push_back(newEditToolInfo( "High pressure",243,"black","black",1));
-  //symbols.push_back(newEditToolInfo( "Trycktendens",900,"black"));
-  symbols.push_back(newEditToolInfo( TOOL_DECREASING,900,"red"));
-  symbols.push_back(newEditToolInfo( TOOL_INCREASING,900,"blue"));
-#else
-  symbols.push_back(newEditToolInfo("Low pressure",242,"red"));
-  symbols.push_back(newEditToolInfo("High pressure",243,"blue"));
-  symbols.push_back(newEditToolInfo("Fog",62,"darkYellow"));
-  symbols.push_back(newEditToolInfo("Thunderstorm",119,"red"));
-  symbols.push_back(newEditToolInfo("Freezing rain",93,"red"));
-  symbols.push_back(newEditToolInfo("Freezing drizzle",83,"red"));
-  symbols.push_back(newEditToolInfo( "Showers",109,"green"));
-  symbols.push_back(newEditToolInfo( "Snow showers",114,"green"));
-  symbols.push_back(newEditToolInfo( "Hail showers",117,"green"));
-  symbols.push_back(newEditToolInfo( "Snow",254,"green"));
-  symbols.push_back(newEditToolInfo( "Rain",89,"green"));
-  symbols.push_back(newEditToolInfo("Drizzle",80,"green"));
-  symbols.push_back(newEditToolInfo("Cold",244,"blue"));
-  symbols.push_back(newEditToolInfo("Warm",245,"red"));
-  symbols.push_back(newEditToolInfo( "Rain showers",110,"green"));
-  symbols.push_back(newEditToolInfo( "Sleet showers",126,"green"));
-  symbols.push_back(newEditToolInfo( "Thunderstorm with hail",122,"red"));
-  symbols.push_back(newEditToolInfo( "Sleet",96,"green"));
-  symbols.push_back(newEditToolInfo( "Hurricane",253,"black"));
-  symbols.push_back(newEditToolInfo( "Disk",241,"red"));
-  symbols.push_back(newEditToolInfo( "Circle",35,"blue"));
-  symbols.push_back(newEditToolInfo( "Cross",255,"red"));
-#endif
-  symbols.push_back(newEditToolInfo("Text",0,"black"));
+  areas = std::vector<editToolInfo>{
+      {"Precipitation", Genericarea, "green4", "green4"},
+      {"Showers", Genericarea, "green3", "green3", 0, true, "dash2"},
+      {"Fog", Genericarea, "darkGray", "darkGrey", 0, true, "empty", "zigzag"},
+      {"Significant weather", Sigweather, "black"},
+      {"Significant weather  TURB/VA/RC", Sigweather, "red", "red"},
+      {"Significant weather  ICE/TCU/CB", Sigweather, "blue", "blue"},
+      {"Reduced visibility", Genericarea, "gulbrun", "gulbrun", 0, true, "dash2"},
+      {"Clouds", Genericarea, "orange", "orange:0", 0, true, "solid", "diagleft"},
+      {"Ice", Genericarea, "darkYellow", "darkYellow:255", 0, true, "solid", "paralyse"},
+      {"Black sharp area", Genericarea, "black", "black", 0, false},
+      {"Black smooth area", Genericarea, "black", "black", 0, true},
+      {"Red sharp area", Genericarea, "red", "red", 0, false},
+      {"Red smooth area", Genericarea, "red", "red"},
+      {"Blue sharp area", Genericarea, "blue", "blue", 0, false},
+      {"Blue smooth area", Genericarea, "blue", "blue"},
+      {"Black sharp area stipple", Genericarea, "black", "black", 0, false, "dash2"},
+      {"Black smooth area stipple", Genericarea, "black", "black", 0, true, "dash2"},
+      {"Red sharp area stipple", Genericarea, "red", "red", 0, false, "dash2"},
+      {"Red smooth area stipple", Genericarea, "red", "red", 0, true, "dash2"},
+      {"Blue sharp area stipple", Genericarea, "blue", "blue", 0, false, "dash2"},
+      {"Blue smooth area stipple", Genericarea, "blue", "blue", 0, true, "dash2"},
+      {"Generic area", Genericarea, "red", "red", 0, false, "solid"},
+  };
 
-#ifdef SMHI
-  areas.push_back(newEditToolInfo("Haze",Genericarea_constline,"red", "red", 0, true, "solid", "vdiagleft"));
-  areas.push_back(newEditToolInfo("Fog",Genericarea_constline,"red", "red", 0, true, "solid", "vldiagcross_little"));
-  areas.push_back(newEditToolInfo("Precipitation",Genericarea_constline,"green4","blank", 0, true, "solid", "ldiagleft2"));
-  sigsymbols.push_back(newEditToolInfo("Sig18",247,"black","black",-1));
-#else
-  areas.push_back(newEditToolInfo("Precipitation",Genericarea,"green4","green4"));
-  areas.push_back(newEditToolInfo("Showers",Genericarea,"green3","green3",0,true,"dash2"));
-  areas.push_back(newEditToolInfo("Fog",Genericarea,"darkGray","darkGrey",0,true,"empty","zigzag"));
-  areas.push_back(newEditToolInfo("Significant weather",Sigweather,"black"));
-  areas.push_back(newEditToolInfo("Significant weather  TURB/VA/RC",Sigweather,"red","red"));
-  areas.push_back(newEditToolInfo("Significant weather  ICE/TCU/CB",Sigweather,"blue","blue"));
-  areas.push_back(newEditToolInfo("Reduced visibility",Genericarea,"gulbrun","gulbrun",0,true,"dash2"));
-  areas.push_back(newEditToolInfo("Clouds",Genericarea,"orange","orange:0",0,true,"solid","diagleft"));
-  areas.push_back(newEditToolInfo("Ice",Genericarea,"darkYellow","darkYellow:255",0,true,"solid","paralyse"));
-  areas.push_back(newEditToolInfo("Black sharp area",Genericarea,"black","black",0,false));
-  areas.push_back(newEditToolInfo("Black smooth area",Genericarea,"black","black",0,true));
-  areas.push_back(newEditToolInfo("Red sharp area",Genericarea,"red","red",0,false));
-  areas.push_back(newEditToolInfo("Red smooth area",Genericarea,"red","red"));
-  areas.push_back(newEditToolInfo("Blue sharp area",Genericarea,"blue","blue",0,false));
-  areas.push_back(newEditToolInfo("Blue smooth area",Genericarea,"blue","blue"));
-  areas.push_back(newEditToolInfo("Black sharp area stipple",Genericarea,"black","black",0,false,"dash2"));
-  areas.push_back(newEditToolInfo("Black smooth area stipple",Genericarea,"black","black",0,true,"dash2"));
-  areas.push_back(newEditToolInfo("Red sharp area stipple",Genericarea,"red","red",0,false,"dash2"));
-  areas.push_back(newEditToolInfo("Red smooth area stipple",Genericarea,"red","red",0,true,"dash2"));
-  areas.push_back(newEditToolInfo("Blue sharp area stipple",Genericarea,"blue","blue",0,false,"dash2"));
-  areas.push_back(newEditToolInfo("Blue smooth area stipple",Genericarea,"blue","blue",0,true,"dash2"));
-  areas.push_back(newEditToolInfo("Generic area",Genericarea,"red","red",0,false,"solid"));
-  sigsymbols.push_back(newEditToolInfo("Sig18",1018,"black","black",-1));
-#endif
-  //arrow
+  sigsymbols = std::vector<editToolInfo>{
+      {"Sig18", 1018, "black", "black", -1}, // arrow
+      // {"Sig18",1018,"black","black",-1},
+      {"Tekst_1", 1000, "black"},
+      // Low
+      {"Sig19", 1019, "black", "black", 1},
+      {"Sig12", 1012, "black", "black"},
+      {"Sig22", 1022, "black"},
+      {"Sig11", 1011, "black"},
+      {"Sig3", 1003, "black"},
+      {"Sig6", 1006, "black"},
+      {"Sig25", 1025, "black"},
+      {"Sig14", 1014, "black"},
+      {"Sig23", 1023, "black"},
+      {"Sig8", 1008, "black"},
+      // High
+      {"Sig20", 1020, "black", "black", 1},
+      {"Sig10", 1010, "black"},
+      {"Sig16", 1016, "black"},
+      {"Sig7", 1007, "black"},
+      {"Sig4", 1004, "black"},
+      {"Sig5", 1005, "black"},
+      {"Sig26", 1026, "black"},
+      {"Sig15", 1015, "black"},
+      {"Sig24", 1024, "black"},
+      {"Sig13", 1013, "black"},
+      {"Sig21", 1021, "red"},
+      {"Sig9", 1009, "black"},
+      // all texts have index ending in 0
+      {"Tekst_2", 2000, "black"},
+      {"Sig1", 1001, "black"},
+      {"Sig2", 1002, "black"},
 
-  //sigsymbols.push_back(newEditToolInfo("Sig18",1018,"black","black",-1));
-  sigsymbols.push_back(newEditToolInfo("Tekst_1",1000,"black"));
-  //Low
-  sigsymbols.push_back(newEditToolInfo("Sig19",1019,"black","black",1));
-  sigsymbols.push_back(newEditToolInfo("Sig12",1012,"black","black"));
-  sigsymbols.push_back(newEditToolInfo("Sig22",1022,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig11",1011,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig3",1003,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig6",1006,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig25",1025,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig14",1014,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig23",1023,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig8",1008,"black"));
-  //High
-  sigsymbols.push_back(newEditToolInfo("Sig20",1020,"black","black",1));
-  sigsymbols.push_back(newEditToolInfo("Sig10",1010,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig16",1016,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig7",1007,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig4",1004,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig5",1005,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig26",1026,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig15",1015,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig24",1024,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig13",1013,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig21",1021,"red"));
-  sigsymbols.push_back(newEditToolInfo("Sig9",1009,"black"));
-  //all texts have index ending in 0
-  sigsymbols.push_back(newEditToolInfo("Tekst_2",2000,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig1",1001,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig2",1002,"black"));
+      // new
+      // Sea temp, blue circle
+      {"Sig27", 1027, "black", "blue"},
+      // Mean SFC wind, red diamond
+      {"Sig28", 1028, "black", "red"},
+      // Sea state, black flag
+      {"Sig29", 1029, "black", "black", 2},
+      // Freezing fog
+      {"Sig_fzfg", 1030, "gulbrun", "red"},
+      // Nuclear
+      {"Sig31", 1031, "black"},
+      // Visibility, black rectangular box
+      //  {"Sig33",1033,"black"},
+      // Vulcano box
+      {"Sig34", 1034, "black"},
+      // New cross
+      {"Sig35", 1035, "black"},
+      // Freezing level (new)
+      {"Sig36", 1036, "black", "blue"},
+      // BR
+      {"Sig_br", 1037, "gulbrun"},
+      {"Sig38", 1038, "black"},
+      {"Sig39", 1039, "red"},
 
-  //new
-  //Sea temp, blue circle
-  sigsymbols.push_back(newEditToolInfo("Sig27",1027,"black", "blue"));
-  //Mean SFC wind, red diamond
-  sigsymbols.push_back(newEditToolInfo("Sig28",1028,"black", "red"));
-  // Sea state, black flag
-  sigsymbols.push_back(newEditToolInfo("Sig29",1029,"black", "black",2));
-  // Freezing fog
-  sigsymbols.push_back(newEditToolInfo("Sig_fzfg",1030,"gulbrun", "red"));
-  //Nuclear
-  sigsymbols.push_back(newEditToolInfo("Sig31",1031,"black"));
-  //Visibility, black rectangular box
-  //  sigsymbols.push_back(newEditToolInfo("Sig33",1033,"black"));
-  //Vulcano box
-  sigsymbols.push_back(newEditToolInfo("Sig34",1034,"black"));
-  //New cross
-  sigsymbols.push_back(newEditToolInfo("Sig35",1035,"black"));
-  //Freezing level (new)
-  sigsymbols.push_back(newEditToolInfo("Sig36",1036,"black", "blue"));
-  //BR
-  sigsymbols.push_back(newEditToolInfo("Sig_br",1037,"gulbrun"));
-  sigsymbols.push_back(newEditToolInfo("Sig38",1038,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig39",1039,"red"));
-
-  sigsymbols.push_back(newEditToolInfo("Clouds",1040,"black"));
-  //Fog
-  sigsymbols.push_back(newEditToolInfo("Sig_fg",1041,"gulbrun"));
-#ifdef SMHI
-  //High
-    //High
-  sigsymbols.push_back(newEditToolInfo("Sig20",243,"black","black",1));
-  //Low
-  sigsymbols.push_back(newEditToolInfo("Sig19",242,"black","black",1));
-  //BR
-  //sigsymbols.push_back(newEditToolInfo("Sig_br",1037,"gulbrun","gulbrun",2));
-  sigsymbols.push_back(newEditToolInfo("Sig_br",39,"gulbrun","gulbrun",2));
-  //sigsymbols.push_back(newEditToolInfo("Sig38",1038,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig38",106,"black"));
-  sigsymbols.push_back(newEditToolInfo("Sig39",1039,"red","black",1));
-  sigsymbols.push_back(newEditToolInfo("Clouds",1040,"black"));
-  //Fog
-  //sigsymbols.push_back(newEditToolInfo("Sig_fg",1041,"gulbrun","gulbrun",2));
-  sigsymbols.push_back(newEditToolInfo("Sig_fg",62,"gulbrun","gulbrun",2));
-  //precipitation, green lines
-  sigsymbols.push_back(newEditToolInfo("Sig32",1032,"green4"));
-  //snow
-//ari  sigsymbols.push_back(newEditToolInfo( "Snow",1042,"green4"));
-  sigsymbols.push_back(newEditToolInfo("Snow",254,"green4"));
-  //snow showers
-  //sigsymbols.push_back(newEditToolInfo( "Snow_showers",1043,"green4","green4",4));
-  sigsymbols.push_back(newEditToolInfo("Snow showers",114,"green4","green4",4));
-  // Freezing fog
-  sigsymbols.push_back(newEditToolInfo("Sig_fzfg",1030,"gulbrun", "red"));
-  //showers
-  //sigsymbols.push_back(newEditToolInfo( "Rainshower",1044,"green4","green4",4));
-  sigsymbols.push_back(newEditToolInfo("Rain showers",109,"green4","green4",4));
-  sigsymbols.push_back(newEditToolInfo("Snow_rain",78,"green4","green4",2));
-  sigsymbols.push_back(newEditToolInfo("Snow_rain_showers",43,"green4","green4",2));
-  sigsymbols.push_back(newEditToolInfo("Drizzle",79,"green4","green4",2));
-  sigsymbols.push_back(newEditToolInfo("Freezing drizzle",83,"red","red",2));
-  sigsymbols.push_back(newEditToolInfo("Graupel",44,"red","red",2));
-  sigsymbols.push_back(newEditToolInfo("Hail showers",118,"red","red",2));
-  sigsymbols.push_back(newEditToolInfo("Thunderstorm",119,"red","red",2));
-  sigsymbols.push_back(newEditToolInfo("Thunderstorm with hail",122,"red","red",2));
-  sigsymbols.push_back(newEditToolInfo("Drifting snow",46,"black"));
-  sigsymbols.push_back(newEditToolInfo("Haze",88,"black"));
-  sigsymbols.push_back(newEditToolInfo("Smoke",42,"black"));
-  sigsymbols.push_back(newEditToolInfo( "FZRA",93,"red"));
-#else
-  //precipitation, green lines
-  sigsymbols.push_back(newEditToolInfo("Sig32",1032,"green"));
-  //snow
-  sigsymbols.push_back(newEditToolInfo( "Sig_snow",1042,"green","black",0));
-  //snow showers
-  sigsymbols.push_back(newEditToolInfo( "Sig_snow_showers",1043,"green","green",2));
-  //showers
-  sigsymbols.push_back(newEditToolInfo( "Sig_showers",1044,"green","green",2));
-#endif
-  //Freezing precip
-  sigsymbols.push_back(newEditToolInfo( "FZRA",1045,"red"));
-
-
+      {"Clouds", 1040, "black"},
+      // Fog
+      {"Sig_fg", 1041, "gulbrun"},
+      // precipitation, green lines
+      {"Sig32", 1032, "green"},
+      // snow
+      {"Sig_snow", 1042, "green", "black", 0},
+      // snow showers
+      {"Sig_snow_showers", 1043, "green", "green", 2},
+      // showers
+      {"Sig_showers", 1044, "green", "green", 2},
+      // Freezing precip
+      {"FZRA", 1045, "red"},
+  };
 
   WeatherFront::defineFronts(fronts);
   WeatherSymbol::defineSymbols(symbols);
@@ -3246,59 +3042,40 @@ void EditManager::setMapmodeinfo(){
 
   mapmodeinfo.clear();
 
-  vector<editModeInfo> eMode;
-  eMode.push_back(newEditModeInfo("Standard",eToolFieldStandard));
-  eMode.push_back(newEditModeInfo("Klasser", eToolFieldClasses));
-  eMode.push_back(newEditModeInfo("Tall",    eToolFieldNumbers));
+  std::vector<editModeInfo> eMode = {{"Standard", eToolFieldStandard}, {"Klasser", eToolFieldClasses}, {"Tall", eToolFieldNumbers}};
 
-  vector<editModeInfo> dMode;
+  std::vector<editModeInfo> dMode;
   int emidx=0;
-  map <int,object_modes> objectModes;
-  int m=EdProd.drawtools.size();
-  for (int i=0;i<m;i++){
-    if (EdProd.drawtools[i]==OBJECTS_ANALYSIS){
-      dMode.push_back(newEditModeInfo("Fronts",fronts));
-      objectModes[emidx++]=front_drawing;
-      dMode.push_back(newEditModeInfo("Symbols",symbols));
-      objectModes[emidx++]=symbol_drawing;
-      dMode.push_back(newEditModeInfo("Areas",areas));
-      objectModes[emidx++]=area_drawing;
-    }
-    if (EdProd.drawtools[i]==OBJECTS_SIGMAPS){
-      dMode.push_back(newEditModeInfo("Symbols(SIGWX)",sigsymbols));
-      objectModes[emidx++]=symbol_drawing;
-    }
-  }
-
+  std::map<int, object_modes> objectModes;
+  dMode.push_back(editModeInfo("Fronts", fronts));
+  objectModes[emidx++] = front_drawing;
+  dMode.push_back(editModeInfo("Symbols", symbols));
+  objectModes[emidx++] = symbol_drawing;
+  dMode.push_back(editModeInfo("Areas", areas));
+  objectModes[emidx++] = area_drawing;
+  dMode.push_back(editModeInfo("Symbols(SIGWX)", sigsymbols));
+  objectModes[emidx++] = symbol_drawing;
 
   // combine_mode types
-  vector<editToolInfo> regionlines;
-  regionlines.push_back(newEditToolInfo("regioner",0));
-  vector<editToolInfo> regions;
-  int n= regnames.size();
-  for (int i=0; i<n; i++) {
-    int j=i%3;
-    std::string colour;
-    if      (j==0) colour= "blue";
-    else if (j==1) colour= "red";
-    else           colour= "darkGreen";
-    //all texts have index 0
-    regions.push_back(newEditToolInfo( regnames[i],0,colour));
-  }
+  std::vector<editToolInfo> regionlines = {{"regioner", 0}};
 
+  std::vector<editToolInfo> regions;
+  const char* colours[3] = { "blue", "red", "darkGreen" };
+  for (size_t i=0; i<regnames.size(); i++)
+    regions.push_back(editToolInfo(regnames[i], 0, colours[i % 3]));
 
-  vector<editModeInfo> cMode;
+  std::vector<editModeInfo> cMode;
   int cmidx=0;
-  map <int,combine_modes> combineModes;
+  std::map<int, combine_modes> combineModes;
 
-  cMode.push_back(newEditModeInfo("Regionlinjer",regionlines));
+  cMode.push_back(editModeInfo("Regionlinjer", regionlines));
   combineModes[cmidx++]=set_borders;
-  cMode.push_back(newEditModeInfo("Regioner",regions));
+  cMode.push_back(editModeInfo("Regioner", regions));
   combineModes[cmidx++]=set_region;
 
-  mapmodeinfo.push_back(newMapModeInfo("fedit_mode",eMode));
-  mapmodeinfo.push_back(newMapModeInfo("draw_mode",dMode));
-  mapmodeinfo.push_back(newMapModeInfo("combine_mode",cMode));
+  mapmodeinfo.push_back(mapModeInfo("fedit_mode", eMode));
+  mapmodeinfo.push_back(mapModeInfo("draw_mode", dMode));
+  mapmodeinfo.push_back(mapModeInfo("combine_mode", cMode));
 
   WeatherSymbol::defineRegions(regions);
   EditObjects::defineModes(objectModes,combineModes);
@@ -3308,44 +3085,28 @@ void EditManager::setMapmodeinfo(){
   WeatherArea::setDefaultLineWidth(EdProd.areaLineWidth);
 }
 
-bool EditManager::getAnnotations(vector<string>& anno)
+void EditManager::getDataAnnotations(std::vector<std::string>& anno) const
 {
-  for (size_t i=0; i<fedits.size(); i++)
-    fedits[i]->getAnnotations(anno);
-  return true;
+  for (FieldEdit* fe : fedits)
+    fe->getAnnotations(anno);
 }
 
-const std::string EditManager::insertTime(const std::string& s, const miTime& time) {
+PlotCommand_cp EditManager::insertTime(PlotCommand_cp lc, const miTime& time)
+{
+  LabelPlotCommand_cp pc = std::dynamic_pointer_cast<const LabelPlotCommand>(lc);
+  if (!pc)
+    return lc;
 
-  bool english  = false;
-  bool norwegian= false;
-  std::string es= s;
-  if (miutil::contains(es, "$")) {
-    if (miutil::contains(es, "$dayeng")) { miutil::replace(es, "$dayeng","%A"); english= true; }
-    if (miutil::contains(es, "$daynor")) { miutil::replace(es, "$daynor","%A"); norwegian= true; }
-    miutil::replace(es, "$day", "%A");
-    miutil::replace(es, "$hour","%H");
-    miutil::replace(es, "$min", "%M");
-    miutil::replace(es, "$sec", "%S");
-    miutil::replace(es, "$auto","$miniclock");
-  }
-  if (miutil::contains(es, "%")) {
-    if (miutil::contains(es, "%anor")) { miutil::replace(es, "%anor","%a"); norwegian= true; }
-    if (miutil::contains(es, "%Anor")) { miutil::replace(es, "%Anor","%A"); norwegian= true; }
-    if (miutil::contains(es, "%bnor")) { miutil::replace(es, "%bnor","%b"); norwegian= true; }
-    if (miutil::contains(es, "%Bnor")) { miutil::replace(es, "%Bnor","%B"); norwegian= true; }
-    if (miutil::contains(es, "%aeng")) { miutil::replace(es, "%aeng","%a"); english= true; }
-    if (miutil::contains(es, "%Aeng")) { miutil::replace(es, "%Aeng","%A"); english= true; }
-    if (miutil::contains(es, "%beng")) { miutil::replace(es, "%beng","%b"); english= true; }
-    if (miutil::contains(es, "%Beng")) { miutil::replace(es, "%Beng","%B"); english= true; }
-  }
+  std::string lang;
+  LabelPlotCommand_p tpc = std::make_shared<LabelPlotCommand>();
+  for (const KeyValue& kv : pc->all())
+    tpc->add(kv.key(), AnnotationPlot::insertTime(kv.value(), time, lang));
 
-  if ((miutil::contains(es, "%") || miutil::contains(es, "$"))  && !time.undef()) {
-    if (norwegian)
-      es= time.format(es,"no");
-    else if (english)
-      es= time.format(es,"en");
-  }
+  return tpc;
+}
 
-  return es;
+void EditManager::getFieldPlotOptions(const std::string& name, PlotOptions& po)
+{
+  miutil::KeyValue_v fdo;
+  return fieldPlotManager->getFieldPlotOptions(name, po, fdo);
 }

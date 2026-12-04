@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2014 met.no
+  Copyright (C) 2014-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -28,12 +28,15 @@
 */
 
 #include "edittext.h"
+
+#include "EditItems/dialogcommon.h"
+#include "EditItems/drawingstylemanager.h"
 #include "diEditItemManager.h"
 #include "diGLPainter.h"
 #include "diPlot.h"
 #include "diPlotModule.h"
-#include "EditItems/drawingstylemanager.h"
-#include "EditItems/dialogcommon.h"
+#include "diPlotOptions.h"
+
 #include <QAction>
 
 namespace EditItem_Text {
@@ -49,7 +52,7 @@ Text::~Text()
 {
 }
 
-QList<QAction *> Text::actions(const QPoint &pos) const
+QList<QAction*> Text::actions(const QPoint&) const
 {
   QList<QAction *> acts;
   acts << editAction;
@@ -142,7 +145,7 @@ void Text::drawHoverHighlighting(DiGLPainter* gl, bool, bool) const
 {
   QRectF bbox = drawingRect();
 
-  gl->Color3ub(255, 0, 0);
+  gl->setColour(Colour::RED);
   gl->Begin(DiGLPainter::gl_LINE_LOOP);
   gl->Vertex2f(bbox.bottomLeft().x(), bbox.bottomLeft().y());
   gl->Vertex2f(bbox.bottomRight().x(), bbox.bottomRight().y());
@@ -160,7 +163,7 @@ void Text::drawIncomplete(DiGLPainter* gl) const
   const float x = points_.first().x();
   const float y = points_.first().y();
   const float s = 4;
-  gl->Color3ub(255, 0, 0);
+  gl->setColour(Colour::RED);
   gl->Begin(DiGLPainter::gl_POLYGON);
   gl->Vertex2f(x - s, y - s);
   gl->Vertex2f(x + s, y - s);
@@ -172,15 +175,18 @@ void Text::drawIncomplete(DiGLPainter* gl) const
 bool Text::editText()
 {
   const QStringList oldText = text();
+  int size = Drawing(this)->property("style:fontsize", PlotOptions::defaultFontSize()).toInt();
 
-  EditItems::TextEditor textEditor(text().join("\n"));
+  EditItems::TextEditor textEditor(text().join("\n"), size);
   textEditor.setWindowTitle("Edit Text");
   if (textEditor.exec() == QDialog::Accepted) {
     const QString t = textEditor.text().trimmed();
+    int size = textEditor.fontSize();
     if (!t.isEmpty()) {
       const QStringList newText = t.split("\n");
       if (newText != oldText)
         Drawing(this)->setProperty("text", newText);
+      Drawing(this)->setProperty("style:fontsize", size);
       return true;
     } else {
       return false;

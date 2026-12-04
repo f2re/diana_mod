@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -9,7 +9,7 @@
   0313 OSLO
   NORWAY
   email: diana@met.no
-  
+
   This file is part of Diana
 
   Diana is free software; you can redistribute it and/or modify
@@ -21,7 +21,7 @@
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
   GNU General Public License for more details.
-  
+
   You should have received a copy of the GNU General Public License
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
@@ -29,8 +29,8 @@
 #ifndef WeatherSymbol_h
 #define WeatherSymbol_h
 
+#include "diEditTypes.h"
 #include "diObjectPlot.h"
-#include "diCommonTypes.h"
 
 #include <map>
 #include <set>
@@ -47,7 +47,7 @@ class WeatherSymbol: public ObjectPlot
 private:
   float symbolSize;
   std::string symbolString;
-  ComplexSymbolPlot * complexSymbol;
+  std::unique_ptr<ComplexSymbolPlot> complexSymbol;
 
   static std::vector<editToolInfo>  allSymbols;
   static std::vector<editToolInfo> allRegions;
@@ -63,15 +63,16 @@ private:
   static std::set<std::string> textlist;
 
 public:
- /// default constructor
   WeatherSymbol();
   /// constructor with integer symbol type as argument
   WeatherSymbol(int ty);
   /// constructor with symbol name and type of object as argument
-  WeatherSymbol(std::string,int);
-  WeatherSymbol(const WeatherSymbol &rhs);
-  /// Destructor
+  WeatherSymbol(const std::string& tystring, int objTy);
   ~WeatherSymbol();
+
+  WeatherSymbol(const WeatherSymbol& rhs);
+  WeatherSymbol& operator=(WeatherSymbol rhs);
+  void swap(WeatherSymbol& o);
 
   /// define map to find symbol type number from name
   static void defineSymbols(std::vector<editToolInfo> symbols);
@@ -96,8 +97,7 @@ public:
   /// get std::vectors with text from complex symbols
   static void getCurrentComplexText(std::vector<std::string> & symbolText, std::vector<std::string> & xText);
   /// set std::vectors with text from complex symbols
-  static void setCurrentComplexText(const std::vector<std::string>& symbolText,
-      const std::vector<std::string>& xText); 
+  static void setCurrentComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText);
   /// initialise text for complex symbols
   static void initCurrentComplexText(std::string edittool);
   /// sets list of complex texts (used in text dialog)
@@ -160,7 +160,11 @@ public:
   /// change text to be drawn
   void changeComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText);
   void changeMultilineText(const std::vector<std::string>& symbolText);
-
 };
+
+inline void swap(WeatherSymbol& a, WeatherSymbol& b)
+{
+  a.swap(b);
+}
 
 #endif

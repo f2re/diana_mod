@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: qtEditText.cc 1733 2010-01-08 12:52:22Z ariunaab $
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -55,12 +53,11 @@
 #define MILOGGER_CATEGORY "diana.EditText"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 QValidator::State EditText::complexValidator::validate(QString& inputString, int& pos) const
 {
   //validator, only used for zero isoterm input !!!
-  if (not inputString.contains("0\xB0:")) {
+  if (!inputString.contains("0°:")) {
     return QValidator::Invalid;
   }
   return QValidator::Acceptable;
@@ -68,17 +65,17 @@ QValidator::State EditText::complexValidator::validate(QString& inputString, int
 
 // initialize static members
 bool               EditText::initialized= false;
-vector<Colour::ColourInfo> EditText::colourInfo; // all defined colours
+std::vector<Colour::ColourInfo> EditText::colourInfo; // all defined colours
 int                EditText::nr_colors=0;
 QColor*            EditText::pixcolor=0;
 
 /*********************************************/
-EditText::EditText( QWidget* parent, Controller* llctrl,
-    vector<string> & symbolText, set<string> cList, bool useColour)
-: QDialog(parent), m_ctrl(llctrl)
+EditText::EditText(QWidget* parent, Controller* llctrl, std::vector<std::string>& symbolText, std::set<std::string> cList, bool useColour)
+    : QDialog(parent)
+    , m_ctrl(llctrl)
 {
 #ifdef DEBUGPRINT
-      cout<<"EditText::EditText called"<<endl;
+  std::cout << "EditText::EditText called" << std::endl;
 #endif
 
       setModal(false);
@@ -108,7 +105,7 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
       METLIBS_LOG_DEBUG("?????????ns = "<< ns);
      // int nx = xText.size();
       //set <std::string> complexList = m_ctrl->getEditList();
-      set <string> complexList = cList;
+      std::set<std::string> complexList = cList;
       QTextEdit *edittext = new QTextEdit(this);
       edittext->setLineWrapMode(QTextEdit::WidgetWidth);
       edittext->setFont(QFont("Arial", 10, QFont::Normal));
@@ -180,11 +177,10 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
       cv=0;
     }
 
-
-    void EditText::getEditText(vector <string> & symbolText)
+    void EditText::getEditText(std::vector<std::string>& symbolText)
     {
 #ifdef DEBUGPRINT
-      cout<<"EditText::getEditText called"<<endl;
+      std::cout << "EditText::getEditText called" << std::endl;
 #endif
       //lines get when you enter return button
       //int lines = vSymbolEdit->document()->blockCount();
@@ -198,9 +194,9 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
            if (line.length()<55){
               symbolText.push_back(line);
            } else {
-               vector<std::string> stokens = miutil::split(line, " ", true);
+               std::vector<std::string> stokens = miutil::split(line, " ", true);
                std::string token, oldtoken;
-               int slength;
+               int slength = 0;
                int mtokens = stokens.size();
                for (int k = 0; k < mtokens; k++) {
                    int len = stokens[k].length();
@@ -230,7 +226,7 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
 
     void EditText::setColour(Colour::ColourInfo &colour){
 #ifdef DEBUGPRINT
-      cout<<"EditText::setColour called"<<endl;
+      std::cout << "EditText::setColour called" << std::endl;
 #endif
       int index = getColourIndex(colourInfo,colour);
       colourbox-> setCurrentIndex(index);
@@ -239,16 +235,15 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
 
     void EditText::getColour(Colour::ColourInfo &colour){
 #ifdef DEBUGPRINT
-      cout<<"EditText::getColour called"<<endl;
+      std::cout << "EditText::getColour called" << std::endl;
 #endif
       int index=colourbox->currentIndex();
       if (index>-1 && index<int(colourInfo.size()))
         colour=colourInfo[index];
     }
 
-
-    int EditText::getColourIndex(vector <Colour::ColourInfo> & colourInfo,
-        Colour::ColourInfo colour){
+    int EditText::getColourIndex(std::vector<Colour::ColourInfo>& colourInfo, Colour::ColourInfo colour)
+    {
       int i,index=-1;
       int nr_colors= colourInfo.size();
       for(i=0; i<nr_colors; i++ ){
@@ -269,11 +264,3 @@ EditText::EditText( QWidget* parent, Controller* llctrl,
       }
       return index;
     }
-
-
-
-
-
-
-
-

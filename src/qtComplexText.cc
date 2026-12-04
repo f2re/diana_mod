@@ -30,9 +30,7 @@
   Input for adding complex text
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtComplexText.h"
 #include "diController.h"
@@ -51,12 +49,11 @@
 #define MILOGGER_CATEGORY "diana.ComplexText"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 QValidator::State ComplexText::complexValidator::validate(QString& input, int& pos) const
 {
   //validator, only used for zero isoterm input !!!
-  if (not input.contains("0\xB0:")) { // was"0°:"
+  if (!input.contains("0Â°:")) { // was"0<deg>:"
     return QValidator::Invalid;
   }
   return QValidator::Acceptable;
@@ -64,16 +61,15 @@ QValidator::State ComplexText::complexValidator::validate(QString& input, int& p
 
 // initialize static members
 bool               ComplexText::initialized= false;
-vector<Colour::ColourInfo> ComplexText::colourInfo; // all defined colours
+std::vector<Colour::ColourInfo> ComplexText::colourInfo; // all defined colours
 int                ComplexText::nr_colors=0;
 QColor*            ComplexText::pixcolor=0;
 
 /*********************************************/
-ComplexText::ComplexText( QWidget* parent, Controller* llctrl,
-    vector <string> & symbolText, vector <string>  & xText,
-    set <string> cList,bool useColour)
-  : QDialog(parent)
-  , m_ctrl(llctrl)
+ComplexText::ComplexText(QWidget* parent, Controller* llctrl, std::vector<std::string>& symbolText, std::vector<std::string>& xText,
+                         std::set<std::string> cList, bool useColour)
+    : QDialog(parent)
+    , m_ctrl(llctrl)
 {
   METLIBS_LOG_SCOPE();
 
@@ -101,9 +97,9 @@ ComplexText::ComplexText( QWidget* parent, Controller* llctrl,
   if (ns){
     QGridLayout* glayout = new QGridLayout();
     hglayout->addLayout(glayout, 0);
-    
-    set <string> complexList = cList;
-    
+
+    std::set<std::string> complexList = cList;
+
     for (int i=0;i<ns;i++){
       METLIBS_LOG_DEBUG("symbolText["<<i<<"]"<<symbolText[i]);
       std::string ltext="Text"+miutil::from_number(i+1);
@@ -116,7 +112,7 @@ ComplexText::ComplexText( QWidget* parent, Controller* llctrl,
       if (!cv)
         cv = new complexValidator(this);
       text->addItem(symbolText[i].c_str());
-      set<string>::iterator p = complexList.begin();
+      std::set<std::string>::iterator p = complexList.begin();
       for (; p!=complexList.end(); p++)
         text->addItem(QString::fromStdString(*p));
 
@@ -199,7 +195,7 @@ ComplexText::~ComplexText()
   delete cv;
 }
 
-void ComplexText::getComplexText(vector<string>& symbolText, vector<string>& xText)
+void ComplexText::getComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   METLIBS_LOG_SCOPE();
   symbolText.clear();
@@ -228,8 +224,7 @@ void ComplexText::getColour(Colour::ColourInfo &colour)
     colour=colourInfo[index];
 }
 
-int ComplexText::getColourIndex(vector <Colour::ColourInfo> & colourInfo,
-    Colour::ColourInfo colour)
+int ComplexText::getColourIndex(std::vector<Colour::ColourInfo>& colourInfo, Colour::ColourInfo colour)
 {
   int i,index=-1;
   int nr_colors= colourInfo.size();
@@ -265,20 +260,20 @@ void ComplexText::textActivated(const QString &textstring)
 void ComplexText::selectText(int i)
 {
   METLIBS_LOG_SCOPE();
-  // Special routine to facilitate editing strings with "0°:"
+  // Special routine to facilitate editing strings with "0<deg>:"
 
   if (startEdit){
+    QComboBox* cb = vSymbolEdit[i];
     startEdit=false;
-    std::string text = vSymbolEdit[i]->currentText().toStdString();
-    METLIBS_LOG_DEBUG(LOGVAL(text));
-    if (not miutil::contains(text, "0\xB0:")){ // was "0°:"
-      vSymbolEdit[i]->lineEdit()->setValidator(0);
+    const QString& text = cb->currentText();
+    if (!text.contains("0Â°:")) { // was "0<deg>:"
+      cb->lineEdit()->setValidator(0);
       return;
     } else {
-      vSymbolEdit[i]->lineEdit()->setValidator(cv);
-      vSymbolEdit[i]->lineEdit()->setCursorPosition(3);
-      int length=vSymbolEdit[i]->currentText().length()-3;
-      vSymbolEdit[i]->lineEdit()->setSelection(3,length);
+      cb->lineEdit()->setValidator(cv);
+      cb->lineEdit()->setCursorPosition(3);
+      int length = text.length()-3;
+      cb->lineEdit()->setSelection(3,length);
     }
   }
 }

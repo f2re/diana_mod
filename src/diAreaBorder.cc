@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,12 +27,13 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diAreaBorder.h"
 #include "diGLPainter.h"
+#include "diGlUtilities.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <sstream>
 
@@ -44,8 +43,8 @@
 using namespace::miutil;
 
 AreaBorder::AreaBorder()
+    : ObjectPlot(Border)
 {
-  typeOfObject = Border;
   linewidth=2;    // default linewidth of border
   transitionwidth = 8;// default transitionwidth
   type=7;         // default fronttype
@@ -67,7 +66,7 @@ void AreaBorder::plot(DiGLPainter* gl, PlotOrder porder)
       delete[] x_s;
       delete[] y_s;
 
-      gl->PushMatrix();
+      diutil::GlMatrixPushPop pushpop(gl);
 
       // spline
       int div= 5;
@@ -90,9 +89,7 @@ void AreaBorder::plot(DiGLPainter* gl, PlotOrder porder)
 
       s_length=smoothline(length, &x[0], &y[0], 0, length-1,div, &x_s[0], &y_s[0]);
 
-
-      gl->Color3f(0.0,0.0,0.0);
-      gl->LineWidth(linewidth);
+      gl->setLineStyle(Colour::BLACK, linewidth);
 
       //draw border
       gl->Begin(DiGLPainter::gl_LINE_STRIP);        // Draws the smooth line
@@ -102,7 +99,7 @@ void AreaBorder::plot(DiGLPainter* gl, PlotOrder porder)
 
       drawThickLine(gl);
 
-      gl->PopMatrix();
+      pushpop.PopMatrix();
       drawNodePoints(gl);
     }
   }
@@ -164,16 +161,15 @@ void AreaBorder::drawThickLine(DiGLPainter* gl)
   float *y3= new float[p_length];
   float *x4= new float[p_length];
   float *y4= new float[p_length];
-  float dxp,dyp, dx,dy,ds;
 
   float w= transitionwidth * 0.5 * scaleToField;
 
   for (i=0; i<p_length; i++) {
-    dx= x_s[i+1]-x_s[i];
-    dy= y_s[i+1]-y_s[i];
-    ds= sqrtf(dx*dx+dy*dy);
-    dxp= -dy * w / ds;
-    dyp=  dx * w / ds;
+    float dx= x_s[i+1]-x_s[i];
+    float dy= y_s[i+1]-y_s[i];
+    float ds = miutil::absval(dx, dy);
+    float dxp= -dy * w / ds;
+    float dyp=  dx * w / ds;
     x1[i]= x_s[i] + dxp;
     y1[i]= y_s[i] + dyp;
     x2[i]= x_s[i] - dxp;

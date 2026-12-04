@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtAddtoMenu.h"
 #include "qtQuickMenu.h"
@@ -49,7 +45,6 @@
 #include <puTools/miStringFunctions.h>
 #include "filenew.xpm"
 
-using namespace std;
 
 AddtoMenu::AddtoMenu(QWidget* parent, QuickMenu* qm)
 : QDialog(parent), quick(qm)
@@ -119,13 +114,12 @@ AddtoMenu::AddtoMenu(QWidget* parent, QuickMenu* qm)
 void AddtoMenu::fillMenu()
 {
   list->clear();
-  if (!quick) return;
-  vector<std::string> vs= quick->getCustomMenus();
-
-  for (unsigned int i=0; i<vs.size(); i++){
-    list->addItem(QString(vs[i].c_str()));
-  }
-  if (vs.size()>0){
+  if (!quick)
+    return;
+  const std::vector<std::string> vs = quick->getUserMenus();
+  for (const std::string& qn : vs)
+    list->addItem(QString::fromStdString(qn));
+  if (!vs.empty()) {
     list->setCurrentRow(0);
     list->item(0)->setSelected(true);
     okButton->setEnabled(true);
@@ -134,30 +128,22 @@ void AddtoMenu::fillMenu()
 
 void AddtoMenu::okClicked( )
 {
-  int idx= list->currentRow();
-  if (quick->addToMenu(idx))
+  std::string name = list->currentItem()->text().toStdString();
+  if (quick->addToMenu(name))
     accept();
 }
 
 void AddtoMenu::newClicked()
 {
   bool ok = false;
-  QString text = QInputDialog::getText(this,
-      tr("New Menu"),
-      tr("Make new menu with name:"),
-      QLineEdit::Normal,
-      QString::null, &ok );
-  if ( ok && !text.isEmpty() ){
-    if (quick->addMenu(text.toStdString())){
-      fillMenu();
-      QListWidgetItem* item=list->item(list->count()-1);
-      list->setCurrentItem(item);
-      item->setSelected(true);
-    }
+  QString text = QInputDialog::getText(this, tr("New Menu"), tr("Make new menu with name:"), QLineEdit::Normal, QString::null, &ok);
+  if (ok && !text.isEmpty()) {
+    quick->addMenu(text.toStdString());
+    fillMenu();
   }
 }
 
-void AddtoMenu::menuSelected( QListWidgetItem * item )
+void AddtoMenu::menuSelected(QListWidgetItem*)
 {
   okButton->setEnabled(true);
 }

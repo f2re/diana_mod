@@ -33,7 +33,7 @@
 #include "diWeatherObjects.h"
 #include "diAreaBorder.h"
 #include "diUndoFront.h"
-#include "diMapMode.h"
+#include "diPlotCommand.h"
 #include "diColour.h"
 
 #include <diField/diArea.h>
@@ -52,13 +52,13 @@ public:
   /// initialize class variables to false/zero
   void init();
   /// parse std::string pi to define what objects to display
-  bool define(const std::string& pi);
+  bool define(const PlotCommand_cp& pi);
   /// prepares object plots by setting colour and alpha value, apply symbolfilter etc.
   bool prepareObjects();
   /// returns a string with objectname and time
   void getObjAnnotation(std::string &str, Colour &col);
   /// adds annotation tables from each objectplot (relevant for shapefiles)
-  bool getAnnotations(std::vector<std::string>&);
+  void getDataAnnotations(std::vector<std::string>&) const;
 
   /// returns a string with object name and possibly time
   std::string getName() const;
@@ -66,10 +66,6 @@ public:
   /// return the object name
   const std::string& getObjectName() const
     { return objectname; }
-
-  /// returns plotInfo string
-  const std::string& getPlotInfo() const
-    { return pin; }
 
   bool isDefined() const
     { return defined; }
@@ -96,9 +92,6 @@ private:
   std::string objectname;
   bool defined;
 
-  std::map<std::string,bool> useobject;
-
-  std::string pin;
   int alpha;
   int newfrontlinewidth;
   int fixedsymbolsize;

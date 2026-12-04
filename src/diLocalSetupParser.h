@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,7 +29,9 @@
 #ifndef diLocalSetupParser_h
 #define diLocalSetupParser_h
 
+#include "diColour.h"
 #include "diCommonTypes.h"
+#include "diQuickMenuTypes.h"
 
 #include <vector>
 #include <map>
@@ -77,8 +79,6 @@ public:
   static bool parse(std::string& mainfilename);
   /// get quick menues defined in setup
   static bool getQuickMenus(std::vector<QuickMenuDefs>& qm);
-  /// get list of lists of colours
-  static std::vector< std::vector<Colour::ColourInfo> > getMultiColourInfo(int multiNum);
   /// get list of InfoFile - used in textview
   static const std::map<std::string, InfoFile> getInfoFiles() {return infoFiles;}
   /// paths to check for language files

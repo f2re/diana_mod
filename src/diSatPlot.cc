@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,15 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diSatPlot.h"
 
 #include "diGLPainter.h"
+#include "diRasterSat.h"
+#include "diSat.h"
+#include "diSatManager.h"
+#include "diSatPlotCommand.h"
+#include "diStaticPlot.h"
+#include "util/misc_util.h"
 
 #include <puTools/miStringFunctions.h>
 
@@ -41,19 +43,52 @@
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
-SatPlot::SatPlot()
-  : satdata(0)
+SatPlot::SatPlot(SatPlotCommand_cp cmd, SatManager* satm)
+    : SatPlotBase(cmd)
+    , satm_(satm)
+    , satdata(new Sat(command()))
 {
 }
 
 SatPlot::~SatPlot()
 {
-  delete satdata;
 }
 
-void SatPlot::getSatAnnotation(std::string &str, Colour &col)
+void SatPlot::changeTime(const miutil::miTime& mapTime)
+{
+  const auto satP = getSatArea();
+  satm_->setData(satdata.get(), mapTime);
+  if (satP != getSatArea())
+    updateMapSatTransformation();
+  setPlotName(satdata->plotname);
+  setStatus(hasData() ? P_OK_DATA : P_OK_EMPTY);
+}
+
+void SatPlot::changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize)
+{
+  SatPlotBase::changeProjection(mapArea, plotSize, physSize);
+  if (mapArea.P() != mapP_) {
+    mapP_ = mapArea.P();
+    updateMapSatTransformation();
+  }
+}
+
+void SatPlot::updateMapSatTransformation()
+{
+  const auto& satP = getSatArea().P();
+  if (satP.isDefined())
+    mapT_ = satP.transformationFrom(mapP_);
+  else
+    mapT_ = nullptr;
+}
+
+const GridArea& SatPlot::getSatArea()
+{
+  return satdata->area;
+}
+
+void SatPlot::getAnnotation(std::string &str, Colour &col) const
 {
   if (satdata->approved){
     str = satdata->annotation;
@@ -62,52 +97,25 @@ void SatPlot::getSatAnnotation(std::string &str, Colour &col)
     str.erase();
 }
 
-void SatPlot::getSatName(std::string &str)
+void SatPlot::getCalibChannels(std::vector<std::string>& channels) const
 {
-  if (satdata->approved) {
-    str = miutil::trimmed(satdata->satellite_name + satdata->filetype);
-    if (satdata->mosaic)
-      str+=" MOSAIKK ";
-    else
-      str+= " ";
-    str += satdata->time.isoTime();
-  } else
-    str.erase();
+  diutil::insert_all(channels, satdata->cal_channels);
 }
 
-void SatPlot::setData(Sat *data)
+void SatPlot::values(float x, float y, std::vector<SatValues>& satval) const
 {
-  clearData();
-  delete satdata;
-  satdata = data;
-}
-
-void SatPlot::clearData()
-{
-  rasterClear();
-}
-
-void SatPlot::getCalibChannels(std::vector<std::string>& channels)
-{
-  channels.insert(channels.end(),
-      satdata->cal_channels.begin(),
-      satdata->cal_channels.end());
-}
-
-void SatPlot::values(float x, float y, std::vector<SatValues>& satval)
-{
-  if (not isEnabled())
+  if (!isEnabled() || !hasData() || !mapT_)
     return;
 
-  if (!satdata || !satdata->image || !satdata->approved)
+  // x, y in map coordinates
+
+  // convert to satellite proj coordinates
+  if (!mapT_->forward(1, &x, &y))
     return;
 
-  //x, y in map coordinates
-  //Convert to satellite proj coordiantes
-  getStaticPlot()->MapToProj(satdata->area.P(), 1, &x, &y);
   // convert to satellite pixel
-  int xpos = x/satdata->area.resolutionX;
-  int ypos = y/satdata->area.resolutionY;
+  int xpos = satdata->area.toGridX(x);
+  int ypos = satdata->area.toGridY(y);
 
   satdata->values(xpos,ypos,satval);
 }
@@ -116,53 +124,28 @@ void SatPlot::plot(DiGLPainter* gl, PlotOrder porder)
 {
   METLIBS_LOG_TIME();
 
-  if (porder != SHADE_BACKGROUND)
+  if (porder != PO_SHADE_BACKGROUND || !isEnabled() || !hasData())
     return;
 
-  if (!isEnabled())
-    return;
-
-  if (!satdata || !satdata->image || !satdata->approved)
-    return;
-
-  rasterPaint(gl);
+  RasterSat rs(getStaticPlot()->plotArea(), satdata->area, satdata->image_rgba_);
+  gl->drawScreenImage(QPointF(0, 0), rs.rasterPaint());
 }
 
-// implementing RasterPlot virtual function
-QImage SatPlot::rasterScaledImage(const GridArea& scar, int scale)
+void SatPlot::getDataAnnotations(std::vector<std::string>& anno) const
 {
-  METLIBS_LOG_TIME();
-  const int nx = satdata->area.nx;
-  QImage image(scar.nx, scar.ny, QImage::Format_ARGB32);
-  for (int iy=0; iy<scar.ny; ++iy) {
-    QRgb* rgb = reinterpret_cast<QRgb*>(image.scanLine(iy));
-    for (int ix=0; ix<scar.nx; ++ix) {
-      const unsigned char* p = &satdata->image[(ix + iy * nx)*scale*4];
-      rgb[ix] = qRgba(p[0], p[1], p[2], p[3]);
-    }
-  }
-  return image;
-}
+  if (!isEnabled() || !hasData())
+    return;
 
-bool SatPlot::getAnnotations(vector<string>& anno)
-{
-  if (!isEnabled())
-    return false;
-
-  if(satdata == NULL || satdata->image == NULL || !satdata->approved)
-    return false;
-
-  int nanno = anno.size();
-
-  for(int i=0; i<nanno; i++){
-    if (miutil::contains(anno[i], "$sat"))
-      miutil::replace(anno[i], "$sat", satdata->satellite_name);
+  for(auto& a : anno){
+    if (miutil::contains(a, "$sat"))
+      miutil::replace(a, "$sat", satdata->satellite_name);
   }
 
   //Colour table
   if (!satdata->palette || !satdata->classtable)
-    return false;
+    return;
 
+  const int nanno = anno.size();
   for(int i=0; i<nanno; i++){
 
     if(! miutil::contains(anno[i], "table"))
@@ -213,12 +196,9 @@ bool SatPlot::getAnnotations(vector<string>& anno)
 
     anno.push_back(str);
   }
-
-  return true;
 }
 
-void SatPlot::setSatAuto(bool autoFile,const string& satellite, const string& file)
+bool SatPlot::hasData() const
 {
-  if (satdata->satellite == satellite && satdata->filetype == file)
-    satdata->autoFile=autoFile;
+  return satdata->approved && satdata->image_rgba_;
 }

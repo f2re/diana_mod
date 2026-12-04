@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2016 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -69,8 +69,9 @@ public:
   Qt::ItemFlags flags(const QModelIndex &index) const;
   bool removeRows(int row, int count, const QModelIndex &parent = QModelIndex());
 
-  QMap<QString, QString> items() const;
+  const QMap<QString, QString>& items() const;
   void setItems(const QMap<QString, QString> &items);
+  void setTitle(const QString &title);
 
   QModelIndex find(const QString &name) const;
   QModelIndex findFile(const QString &fileName) const;
@@ -82,6 +83,7 @@ public slots:
 private:
   QStringList listFiles(const QString &fileName) const;
 
+  QString title_;
   QMap<QString, QString> items_;
   QStringList order_;
   QHash<QString, QStringList> fileCache_;
@@ -94,17 +96,25 @@ class DrawingDialog : public DataDialog
 public:
   DrawingDialog(QWidget *, Controller *);
 
-  virtual std::string name() const;
-  virtual void updateDialog();
-  virtual std::vector<std::string> getOKString();
-  virtual void putOKString(const std::vector<std::string> &);
+  static DrawingDialog *instance();
 
-signals:
+  std::string name() const override;
+  void updateDialog() override;
+  PlotCommand_cpv getOKString() override;
+  void putOKString(const PlotCommand_cpv&) override;
+
+  bool showsMore() override;
+
+protected:
+  void doShowMore(bool enable) override;
+
+Q_SIGNALS:
   void filterToggled(bool);
   void editingMode(bool);
 
-public slots:
+public Q_SLOTS:
   void loadFile();
+  void loadFile(const QString &fileName);
   void quickSave();
   void reload();
   void saveAllItems();
@@ -112,36 +122,38 @@ public slots:
   void saveSelectedItems();
   void saveVisibleItems();
 
-private slots:
+private Q_SLOTS:
   void activateDrawing(const QItemSelection &selected, const QItemSelection &deselected);
   void clearItems();
-  void editDrawings();
-  void extend(bool enable);
+  void editDrawings(const QModelIndex &index = QModelIndex());
   void makeProduct();
   void removeActiveDrawings();
   void showActiveContextMenu(const QPoint &pos);
   void showDrawingContextMenu(const QPoint &pos);
-  void showItemInformation(const QList<DrawingItemBase *> &items);
-  void updateButtons();
   void updateQuickSaveButton();
-  virtual void updateTimes();
+  void updateTimes() override;
 
 private:
   QSet<QPair<QString, QString> > itemProducts(const QList<DrawingItemBase *> &items);
   void updateFileInfo(const QList<DrawingItemBase *> &items, const QString &fileName);
   void saveFile(const QList<DrawingItemBase *> &items, const QString &fileName);
+  PlotCommand_cpv makeCommands(const QMap<QString, QString>& items);
 
-  DrawingModel drawingsModel_;
+private:
   DrawingModel activeDrawingsModel_;
+  DrawingModel drawingsModel_;
+  DrawingModel editingModel_;
   DrawingManager *drawm_;
   EditItemManager *editm_;
   FilterDrawingWidget *filterWidget_;
   QTreeView *activeList_;
   QTreeView *drawingsList_;
-  QPushButton *editButton_;
+  QTreeView *editingList_;
   QPushButton *filterButton_;
   QPushButton *quickSaveButton_;
   QString quickSaveName_;
+
+  static DrawingDialog *self_;
 };
 
 } // namespace

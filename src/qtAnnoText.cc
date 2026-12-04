@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -29,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "qtAnnoText.h"
 
@@ -57,7 +53,7 @@ AnnoText::AnnoText( QWidget* parent, Controller* llctrl, std::string prodname,
 : QDialog(parent), m_ctrl(llctrl)
 {
 #ifdef DEBUGPRINT
-      cout<<"AnnoText::AnnoText called"<<endl;
+  std::cout << "AnnoText::AnnoText called" << std::endl;
 #endif
 
       setModal(true);

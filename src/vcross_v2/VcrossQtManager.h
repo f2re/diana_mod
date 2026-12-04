@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2017 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -113,6 +113,7 @@ public:
   typedef std::vector<std::string> string_v;
   typedef std::set<std::string> string_s;
   typedef std::map<std::string, std::string> string_string_m;
+  typedef std::map<std::string, miutil::KeyValue_v> string_kv_m;
   typedef std::set< std::pair<Source_p,Time> > Source_Reftime_ps;
 
   QtManager();
@@ -141,7 +142,7 @@ public:
   vctime_v getModelReferenceTimes(const std::string& modelName);
 
   //! get plot options used previously in this session, or those configured in setup
-  std::string getPlotOptions(const std::string& field, bool fromSetup) const;
+  miutil::KeyValue_v getPlotOptions(const std::string& field, bool fromSetup) const;
 
   /*! get a list of plot names that can be cosen for the given model
    * \param model the model name for which plots shall be listed, from getAllModels
@@ -154,7 +155,7 @@ public:
   std::string getModelAt(int index) const;
   vctime_t getReftimeAt(int index) const;
   std::string getFieldAt(int index) const;
-  std::string getOptionsAt(int index) const;
+  const miutil::KeyValue_v &getOptionsAt(int index) const;
   bool getVisibleAt(int index) const;
 
   void fieldChangeStart(bool script);
@@ -181,8 +182,8 @@ public:
     std::string mField;
   };
 
-  int addField(const PlotSpec& ps, const std::string& fieldOpts, int index, bool updateUserFieldOptions=true);
-  void updateField(int index, const std::string& fieldOpts);
+  int addField(const PlotSpec& ps, const miutil::KeyValue_v &fieldOpts, int index, bool updateUserFieldOptions=true);
+  void updateField(int index, const miutil::KeyValue_v &fieldOpts);
   void removeField(int index);
   void moveField(int indexOld, int indexNew);
   void removeAllFields();
@@ -199,6 +200,7 @@ public:
     { return mMarkers.at(idx).colour; }
 
   int getCrossectionIndex() const;
+  bool hasValidCsIndex() const { return isValidCsIndex(mCrossectionCurrent); }
   void setCrossectionIndex(int index);
   int findCrossectionIndex(const QString& label);
   QString getCrossectionLabel(int index) const;
@@ -218,6 +220,9 @@ public:
   bool supportsDynamicCrossections() const
     { return mHasSupportForDynamicCs; }
 
+  int getRealizationCount() const
+    { return mRealizationCount; }
+  void setRealization(int r);
 
   int getTimeIndex() const;
   void setTimeIndex(int index);
@@ -235,7 +240,7 @@ public:
   void setTimeGraph(const LonLat& position);
 
 
-  void selectFields(const string_v& fields);
+  void selectFields(const std::vector<miutil::KeyValue_v> &fields);
 
   void readVcrossOptions(const string_v& settings, const std::string& thisVersion, const std::string& logVersion);
   string_v writeVcrossOptions();
@@ -243,8 +248,8 @@ public:
   void readPlotOptions(const string_v& settings, const std::string& thisVersion, const std::string& logVersion);
   string_v writePlotOptions();
 
-
-  void setPlotWindow(int w, int h);
+  void setPlotWindow(const QSize& size);
+  const QSize& plotWindow();
   void movePart(int pxmove, int pymove);
   void decreasePart(int px1, int py1, int px2, int py2);
   void increasePart();
@@ -271,9 +276,11 @@ Q_SIGNALS:
 
   void timeGraphModeChanged(bool on);
 
+  void vcrossOptionsChanged();
+
 private:
   int insertField(const ModelReftime& model, const std::string& plot,
-      const string_v& options, int idx);
+      const miutil::KeyValue_v &options, int idx);
 
   SelectedPlot_p findSelectedPlot(const PlotSpec& ps);
   int findSelectedPlotIndex(const PlotSpec& ps);
@@ -287,7 +294,8 @@ private:
   // update crossection points, emit signal
   void handleChangedCrossection();
 
-  void handleChangedTimeList(const vctime_t& oldTime);
+  void setTimeIndexToBestMatch();
+  void handleChangedTimeList();
   void handleChangedTime(int plotTimeIndex);
 
   void updateCrossectionsTimes();
@@ -306,8 +314,6 @@ private:
   LonLat_v crossectionPointsRequested() const;
   bool isValidCsIndex(int i) const
     { return i >= 0 && i < getCrossectionCount(); }
-  bool hasValidCsIndex() const
-    { return isValidCsIndex(mCrossectionCurrent); }
 
   void saveZoom();
   void restoreZoom();
@@ -328,7 +334,11 @@ private:
   LocationData locationData; //! kind of duplicate of mCrossections in a different structure
 
   vctime_v mCrossectionTimes;
+  vctime_t mRequestedTime;
   int mPlotTime; //! mCrossectionTimes index of current plot time
+
+  int mRealizationCount;
+  int mRealization;
 
   bool mTimeGraphMode; //! true iff in timegraph mode
 
@@ -343,13 +353,13 @@ private:
   cs_zoom_t mCrossectionZooms;
 
   //! Maps fieldname to field options set via the GUI (ie not via quickmenu). These are saved in writePlotOptions().
-  string_string_m userFieldOptions;
+  string_kv_m userFieldOptions;
 
   Marker_v mMarkers;
   float mReferencePosition;
 };
 
-typedef boost::shared_ptr<QtManager> QtManager_p;
+typedef std::shared_ptr<QtManager> QtManager_p;
 
 } // namespace vcross
 

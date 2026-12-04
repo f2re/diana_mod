@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,8 +29,11 @@
 #ifndef _obsdialog_h
 #define _obsdialog_h
 
-#include <diController.h>
-#include <QDialog>
+#include "qtDataDialog.h"
+
+#include "diColour.h"
+#include "diObsDialogInfo.h"
+#include "util/diKeyValue.h"
 
 class QComboBox;
 class ObsWidget;
@@ -53,42 +56,49 @@ class QStackedWidget;
 
    Dialogue for selection of plot styles, data types, parameters etc.
 */
-class ObsDialog: public QDialog
+class ObsDialog : public DataDialog
 {
   Q_OBJECT
-public:
 
-  ObsDialog( QWidget* parent, Controller* llctrl );
+public:
+  ObsDialog(QWidget* parent, Controller* llctrl);
+
+  std::string name() const override;
+
   /// update dialog after re-reading setupfile
-  void updateDialog();
+  void updateDialog() override;
+
   ///return command strings
-  std::vector<std::string> getOKString();
+  PlotCommand_cpv getOKString() override;
+
   ///insert command strings
-  void putOKString(const std::vector<std::string>& vstr);
+  void putOKString(const PlotCommand_cpv& vstr) override;
+
   ///return short name of current command
   std::string getShortname();
-  ///change plottype
-  bool setPlottype(const std::string& name, bool on);
+
+  void archiveMode(bool on);
 
   std::vector<std::string> writeLog();
+
   void readLog(const std::vector<std::string>& vstr,
       const std::string& thisVersion, const std::string& logVersion);
-///called when the dialog is closed by the window manager
+
+public /*Q_SLOTS*/:
+  void updateTimes() override;
+
+public Q_SLOTS:
+  void getTimes(bool update = true);
+
 protected:
-  void closeEvent( QCloseEvent* );
+  void doShowMore(bool show) override;
 
-public slots:
-  void archiveMode( bool on );
-  void getTimes();
-
-private slots:
-  void plotSelected( int index , bool sendTimes=true);
-  void applyhideClicked();
-  void helpClicked();
+private Q_SLOTS:
+  void plotSelected(int index);
   void multiplotClicked(bool);
   void extensionToggled(bool);
   void criteriaOn();
-  void rightButtonClicked(std::string);
+  void rightButtonClicked(const std::string&);
   void criteriaListSelected(int);
   void criteriaSelected(QListWidgetItem* );
   void signSlot(int);
@@ -99,40 +109,26 @@ private slots:
   void deleteAllSlot();
   void saveSlot();
 
-signals:
-  void ObsApply();
-  void ObsHide();
-  void showsource(const std::string, const std::string="");
-  void emitTimes(const std::string&, const std::vector<miutil::miTime>& );
+Q_SIGNALS:
   void setCriteria( std::string, bool );
 
 private:
+  void loadDialogInfo();
   void makeExtension();
-  void markButton(std::string& );
   std::string makeCriteriaString();
   bool newCriteriaString();
   void updateExtension();
-  void numberList( QComboBox* cBox, float number );
-  int findPlotnr(const std::string&);
+  int findPlotnr(const miutil::KeyValue_v&);
+  int nr_plot() const { return dialog.plottype.size(); }
 
- //ATTRIBUTES
-  int nr_plot;
-  std::vector<std::string> m_name;
-  std::vector<std::string> savelog;
+private:
+  std::vector<miutil::KeyValue_v> savelog;
   int m_selected;
-  QColor* colour;
   QComboBox* plotbox;
   QStackedWidget* stackedWidget;
   std::vector<ObsWidget*> obsWidget;
-  std::string parameterSelected;
-  QLabel * label;
   bool multiplot;
   ToggleButton* multiplotButton;
-  QPushButton* obsapply;
-  QPushButton* obshide;
-  QPushButton* obsapplyhide;
-  QPushButton* obsrefresh;
-  QPushButton* obshelp;
 
   //Extension
   QWidget* extension;
@@ -154,8 +150,9 @@ private:
   QLineEdit* lineedit;
   std::vector<Colour::ColourInfo> cInfo;
   std::vector<std::string> markerName;
-  Controller* m_ctrl;
   bool freeze;
+
+  ObsDialogInfo dialog;
 };
 
 #endif

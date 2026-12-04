@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2011 met.no
+  Copyright (C) 2011-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -30,22 +30,21 @@
 #ifndef qtStationDialog_h
 #define qtStationDialog_h
 
-#include <QAbstractItemModel>
+#include "qtDataDialog.h"
+
+#include "diStationTypes.h"
+
 #include <QDialog>
-#include <QItemDelegate>
-#include <QItemSelection>
-#include <QSortFilterProxyModel>
 
-#include <diCommonTypes.h>
-#include <diController.h>
-#include <diImageGallery.h>
-
+class QItemSelection;
 class QPushButton;
 class QShowEvent;
 class QTreeView;
 class QCheckBox;
 
-class StationDialog : public QDialog
+class StationDialogModel;
+
+class StationDialog : public DataDialog
 {
   Q_OBJECT
 
@@ -53,71 +52,57 @@ public:
   explicit StationDialog(QWidget* parent, Controller* llctrl);
   ~StationDialog();
 
-  void updateDialog();
-  ///return command strings
-  std::vector<std::string> getOKString();
-  ///insert command strings
-  void putOKString(const std::vector<std::string>& vstr);
-  ///return short name of current command
+  std::string name() const override;
+
+  //! @return command strings for current dialog state
+  PlotCommand_cpv getOKString() override;
+
+  //! insert command strings
+  void putOKString(const PlotCommand_cpv& vstr) override;
+
+  //! @return short name of current command
   std::string getShortname();
-  bool show_names;
-  class Model : public QAbstractItemModel
-  {
-  public:
-    Model(stationDialogInfo& info, QObject* parent = 0);
-    QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const;
-    QModelIndex parent(const QModelIndex& parent = QModelIndex()) const;
-    int rowCount(const QModelIndex& parent = QModelIndex()) const;
-    int columnCount(const QModelIndex& parent = QModelIndex()) const;
-    QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const;
-    QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const;
 
-    Qt::ItemFlags flags(const QModelIndex& index) const;
-    bool setData(const QModelIndex& index, const QVariant& value, int role = Qt::EditRole);
+public Q_SLOTS:
+  //! Updates the contents of the dialog with new data which is obtained from the manager.
+  /*! This is only performed when the dialog is shown.
+   */
+  void updateDialog() override;
 
-    stationSetInfo& set(int row) const;
-    void updateData(stationDialogInfo& info);
-
-  private:
-    stationDialogInfo& m_info;
-  };
-
-signals:
-  void StationApply();
-  void StationHide();
-  void showsource(const std::string, const std::string="");
+  void updateTimes() override;
 
 protected:
-  void showEvent(QShowEvent *event);
-  void closeEvent(QCloseEvent *event);
+  void showEvent(QShowEvent* event) override;
 
-private slots:
+private Q_SLOTS:
+  //! Populates the selected set model with the selected items from the set model.
+  /*! This is performed whenever the selection changes in the station set view.
+   */
   void chooseSet();
+
+  //! Handles the change to a new set of stations.
   void selectSet(const QItemSelection& current);
+
+  //! Reloads the stations for the selected sets in the chosen set list view.
   void reloadSets();
 
+  //! Populates the selected set model with the selected items from the set model.
+  /*! This is performed whenever the selection changes in the station set view.
+   */
   void showStationNamesActivated(bool);
-  void applyClicked();
-  void applyHideClicked();
-  void helpClicked();
-  void hideClicked();
 
 private:
-  Controller* m_ctrl;
+  bool show_names;
 
   stationDialogInfo dialogInfo;
   stationDialogInfo chosenInfo;
 
-  StationDialog::Model* model;
-  StationDialog::Model* chosenModel;
+  StationDialogModel* model;
+  StationDialogModel* chosenModel;
 
   QTreeView* selectedStationPlotList;
   QTreeView* stationPlotList;
   QCheckBox* showStationNames;
-  QPushButton* fieldApply;
-  QPushButton* fieldApplyHide;
-  QPushButton* fieldHide;
-  QPushButton* reloadButton;
 };
 
 #endif

@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2013 met.no
 
   Contact information:
@@ -41,6 +39,26 @@ class QTreeView;
 
 namespace EditItems {
 
+struct FilterValue
+{
+  QString value;
+  Qt::CheckState checked;
+  FilterValue(const QString& v, Qt::CheckState c)
+      : value(v)
+      , checked(c)
+  {
+  }
+};
+
+struct FilterProperty
+{
+  QString property;
+  Qt::CheckState checked;
+  QList<FilterValue> values;
+};
+
+typedef QList<FilterProperty> FilterProperty_ql;
+
 class FilterDrawingModel : public QAbstractItemModel
 {
   Q_OBJECT
@@ -55,19 +73,18 @@ public:
   int columnCount(const QModelIndex &parent = QModelIndex()) const;
   int rowCount(const QModelIndex &parent = QModelIndex()) const;
   QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const;
+  bool setData(const QModelIndex &index, const QVariant &value, int role);
   QVariant headerData(int section, Qt::Orientation orientation, int role = Qt::DisplayRole) const;
 
   Qt::ItemFlags flags(const QModelIndex &index) const;
 
-  QStringList properties() const;
-  void setProperties(const QHash<QString, QStringList> &choices);
+  void setProperties(const FilterProperty_ql& filter);
 
-  QModelIndex find(const QString &name, const QString &value) const;
+  QHash<QString, QStringList> checkedItems() const;
 
 private:
   QString header_;
-  QHash<QString, QStringList> choices_;
-  QStringList order_;
+  FilterProperty_ql filter_;
 };
 
 class FilterDrawingWidget : public QWidget
@@ -77,8 +94,6 @@ class FilterDrawingWidget : public QWidget
 public:
   FilterDrawingWidget(QWidget *parent = 0);
   virtual ~FilterDrawingWidget();
-
-  QStringList properties() const;
 
 signals:
   void updated();
@@ -91,8 +106,6 @@ private slots:
   void filterItems();
 
 private:
-  QHash<QString, QStringList> currentProperties() const;
-
   DrawingManager *drawm_;
   EditItemManager *editm_;
   FilterDrawingModel *propertyModel_;

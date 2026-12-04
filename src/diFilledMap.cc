@@ -1,9 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- $Id$
-
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,10 +27,9 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
+#include "diField/diArea.h"
 #include "diFilledMap.h"
 #include "diGlUtilities.h"
 #include "diUtilities.h"
@@ -46,7 +43,9 @@
 #define MILOGGER_CATEGORY "diana.FilledMap"
 #include <miLogger/miLogging.h>
 
+#ifndef DEG_TO_RAD
 #define DEG_TO_RAD  .0174532925199432958
+#endif
 
 /* Created at Wed Aug  8 09:54:14 2001 */
 
@@ -315,17 +314,17 @@ bool FilledMap::readheader()
 }
 
 bool FilledMap::plot(DiGLPainter* gl,
-    const Area& area, // current area
-    const Rectangle& maprect, // the visible rectangle
-    double gcd, // size of plotarea in m
-    bool land, // plot triangles
-    bool cont, // plot contour-lines
-    bool keepcont, // keep contourlines for later
-    DiGLPainter::GLushort linetype, // contour line type
-    float linewidth, // contour linewidth
-    const unsigned char* lcolour, // contour linecolour
-    const unsigned char* fcolour, // triangles fill colour
-    const unsigned char* bcolour) // background color
+                     const Area& area,               // current area
+                     const Rectangle& maprect,       // the visible rectangle
+                     double gcd,                     // size of plotarea in m
+                     bool land,                      // plot triangles
+                     bool cont,                      // plot contour-lines
+                     bool keepcont,                  // keep contourlines for later
+                     DiGLPainter::GLushort linetype, // contour line type
+                     float linewidth,                // contour linewidth
+                     const Colour& lcolour,          // contour linecolour
+                     const Colour& fcolour,          // triangles fill colour
+                     const Colour& bcolour)          // background color
 {
   bool startfresh = false;
 
@@ -363,7 +362,7 @@ bool FilledMap::plot(DiGLPainter* gl,
   }
 
   if (cont && contexist) {
-    gl->Color4ubv(lcolour);
+    gl->setColour(lcolour);
     for (int psize = 0; psize < numPolytiles; psize++) {
       int numpo = polydata[psize].polysize.size();
       int id1 = 0, id2;
@@ -404,11 +403,7 @@ bool FilledMap::plot(DiGLPainter* gl,
   float geomin = gcd / 20000000;
   geomin = geomin * geomin;
 
-  //Projection srcProj = Projection::geographic();
-  //Projection srcProj("+proj=lonlat +ellps=WGS84 +datum=WGS84", DEG_TO_RAD, DEG_TO_RAD);
-  //Projection srcProj("+proj=lonlat +a=6371000.0 +b=6371000.0",DEG_TO_RAD,DEG_TO_RAD);
-  //Projection srcProj("+proj=lonlat +ellps=WGS84 ",DEG_TO_RAD,DEG_TO_RAD);
-  //+to_meter=.0174532925199432958
+  const auto tf = area.P().transformationFrom(Projection::geographic());
 
   if (startfresh || area.P() != proj) {
     const bool cutsouth = !area.P().isLegal(0.0, -90.0);
@@ -443,7 +438,7 @@ bool FilledMap::plot(DiGLPainter* gl,
         cty[num4 + m] = groups[i].midlat[m];
       }
 
-      area.P().convertFromGeographic(num5, ctx, cty);
+      tf->forward(num5, ctx, cty);
 
       float minx = bignum, maxx = -bignum, miny = bignum, maxy = -bignum;
       // find min-max corners
@@ -752,15 +747,12 @@ bool FilledMap::plot(DiGLPainter* gl,
 
         // draw triangles
         if (tidx > 0 && land) {
-          if (type == 1)
-            gl->Color4ubv(bcolour);
-          else
-            gl->Color4ubv(fcolour);
+          gl->setColour(type == 1 ? bcolour : fcolour);
 
           gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
 
           // convert vertices
-          area.P().convertFromGeographic(tidx, triverx, trivery);
+          tf->forward(tidx, triverx, trivery);
 
           clipTriangles(gl, 0, tidx, triverx, trivery, xylim, jumplimit);
           /*
@@ -778,11 +770,10 @@ bool FilledMap::plot(DiGLPainter* gl,
       if (numpo > 0 && (cont || keepcont)) {
 
         // convert vertices
-        area.P().convertFromGeographic(polydata[psize].np,
-            polydata[psize].polyverx, polydata[psize].polyvery);
+        tf->forward(polydata[psize].np, polydata[psize].polyverx, polydata[psize].polyvery);
 
         if (cont) {
-          gl->Color4ubv(lcolour);
+          gl->setColour(lcolour);
           int id1 = 0, id2;
           for (int ipp = 0; ipp < numpo; ipp++) {
             id2 = id1 + polydata[psize].polysize[ipp];

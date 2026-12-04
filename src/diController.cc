@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,62 +27,72 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include <diController.h>
+#include "diController.h"
 
-#include "diManager.h"
-#include "diPlotModule.h"
-#include "diFieldPlotManager.h"
-#include "diObsManager.h"
-#include "diSatManager.h"
-#include "diObjectManager.h"
+#include "diAreaObjectsCluster.h"
 #include "diDrawingManager.h"
 #include "diEditManager.h"
+#include "diEventResult.h"
+#include "diFieldPlotCluster.h"
+#include "diFieldPlotManager.h"
+#include "diImageGallery.h"
+#include "diKVListPlotCommand.h"
+#include "diLocalSetupParser.h"
+#include "diManager.h"
+#include "diMapAreaNavigator.h"
+#include "diMapAreaSetup.h"
+#include "diMapManager.h"
+#include "diObjectManager.h"
+#include "diObsManager.h"
+#include "diObsPlotCluster.h"
+#include "diPlotModule.h"
+#include "diSatManager.h"
+#include "diSatPlotCluster.h"
 #include "diStationManager.h"
 #include "diStationPlot.h"
-#include "diImageGallery.h"
-#include "diMapManager.h"
-#include "diLocalSetupParser.h"
+#include "diStationPlotCluster.h"
+#include "miSetupParser.h"
 #include "wmsclient/WebMapManager.h"
 
-#include <diField/diArea.h>
-#include <diField/diRectangle.h>
-#include <diField/diArea.h>
-#include <diField/diFieldManager.h>
+#include "diField/diArea.h"
+#include "diField/diRectangle.h"
 
-#include <puTools/miSetupParser.h>
+#include <puTools/miStringFunctions.h>
 
 #include <QKeyEvent>
 #include <QMouseEvent>
+
+#include <boost/range/adaptor/map.hpp>
 
 #define MILOGGER_CATEGORY "diana.Controller"
 #include <miLogger/miLogging.h>
 
 using namespace miutil;
-using namespace std;
 
 Controller::Controller()
-: plotm(0), fieldm(0), fieldplotm(0), obsm(0), satm(0),
-  objm(0), editm(0),editoverride(false)
+    : plotm(0)
+    , fieldplotm(new FieldPlotManager())
+    , obsm(0)
+    , satm(0)
+    , objm(0)
+    , editm(0)
+    , editoverride(false)
 {
   METLIBS_LOG_SCOPE();
 
   // data managers
-  fieldm=     new FieldManager;
-  fieldplotm= new FieldPlotManager(fieldm);
   obsm=       new ObsManager;
   satm=       new SatManager;
   stam=       new StationManager;
   // plot central
   plotm= new PlotModule();
+  man_.reset(new MapAreaNavigator(plotm));
   // edit- and drawing-manager
   objm=  new ObjectManager(plotm);
-  editm= new EditManager(plotm,objm,fieldplotm);
-  scrollwheelZoom = false;
-  plotm->setManagers(fieldm,fieldplotm,obsm,satm,stam,objm,editm);
+  editm = new EditManager(plotm, objm, fieldplotm.get());
+  plotm->setManagers(fieldplotm.get(), obsm, satm, stam, objm, editm);
 
   addManager("DRAWING", DrawingManager::instance());
   addManager("WEBMAP", WebMapManager::instance());
@@ -91,15 +101,13 @@ Controller::Controller()
 Controller::~Controller()
 {
   delete plotm;
-  delete fieldm;
-  delete fieldplotm;
   delete obsm;
   delete satm;
   delete stam;
   delete objm;
   delete editm;
 
-  delete WebMapManager::instance();
+  WebMapManager::destroy();
 }
 
 void Controller::setCanvas(DiCanvas* canvas)
@@ -112,61 +120,31 @@ DiCanvas* Controller::canvas()
   return DrawingManager::instance()->canvas(); // FIXME store elsewhere
 }
 
-// hack: indices for colorIndex mode set from gui
-void Controller::setColourIndices(std::vector<Colour::ColourInfo>& vc){
-  int n= vc.size();
-  for (int i=0; i<n; i++){
-    Colour::setindex(vc[i].name,vc[i].rgb[0]);
-  }
-}
-
 bool Controller::updateFieldFileSetup(const std::vector<std::string>& lines,
     std::vector<std::string>& errors)
 {
-  return getFieldManager()->updateFileSetup(lines, errors);
+  return fieldplotm->updateFieldFileSetup(lines, errors);
 }
 
 bool Controller::parseSetup()
 {
   METLIBS_LOG_SCOPE();
 
-  // plotm->getStaticPlot()->initFontManager();
-
-  //Parse field sections
-  vector<std::string> fieldSubSect = fieldm->subsections();
-  int nsect = fieldSubSect.size();
-  vector<std::string> errors;
-  for( int i=0; i<nsect; i++){
-    vector<std::string> lines;
-    if (!SetupParser::getSection(fieldSubSect[i],lines)) {
-      //      METLIBS_LOG_WARN("Missing section "<<fieldSubSect[i]<<" in setupfile.");
-    }
-    vector<std::string> string_lines;
-    for (size_t j=0; j<lines.size(); j++) {
-      string_lines.push_back(lines[j]);
-    }
-    fieldm->parseSetup(string_lines,fieldSubSect[i],errors);
-  }
-  //Write error messages
-  int nerror = errors.size();
-  for( int i=0; i<nerror; i++){
-    vector<std::string> token = miutil::split(errors[i],"|");
-    SetupParser::errorMsg(token[0],atoi(token[1].c_str()),token[2]);
-  }
-
   //parse some setup sections
   if (!fieldplotm->parseSetup()) return false;
-  fieldm->setFieldNames(fieldplotm->getFields());
   if (!obsm->parseSetup()) return false;
   if (!satm->parseSetup()) return false;
   if (!objm->parseSetup()) return false;
   if (!editm->parseSetup()) return false;
   if (!stam->parseSetup()) return false;
 
-  for (PlotModule::managers_t::iterator it = plotm->managers.begin(); it != plotm->managers.end(); ++it) {
-    if (!it->second->parseSetup())
+  for (Manager* m : boost::adaptors::values(plotm->managers)) {
+    if (!m->parseSetup())
       return false;
   }
+
+  if (!MapAreaSetup::instance()->parseSetup())
+    return false;
 
   MapManager mapm;
   if (!mapm.parseSetup()) return false;
@@ -177,15 +155,15 @@ bool Controller::parseSetup()
   return true;
 }
 
-void Controller::plotCommands(const vector<string>& inp)
+void Controller::plotCommands(const PlotCommand_cpv& inp)
 {
   METLIBS_LOG_SCOPE();
   if (METLIBS_LOG_DEBUG_ENABLED()) {
     for (size_t q = 0; q < inp.size(); q++)
-      METLIBS_LOG_DEBUG("inp['" << q << "]='" << inp[q] << "'");
+      METLIBS_LOG_DEBUG("inp['" << q << "]='" << inp[q]->toString() << "'");
   }
 
-  plotm->preparePlots(inp);
+  plotm->processInput(inp);
 }
 
 void Controller::plot(DiGLPainter* gl, bool under, bool over)
@@ -194,42 +172,36 @@ void Controller::plot(DiGLPainter* gl, bool under, bool over)
   plotm->plot(gl, under, over);
 }
 
-vector<AnnotationPlot*> Controller::getAnnotations()
+std::vector<AnnotationPlot*> Controller::getAnnotations()
 {
   return plotm->getAnnotations();
 }
 
-vector<Rectangle> Controller::plotAnnotations(DiGLPainter* gl)
+std::vector<Rectangle> Controller::plotAnnotations(DiGLPainter* gl)
 {
   return plotm->plotAnnotations(gl);
 }
 
-// get plotwindow corners in GL-coordinates
-void Controller::getPlotSize(float& x1, float& y1, float& x2, float& y2)
-{
-  const Rectangle& r = plotm->getPlotSize();
-  x1= r.x1;
-  x2= r.x2;
-  y1= r.y1;
-  y2= r.y2;
-}
-
 // get plot area (incl. projection)
-const Area& Controller::getMapArea(){
+const Area& Controller::getMapArea()
+{
   return plotm->getMapArea();
 }
 
-void Controller::zoomTo(const Rectangle & r) {
-  plotm->setMapAreaFromMap(r);
+void Controller::zoomAt(int steps, float frac_x, float frac_y)
+{
+  man_->zoomAt(steps, frac_x, frac_y);
 }
 
-void Controller::zoomOut(){
-  plotm->zoomOut();
+void Controller::zoomOut()
+{
+  man_->zoomOut();
 }
 
-// plotwindow size from GLwidget..
-void Controller::setPlotWindow(const int w, const int h){
-  plotm->setPlotWindow(w,h);
+// plotwindow size from MainPaintable..
+void Controller::setPlotWindow(const QSize& size)
+{
+  plotm->setPhysSize(size.width(), size.height());
 }
 
 // return latitude,longitude from physical x,y
@@ -259,7 +231,7 @@ bool Controller::MapToGrid(const float xmap, const float ymap,
   return plotm->MapToGrid(xmap,ymap,gridx,gridy);
 }
 
-double Controller::getWindowDistances(const float& x, const float& y, const bool horizontal)
+double Controller::getWindowDistances(float x, float y, bool horizontal)
 {
   return plotm->getWindowDistances(x, y, horizontal);
 }
@@ -274,50 +246,36 @@ double Controller::getWindowArea()
   return plotm->getWindowArea();
 }
 
-// return current plottime
-void Controller::getPlotTime(std::string& s)
+const miutil::miTime& Controller::getPlotTime()
 {
-  plotm->getPlotTime(s);
+  return plotm->getPlotTime();
 }
 
-void Controller::getPlotTime(miTime& t){
-  plotm->getPlotTime(t);
-}
-
-void Controller::getPlotTimes(map<string,vector<miutil::miTime> >& times, bool updateSources)
+void Controller::getPlotTimes(std::map<std::string, plottimes_t>& times)
 {
-  plotm->getPlotTimes(times, updateSources);
+  plotm->getPlotTimes(times);
 }
-
-bool Controller::getProductTime(miTime& t){
-  return editm->getProductTime(t);
-}
-
-std::string Controller::getProductName()
-{
-  return editm->getProductName();
-}
-
-
-// vector<std::string> Controller::getProductLabels(){
-//   return editm->getProductLabels();
-// }
 
 // set plottime
-bool Controller::setPlotTime(miTime& t){
-
-  return plotm->setPlotTime(t);
+void Controller::changeTime(const miTime& t)
+{
+  plotm->changeTime(t);
 }
 
 // toggle area conservatism
-void Controller::keepCurrentArea(bool b){
-  plotm->keepCurrentArea(b);
+void Controller::keepCurrentArea(bool b)
+{
+  plotm->setKeepCurrentArea(b);
 }
 
-// update plot-classes with new data
-bool Controller::updatePlots()
+bool Controller::hasData()
 {
-  return plotm->updatePlots();
+  return plotm->hasData();
+}
+
+bool Controller::hasError()
+{
+  return plotm->hasError();
 }
 
 // reload obsevations
@@ -326,55 +284,24 @@ void Controller::updateObs(){
 }
 
 // find obs in grid position x,y
-bool Controller::findObs(int x, int y){
-  return plotm->findObs(x,y);
-}
-
-bool Controller::getObsName(int x, int y, std::string& name){
-  return plotm->getObsName(x,y,name);
+bool Controller::findObs(int x, int y)
+{
+  return plotm->obsplots()->findObs(x,y);
 }
 
 std::string Controller::getObsPopupText(int x, int y)
 {
-  return plotm->getObsPopupText(x,y);
-}
-
-// plot other observations
-void Controller::nextObs(bool next){
-  plotm->nextObs(next);
-}
-
-//init hqcData from QSocket
-bool Controller::initHqcdata(int from,
-    const string& commondesc,
-    const string& common,
-    const string& desc,
-    const vector<string>& data){
-  return obsm->initHqcdata(from,commondesc,common,desc,data);
-}
-
-//update hqcData from QSocket
-void Controller::updateHqcdata(const string& commondesc,
-    const string& common,
-    const string& desc,
-    const vector<string>& data){
-  obsm->updateHqcdata(commondesc,common,desc,data);
-}
-
-//select obs parameter to flag from QSocket
-void Controller::processHqcCommand(const std::string& command,
-    const std::string& str){
-  obsm->processHqcCommand(command, str);
+  return plotm->obsplots()->getObsPopupText(x,y);
 }
 
 //plot trajectory position
-void Controller::trajPos(const vector<string>& str)
+void Controller::trajPos(const std::vector<std::string>& str)
 {
   plotm->trajPos(str);
 }
 
 //plot measurements position
-void Controller::measurementsPos(const vector<string>& str)
+void Controller::measurementsPos(const std::vector<std::string>& str)
 {
   plotm->measurementsPos(str);
 }
@@ -385,9 +312,9 @@ bool Controller::startTrajectoryComputation(){
 }
 
 // get trajectory fields
-vector<string> Controller::getTrajectoryFields()
+std::vector<std::string> Controller::getTrajectoryFields()
 {
-  return plotm->getTrajectoryFields();
+  return plotm->fieldplots()->getTrajectoryFields();
 }
 
 // write trajectory positions to file
@@ -395,91 +322,95 @@ bool Controller::printTrajectoryPositions(const std::string& filename ){
   return plotm->printTrajectoryPositions( filename );
 }
 
-// get field models used (for Vprof etc.)
-vector<string> Controller::getFieldModels()
-{
-  return plotm->getFieldModels();
-}
-
 // get name++ of current channels (with calibration)
-vector<string> Controller::getCalibChannels()
+std::vector<std::string> Controller::getCalibChannels()
 {
-  return satm->getCalibChannels();
+  return plotm->satplots()->getCalibChannels();
 }
 
 // show values in grid position x,y
-vector<SatValues> Controller::showValues(float x, float y){
-  return satm->showValues(x,y);
-}
-
-// show or hide satelitte classificiation table
-// void Controller::showSatTable(int x,int y){
-//   plotm->showSatTable(x,y);
-// }
-
-// bool Controller::inSatTable(int x,int y){
-//   return plotm->inSatTable(x,y);
-// }
-
-vector<string> Controller::getSatnames()
+std::vector<SatValues> Controller::showValues(float x, float y)
 {
-  return satm->getSatnames();
+  return plotm->satplots()->showValues(x, y);
 }
 
-void Controller::showAnnotations(bool on){
+
+void Controller::showAnnotations(bool on)
+{
   plotm->showAnnotations(on);
 }
 
-void Controller::toggleScrollwheelZoom(bool on){
-  scrollwheelZoom = !scrollwheelZoom;
-}
-
-bool Controller::markAnnotationPlot(int x, int y){
+bool Controller::markAnnotationPlot(int x, int y)
+{
   return plotm->markAnnotationPlot(x,y);
 }
 
-std::string Controller::getMarkedAnnotation(){
+std::string Controller::getMarkedAnnotation()
+{
   return plotm->getMarkedAnnotation();
 }
 
 void Controller::changeMarkedAnnotation(std::string text,int cursor,
-    int sel1, int sel2){
+    int sel1, int sel2)
+{
   plotm->changeMarkedAnnotation(text,cursor,sel1,sel2);
 }
-
 
 void Controller::DeleteMarkedAnnotation()
 {
   plotm->DeleteMarkedAnnotation();
 }
 
-void Controller::startEditAnnotation(){
+void Controller::startEditAnnotation()
+{
   plotm->startEditAnnotation();
 }
 
-void Controller::stopEditAnnotation(std::string prodname){
-  vector <string> labels  = plotm->writeAnnotations(prodname);
+void Controller::stopEditAnnotation(std::string prodname)
+{
+  const PlotCommand_cpv labels  = plotm->writeAnnotations(prodname);
   editm->saveProductLabels(labels);
   plotm->stopEditAnnotation();
 }
 
-void Controller::editNextAnnoElement(){
+void Controller::editNextAnnoElement()
+{
   plotm->editNextAnnoElement();
 }
 
 
-void Controller::editLastAnnoElement(){
+void Controller::editLastAnnoElement()
+{
   plotm->editLastAnnoElement();
 }
 
 
 //Archive mode
-void Controller::archiveMode(bool on){
+void Controller::archiveMode(bool on)
+{
   obsm->archiveMode(on);
   satm->archiveMode(on);
 }
 
 // keyboard/mouse events
+
+bool Controller::sendMouseEventToManagers(QMouseEvent* me, EventResult& res)
+{
+  if (editm->isInEdit() && !editm->getEditPause()) {
+    if (editm->sendMouseEvent(me, res))
+      return true;
+  }
+
+  // Send the event to the other managers to see if one of them will handle it.
+  for (Manager* m : boost::adaptors::values(plotm->managers)) {
+    if (m->isEnabled()) {
+      m->sendMouseEvent(me, res);
+      if (me->isAccepted())
+        return true;
+    }
+  }
+  return false;
+}
 
 //------------------------------------------------------------
 // the mouseevents are sent from GUI to controller
@@ -494,73 +425,62 @@ void Controller::archiveMode(bool on){
 void Controller::sendMouseEvent(QMouseEvent* me, EventResult& res)
 {
 #ifdef DEBUGREDRAW
-  METLIBS_LOG_DEBUG("Controller::sendMouseEvent................................");
+  METLIBS_LOG_SCOPE();
 #endif
-  res.repaint= false;        // whether event is followed by a repaint
-  res.background= false;     // ...and should the background be drawn too
-  res.savebackground= false; // if background should be saved after paint
-  res.newcursor= keep_it;    // leave the cursor be for now
-  res.action= no_action;     // trigger GUI-action
+  res.do_nothing();
 
   me->setAccepted(false);
 
-  mapMode mm= editm->getMapMode();
-  bool inEdit = (mm != normal_mode);
-  bool editpause= editm->getEditPause();
+  const bool shiftmodifier = (me->modifiers() & Qt::ShiftModifier);
+  const bool inEdit = editm->isInEdit();
 
   // first check events independent of mode
   //-------------------------------------
-  if (me->type() == QEvent::MouseButtonPress && me->modifiers() & Qt::ShiftModifier){
+  if (me->type() == QEvent::MouseButtonPress && shiftmodifier) {
     // turn off editing functions temporarily until mouse-release
     // event. Pan and Zoom will now work when editing
     editoverride= true;
   }
-  // catch events to editmanager
-  //-------------------------------------
-  if (inEdit && !editoverride && !editpause){
 
-    if (inEdit){
-      editm->sendMouseEvent(me,res);
-#ifdef DEBUGREDRAW
-      METLIBS_LOG_DEBUG("Controller::sendMouseEvent editm res.repaint,bg,savebg,action: "
-          <<res.repaint<<" "<<res.background<<" "<<res.savebackground<<" "
-          <<res.action);
-#endif
-    }
-  } else {
-    // Send the event to the other managers to see if one of them will handle it.
-    bool handled = false;
-    if (!(me->modifiers() & Qt::ShiftModifier)) {
-      for (PlotModule::managers_t::iterator it = plotm->managers.begin(); it != plotm->managers.end(); ++it) {
-        if (it->second->isEnabled()) {
-          it->second->sendMouseEvent(me, res);
-          if (me->isAccepted()) {
-            handled = true;
-            break;
-          }
-        }
-      }
-    }
-    if (!handled) {
-      res.newcursor= normal_cursor;
-      plotm->sendMouseEvent(me,res);
-    }
+  bool handled = false;
+  if (!editoverride) {
+    handled = sendMouseEventToManagers(me, res);
   }
-
-  // final mode-independent checks
+  if (!handled) {
+    res.newcursor = normal_cursor;
+    handled = man_->sendMouseEvent(me, res);
+  }
   if (me->type() == QEvent::MouseButtonRelease){
     // mouse released: turn on editing functions again
     editoverride= false;
+    handled = true;
   }
+  me->setAccepted(handled);
 
-  if (editoverride || me->modifiers() & Qt::ShiftModifier){ // set normal cursor
+  if (editoverride || shiftmodifier) { // set normal cursor
     res.newcursor= normal_cursor;
   }
 
   if (inEdit) // always use underlay when in edit-mode
-    res.savebackground= true;
+    res.enable_background_buffer = true;
+}
 
-  return;
+bool Controller::sendKeyboardEventToManagers(QKeyEvent* ke, EventResult& res)
+{
+  if (editm->isInEdit() && !editm->getEditPause()) {
+    if (editm->sendKeyboardEvent(ke, res))
+      return true;
+  }
+
+  for (Manager* m : boost::adaptors::values(plotm->managers)) {
+    if (m->isEnabled() && m->isEditing()) {
+      m->sendKeyboardEvent(ke, res);
+      if (ke->isAccepted() || m->hasFocus())
+        return true;
+    }
+  }
+
+  return false;
 }
 
 //------------------------------------------------------------
@@ -574,157 +494,72 @@ void Controller::sendMouseEvent(QMouseEvent* me, EventResult& res)
 //
 void Controller::sendKeyboardEvent(QKeyEvent* ke, EventResult& res)
 {
-  bool keyoverride = false;
-  res.repaint= false;        // whether event is followed by a repaint
-  res.background= true;      // ...and should the background be drawn too
-  res.savebackground= false; // if background should be saved after paint
-  res.newcursor= keep_it;    // leave the cursor be for now
-  res.action= no_action;     // trigger GUI-action
+  METLIBS_LOG_SCOPE();
+  res.do_nothing();
 
-  if (ke->key() == Qt::Key_unknown) return;
+  if (ke->key() == Qt::Key_unknown)
+    return;
 
+  const bool shiftmodifier = (ke->modifiers() & Qt::ShiftModifier);
   // Old editing checks to override normal keypress behaviour.
-  mapMode mm = editm->getMapMode();
-  bool inEdit = (mm != normal_mode);
-
-  // A more general way to override normal keypress behaviour is to query
-  // the managers to find any that are in editing mode.
-  for (PlotModule::managers_t::iterator it = plotm->managers.begin(); it != plotm->managers.end(); ++it) {
-//    if (it->second->isEnabled() && it->second->isEditing()) {
-    if (it->second->isEnabled()){
-      it->second->sendKeyboardEvent(ke, res);
-      if (ke->isAccepted() || it->second->hasFocus())
-        return;
-    }
-  }
+  const bool inEdit = editm->isInEdit();
+  res.enable_background_buffer = inEdit;
 
   // Access to normal keypress behaviour is obtained by holding down the Shift key
   // when in the old editing mode, or when editing is paused.
-  if ((ke->type() == QEvent::KeyPress && ke->modifiers() & Qt::ShiftModifier) ||editm->getEditPause()) {
-    keyoverride= true;
+  const bool keyoverride = ((ke->type() == QEvent::KeyPress && shiftmodifier) || editm->getEditPause());
+  METLIBS_LOG_DEBUG(LOGVAL(shiftmodifier) << LOGVAL(inEdit) << LOGVAL(keyoverride));
+
+  // Release navigation state even if an editor now consumes keyboard events.
+  if (ke->type() == QEvent::KeyRelease && ke->key() == Qt::Key_Space)
+    man_->sendKeyboardEvent(ke, res);
+
+  bool handled = sendKeyboardEventToManagers(ke, res);
+  METLIBS_LOG_DEBUG("managers:" << LOGVAL(handled));
+  if (!handled && ke->type() == QEvent::KeyPress) {
+    const bool pageup = (ke->key() == Qt::Key_PageUp), pagedown = (ke->key() == Qt::Key_PageDown);
+    if (pageup || pagedown) {
+      const bool forward = pagedown;
+      plotm->obsplots()->nextObs(forward); // browse through observations
+      handled = true;
+      res.repaint = true;
+      res.update_background_buffer = true;
+    }
+    METLIBS_LOG_DEBUG("obsplots:" << LOGVAL(handled));
   }
-
-  // first check keys independent of mode
-  //-------------------------------------
-  plotm->sendKeyboardEvent(ke, res);
-  if (ke->type() == QEvent::KeyPress){
-    if (ke->key() == Qt::Key_PageUp or ke->key() == Qt::Key_PageDown) {
-      const bool forward = ke->key() == Qt::Key_PageDown;
-      plotm->nextObs(forward);  // browse through observations
-      res.repaint= true;
-      res.background= true;
-      if (inEdit)
-        res.savebackground= true;
-      return;
-    } else if (!(ke->modifiers() & Qt::AltModifier) &&
-        (ke->key() == Qt::Key_F2 || ke->key() == Qt::Key_F3 ||
-            ke->key() == Qt::Key_F4 || ke->key() == Qt::Key_F5 ||
-            ke->key() == Qt::Key_F6 || ke->key() == Qt::Key_F7 ||
-            ke->key() == Qt::Key_F8)) {
-
-      const int key = ke->key();
-      PlotModule::ChangeAreaCommand caco;
-      if (key == Qt::Key_F2 && ke->modifiers() & Qt::ShiftModifier)
-        caco = PlotModule::CA_DEFINE_MYAREA;
-      else if (key == Qt::Key_F3)
-        caco = PlotModule::CA_HISTORY_PREVIOUS;
-      else if (key == Qt::Key_F4)
-        caco = PlotModule::CA_HISTORY_NEXT;
-      else if (key == Qt::Key_F2)
-        caco = PlotModule::CA_RECALL_MYAREA;
-      else if (key == Qt::Key_F5)
-        caco = PlotModule::CA_RECALL_F5;
-      else if (key == Qt::Key_F6)
-        caco = PlotModule::CA_RECALL_F6;
-      else if (key == Qt::Key_F7)
-        caco = PlotModule::CA_RECALL_F7;
-      else if (key == Qt::Key_F7)
-        caco = PlotModule::CA_RECALL_F8;
-      else
-        return;
-      plotm->changeArea(caco);
-      res.repaint= true;
-      res.background= true;
-      if (inEdit)
-        res.savebackground= true;
-      return;
-    } else if (ke->key() == Qt::Key_F9){
-      //    METLIBS_LOG_WARN("F9 - not defined");
-      return;
-    } else if (ke->key() == Qt::Key_F10){
-      //    METLIBS_LOG_WARN("Show previus plot (apply)");
-      return;
-    } else if (ke->key() == Qt::Key_F11){
-      //    METLIBS_LOG_WARN("Show next plot (apply)");
-      return;
-      //####################################################################
-    } else if (!(ke->modifiers() & Qt::ControlModifier) &&
-        !(ke->modifiers() & Qt::GroupSwitchModifier) && // "Alt Gr" modifier
-        (ke->key() == Qt::Key_Left || ke->key() == Qt::Key_Right ||
-            ke->key() == Qt::Key_Down || ke->key() == Qt::Key_Up    ||
-            ke->key() == Qt::Key_Z    || ke->key() == Qt::Key_X     ||
-            ke->key() == Qt::Key_Home))
-    {
-      if (ke->type() == QEvent::KeyPress) {
-        PlotModule::AreaNavigationCommand anav;
-        if (ke->key() == Qt::Key_Home)
-          anav = PlotModule::ANAV_HOME;
-        else if (ke->key() == Qt::Key_Left)
-          anav = PlotModule::ANAV_PAN_LEFT;
-        else if (ke->key() == Qt::Key_Right)
-          anav = PlotModule::ANAV_PAN_RIGHT;
-        else if (ke->key() == Qt::Key_Down)
-          anav = PlotModule::ANAV_PAN_DOWN;
-        else if (ke->key() == Qt::Key_Up)
-          anav = PlotModule::ANAV_PAN_UP;
-        else if ((ke->key() == Qt::Key_Z && ke->modifiers() & Qt::ShiftModifier)
-            || (ke->key() == Qt::Key_X))
-          anav = PlotModule::ANAV_ZOOM_OUT;
-        else if (ke->key() == Qt::Key_Z)
-          anav = PlotModule::ANAV_ZOOM_IN;
-        else
-          return;
-
-        plotm->areaNavigation(anav, res);
-        res.repaint= true;
-        res.background= true;
-        if (inEdit)
-          res.savebackground= true;
-      }
-      return;
-    } else if (ke->key() == Qt::Key_R) {
-      plotm->areaNavigation(PlotModule::ANAV_TOGGLE_DIRECTION, res);
-      return;
+  if (!handled) {
+    handled = man_->sendKeyboardEvent(ke, res);
+    METLIBS_LOG_DEBUG("m-a-n:" << LOGVAL(handled));
+  }
+  if (!inEdit || keyoverride) {
+    if (ke->type() == QEvent::KeyPress) {
+      res.action = keypressed;
+      handled = true;
     }
   }
-
-  // catch events to editmanager
-  //-------------------------------------
-  if (inEdit ){
-    editm->sendKeyboardEvent(ke,res);
-  }
-
-  // catch events to PlotModule
-  //-------------------------------------
-  if( !inEdit || keyoverride ) {
-    if (ke->type() == QEvent::KeyPress)
-      res.action = keypressed;
-  }
+  ke->setAccepted(handled);
 
   if (inEdit) // always use underlay when in edit-mode
-    res.savebackground= true;
+    res.enable_background_buffer = true;
+}
 
-  return;
+void Controller::cancelMapAreaNavigation(EventResult& res)
+{
+  res.do_nothing();
+  man_->cancelInteraction(res);
+  editoverride = false;
+  if (editm->isInEdit())
+    res.enable_background_buffer = true;
 }
 
 // ----- edit and drawing methods ----------
 
-mapMode Controller::getMapMode(){
-  return editm->getMapMode();
+bool Controller::editManagerIsInEdit()
+{
+  return editm->isInEdit();
 }
 
-
-set<string> Controller::getComplexList()
+std::set<std::string> Controller::getComplexList()
 {
   return objm->getComplexList();
 }
@@ -733,319 +568,114 @@ set<string> Controller::getComplexList()
 // ------------ Dialog Info Routines ----------------
 
 
-// return satfileinfo
-const vector<SatFileInfo>& Controller::getSatFiles(const std::string& satellite,
-    const std::string& file,
-    bool update){
-  return satm->getFiles(satellite,file,update);
-}
-
 //returns union or intersection of plot times from all pinfos
-void Controller::getCapabilitiesTime(set<miTime>& okTimes,
-    const vector<string>& pinfos,
-    bool allTimes,
-    bool updateSources)
+void Controller::getCapabilitiesTime(plottimes_t& okTimes, const PlotCommand_cpv& pinfos, bool allTimes)
 {
-  plotm->getCapabilitiesTime(okTimes,pinfos,allTimes,updateSources);
-}
-
-const vector<Colour>& Controller::getSatColours(const std::string& satellite,
-    const std::string& file){
-  return satm->getColours(satellite,file);
-}
-
-
-const vector<std::string>& Controller::getSatChannels(const std::string& satellite,
-    const std::string& file, int index)
-{
-  return satm->getChannels(satellite,file,index);
-}
-
-bool Controller::isMosaic(const std::string & satellite, const std::string & file){
-  return satm->isMosaic(satellite,file);
-}
-
-void Controller::SatRefresh(const std::string& satellite, const std::string& file){
-  // HK set flag to refresh all files
-  satm->updateFiles();
-  satm->getFiles(satellite,file,true);
-}
-
-
-
-
-bool Controller::satFileListChanged(){
-  // returns information about whether list of satellite files have changed
-  //hence dialog and timeSlider times should change as well
-  return satm->isFileListChanged();
-}
-
-void Controller::satFileListUpdated(){
-  //called when the dialog and timeSlider updated with info from satellite
-  //file list
-  satm->setFileListChanged(false);
-}
-
-bool Controller::obsTimeListChanged(){
-  // returns information about whether list of observation files have changed
-  //hence dialog and timeSlider times should change as well
-  return obsm->timeListChanged;
-}
-
-void Controller::obsTimeListUpdated(){
-  //called when the dialog and timeSlider updated with info from observation
-  //file list
-  obsm->timeListChanged = false;
-}
-
-
-void Controller::setSatAuto(bool autoFile,const std::string& satellite,
-    const std::string& file)
-{
-  satm->setSatAuto(autoFile,satellite,file);
-}
-
-
-void Controller::getUffdaClasses(vector <std::string> & vUffdaClass,
-    vector <std::string> &vUffdaClassTip){
-  vUffdaClass=satm->vUffdaClass;
-  vUffdaClassTip=satm->vUffdaClassTip;
-}
-
-bool Controller::getUffdaEnabled(){
-  return satm->uffdaEnabled;
-}
-
-std::string Controller::getUffdaMailAddress(){
-  return satm->uffdaMailAddress;
+  plotm->getCapabilitiesTime(okTimes,pinfos,allTimes);
 }
 
 // return button names for ObsDialog
-ObsDialogInfo Controller::initObsDialog(){
+ObsDialogInfo Controller::initObsDialog()
+{
   return obsm->initDialog();
 }
 
 // return button names for ObsDialog ... ascii files (when activated)
-ObsDialogInfo Controller::updateObsDialog(const std::string& name){
-  return obsm->updateDialog(name);
+void Controller::updateObsDialog(ObsDialogInfo::PlotType& pt, const std::string& readername)
+{
+  obsm->updateDialog(pt, readername);
 }
 
-// return button names for SatDialog
-SatDialogInfo Controller::initSatDialog(){
-  return satm->initDialog();
-}
-
-stationDialogInfo Controller::initStationDialog(){
-  return stam->initDialog();
-}
-
-EditDialogInfo Controller::initEditDialog(){
+EditDialogInfo Controller::initEditDialog()
+{
   return editm->getEditDialogInfo();
 }
 
-vector<FieldDialogInfo> Controller::initFieldDialog(){
-  return fieldm->getFieldDialogInfo();
-}
-
-void Controller::getAllFieldNames(vector<std::string> & fieldNames)
+std::vector<std::string> Controller::getFieldLevels(const PlotCommand_cp& pinfo)
 {
-  fieldplotm->getAllFieldNames(fieldNames);
-}
-
-vector<std::string> Controller::getFieldLevels(const std::string& pinfo)
-{
-  return fieldplotm->getFieldLevels(pinfo);
-}
-
-set<std::string> Controller::getFieldReferenceTimes(const std::string model)
-{
-  return fieldm->getReferenceTimes(model);
-}
-
-std::string Controller::getBestFieldReferenceTime(const std::string& model, int refOffset, int refHour)
-{
-  return fieldm->getBestReferenceTime(model, refOffset, refHour);
+  if (FieldPlotCommand_cp cmd = std::dynamic_pointer_cast<const FieldPlotCommand>(pinfo))
+    return fieldplotm->getFieldLevels(cmd);
+  else
+    return std::vector<std::string>();
 }
 
 miutil::miTime Controller::getFieldReferenceTime()
 {
-  return plotm->getFieldReferenceTime();
+  return plotm->fieldplots()->getFieldReferenceTime();
 }
 
-void Controller::getFieldGroups(const std::string& modelName,
-    std::string refTime,
-    bool plotGroups,
-    vector<FieldGroupInfo>& vfgi)
+plottimes_t Controller::getObsTimes(const std::vector<std::string>& name, bool update)
 {
-
-  fieldplotm->getFieldGroups(modelName, refTime, plotGroups, vfgi);
-
+  return obsm->getTimes(name, update);
 }
-
-vector<miTime> Controller::getFieldTime(vector<FieldRequest>& request)
-{
-  return fieldplotm->getFieldTime(request);
-}
-
-void Controller::updateFieldSource(const std::string & modelName)
-{
-  fieldm->updateSource(modelName);
-}
-
-MapDialogInfo Controller::initMapDialog(){
-  MapManager mapm;
-  return mapm.getMapDialogInfo();
-}
-
-bool Controller::MapInfoParser(std::string& str, MapInfo& mi, bool tostr, bool map)
-{
-  MapManager mapm;
-  if (tostr){
-    if( map)
-      str= mapm.MapInfo2str(mi);
-    else
-      str= mapm.MapExtra2str(mi);
-    return true;
-  } else {
-    PlotOptions a,b,c,d,e;
-    return mapm.fillMapInfo(str,mi,a,b,c,d,e);
-  }
-}
-
-//object dialog
-
-vector<std::string> Controller::getObjectNames(bool useArchive){
-  return objm->getObjectNames(useArchive);
-}
-
-void Controller::setObjAuto(bool autoFile){
-  plotm->setObjAuto(autoFile);
-}
-
-vector<ObjFileInfo> Controller::getObjectFiles(std::string objectname,
-    bool refresh) {
-  return objm->getObjectFiles(objectname,refresh);
-}
-
-
-
-map<std::string,bool> Controller::decodeTypeString( std::string token){
-  return objm->decodeTypeString(token);
-}
-
-vector< vector<Colour::ColourInfo> > Controller::getMultiColourInfo(int multiNum){
-  return LocalSetupParser::getMultiColourInfo(multiNum);
-}
-
-bool Controller::getQuickMenus(vector<QuickMenuDefs>& qm)
-{
-  return LocalSetupParser::getQuickMenus(qm);
-}
-
-vector<miTime> Controller::getObsTimes(const vector<string>& name)
-{
-  return obsm->getTimes(name);
-}
-
 
 //********** plotting and selecting stations on the map***************
 
+QString Controller::getStationsText(int x, int y)
+{
+  return plotm->stationplots()->getStationsText(x, y);
+}
+
 void Controller::putStations(StationPlot* stationPlot)
 {
-  stam->putStations(stationPlot);
+  plotm->stationplots()->putStations(stationPlot);
   plotm->setAnnotations();
 }
 
-void Controller::makeStationPlot(const string& commondesc,
-    const string& common,
-    const string& description,
-    int from,
-    const  vector<string>& data)
+void Controller::makeStationPlot(const std::string& commondesc, const std::string& common, const std::string& description, int from,
+                                 const std::vector<std::string>& data)
 {
-  stam->makeStationPlot(commondesc,common,description,from,data);
+  plotm->stationplots()->makeStationPlot(commondesc, common, description, from, data);
 }
 
 std::string Controller::findStation(int x, int y, const std::string& name, int id)
 {
-  return stam->findStation(x,y,name,id);
+  return plotm->stationplots()->findStation(x, y, name, id);
 }
 
 std::vector<std::string> Controller::findStations(int x, int y, const std::string& name, int id)
 {
-  return stam->findStations(x,y,name,id);
+  return plotm->stationplots()->findStations(x, y, name, id);
 }
 
-void Controller::findStations(int x, int y, bool add,
-    vector<std::string>& name,
-    vector<int>& id,
-    vector<std::string>& station)
+void Controller::findStations(int x, int y, bool add, std::vector<std::string>& name, std::vector<int>& id, std::vector<std::string>& station)
 {
-  stam->findStations(x,y,add,name,id,station);
+  plotm->stationplots()->findStations(x, y, add, name, id, station);
 }
 
-void Controller::getStationData(vector<std::string>& data)
+void Controller::stationCommand(const std::string& command, const std::vector<std::string>& data, const std::string& name, int id, const std::string& misc)
 {
-  stam->getStationData(data);
-}
-
-void Controller::stationCommand(const string& command,
-    const vector<string>& data,
-    const string& name, int id,
-    const string& misc)
-{
-  stam->stationCommand(command,data,name,id,misc);
+  plotm->stationplots()->stationCommand(command, data, name, id, misc);
 
   if (command == "annotation")
     plotm->setAnnotations();
 }
 
-void Controller::stationCommand(const string& command,
-    const string& name, int id)
+void Controller::stationCommand(const std::string& command, const std::string& name, int id)
 {
-  stam->stationCommand(command,name,id);
-
+  plotm->stationplots()->stationCommand(command, name, id);
   plotm->setAnnotations();
 }
 
-float Controller::getStationsScale()
+// area objects
+void Controller::makeAreaObjects(const std::string& name, std::string areastring, int id)
 {
-  return stam->getStationsScale();
-}
-
-void Controller::setStationsScale(float new_scale)
-{
-  stam->setStationsScale(new_scale);
-}
-
-//areas
-void Controller::makeAreas(const std::string& name, std::string areastring, int id){
   //METLIBS_LOG_DEBUG("Controller::makeAreas ");
-  plotm->makeAreas(name,areastring,id);
+  plotm->areaobjects()->makeAreaObjects(name,areastring,id);
 }
 
-void Controller::areaCommand(const std::string& command,const std::string& dataSet,
-    const std::string& data, int id ){
+void Controller::areaObjectsCommand(const std::string& command,const std::string& dataSet,
+    const std::vector<std::string>& data, int id)
+{
   //METLIBS_LOG_DEBUG("Controller::areaCommand");
-  plotm->areaCommand(command,dataSet,data,id);
+  plotm->areaobjects()->areaObjectsCommand(command,dataSet,data,id);
 }
-
-
-vector <selectArea> Controller::findAreas(int x, int y, bool newArea){
-  return plotm->findAreas(x,y,newArea);
-}
-
 
 //********** plotting and selecting locationPlots on the map **************
 void Controller::putLocation(const LocationData& locationdata)
 {
   METLIBS_LOG_SCOPE();
   plotm->putLocation(locationdata);
-}
-
-void Controller::updateLocation(const LocationData& locationdata)
-{
-  METLIBS_LOG_SCOPE();
-  plotm->updateLocation(locationdata);
 }
 
 void Controller::deleteLocation(const std::string& name)
@@ -1061,7 +691,7 @@ void Controller::setSelectedLocation(const std::string& name,
   plotm->setSelectedLocation(name, elementname);
 }
 
-string Controller::findLocation(int x, int y, const string& name)
+std::string Controller::findLocation(int x, int y, const std::string& name)
 {
   METLIBS_LOG_SCOPE(LOGVAL(x) << LOGVAL(y) << LOGVAL(name));
   return plotm->findLocation(x,y,name);
@@ -1069,13 +699,12 @@ string Controller::findLocation(int x, int y, const string& name)
 
 //******************************************************************
 
-map<string,InfoFile> Controller::getInfoFiles()
+std::map<std::string, InfoFile> Controller::getInfoFiles()
 {
   return LocalSetupParser::getInfoFiles();
 }
 
-
-vector<PlotElement> Controller::getPlotElements()
+std::vector<PlotElement> Controller::getPlotElements()
 {
   return plotm->getPlotElements();
 }
@@ -1087,49 +716,29 @@ void Controller::enablePlotElement(const PlotElement& pe)
 
 /********************* reading and writing log file *******************/
 
-vector<string> Controller::writeLog()
+std::vector<std::string> Controller::writeLog()
 {
-  return plotm->writeLog();
+  return man_->writeLog();
 }
 
-void Controller::readLog(const vector<string>& vstr,
-    const string& thisVersion,
-    const string& logVersion)
+void Controller::readLog(const std::vector<std::string>& vstr, const std::string& thisVersion, const std::string& logVersion)
 {
-  plotm->readLog(vstr,thisVersion,logVersion);
-}
-
-bool Controller::useScrollwheelZoom()
-{
-  return scrollwheelZoom;
+  man_->readLog(vstr, thisVersion, logVersion);
 }
 
 // Miscellaneous get methods
-const vector<SatPlot*>& Controller::getSatellitePlots() const
+StationPlotCluster* Controller::getStationPlotCluster() const
 {
-  return satm->getSatellitePlots();
+  return plotm->stationplots();
 }
 
-const std::vector<FieldPlot*>& Controller::getFieldPlots() const
+std::vector<ObsPlot*> Controller::getObsPlots() const
 {
-  return plotm->getFieldPlots();
-}
-
-const std::vector<ObsPlot*>& Controller::getObsPlots() const
-{
-  return plotm->getObsPlots();
+  return plotm->obsplots()->getObsPlots();
 }
 
 void Controller::addManager(const std::string &name, Manager *man)
 {
   plotm->managers[name] = man;
-}
-
-Manager *Controller::getManager(const std::string &name)
-{
-  PlotModule::managers_t::iterator it = plotm->managers.find(name);
-  if (it != plotm->managers.end())
-    return it->second;
-  else
-    return 0;
+  connect(man, &Manager::repaintNeeded, this, &Controller::repaintNeeded);
 }

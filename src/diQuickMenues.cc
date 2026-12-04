@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,27 +27,143 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diQuickMenues.h"
 #include "diLocalSetupParser.h"
-#include "diUtilities.h"
+#include "util/charsets.h"
+#include "util/string_util.h"
 
 #include <puTools/miStringFunctions.h>
 
 #include <boost/algorithm/string.hpp>
 #include <boost/tokenizer.hpp>
-#include <boost/regex.hpp>
+#include <regex>
 
 #include <fstream>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.QuickMenues"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
+
+namespace { // anonymous
+
+const std::string QM_DYNAMIC_OPTION_PREFIX = "@";
+
+} // anonymous namespace
+
+void replaceDynamicQuickMenuOptions(const std::vector<std::string>& oldCommand, std::vector<std::string>& newCommand)
+{
+  int nold = oldCommand.size();
+  int nnew = newCommand.size();
+
+  for (int i = 0; i < nold && i < nnew; i++) {
+    if (not miutil::contains(oldCommand[i], QM_DYNAMIC_OPTION_PREFIX))
+      continue;
+    std::vector<std::string> token = miutil::split(oldCommand[i], 0, " ");
+    int ntoken = token.size();
+    for (int j = 0; j < ntoken; j++) {
+      if (not miutil::contains(token[j], QM_DYNAMIC_OPTION_PREFIX))
+        continue;
+      std::vector<std::string> stoken = miutil::split(token[j], 0, "=");
+      if (stoken.size() != 2 || not miutil::contains(stoken[1], QM_DYNAMIC_OPTION_PREFIX))
+        continue;
+      // found item to replace
+      std::vector<std::string> newtoken = miutil::split(newCommand[i], 0, " ");
+      int nnewtoken = newtoken.size();
+      if (nnewtoken < 2 || token[0] != newtoken[0])
+        continue;
+      for (int k = 1; k < nnewtoken; k++) {
+        std::vector<std::string> snewtoken = miutil::split(newtoken[k], "=");
+        if (snewtoken.size() == 2 && snewtoken[0] == stoken[0]) {
+          miutil::replace(newCommand[i], newtoken[k], token[j]);
+        }
+      }
+    }
+  }
+}
+
+quickMenu::quickMenu()
+    : type(QM_USER)
+    , item_index(0)
+{
+}
+
+quickMenu::~quickMenu()
+{
+}
+
+bool quickMenu::step_item(int delta)
+{
+  int pi = item_index + delta;
+  if (valid_item() && valid_item(pi)) {
+    item_index = pi;
+    return true;
+  } else {
+    return false;
+  }
+}
+
+const std::vector<std::string>& quickMenu::command() const
+{
+  static const std::vector<std::string> EMPTY;
+  if (valid_item())
+    return menuitems[item_index].command;
+  else
+    return EMPTY;
+}
+
+// sort keys by length - make index-list
+std::vector<int> quickMenu::sorted_keys() const
+{
+  std::vector<int> keys;
+  for (size_t i = 0; i < opt.size(); i++) {
+    const size_t key_length = opt[i].key.length();
+    std::vector<int>::iterator it = keys.begin();
+    for (; it != keys.end() && key_length < opt[*it].key.length(); it++)
+      ;
+    keys.insert(it, i);
+  }
+  return keys;
+}
+
+std::set<int> quickMenu::used_options(const std::string& c) const
+{
+  METLIBS_LOG_SCOPE();
+  std::set<int> used;
+  std::string ts = c; // make a copy as we need to modify the string
+  const std::vector<int> keys = sorted_keys();
+  for (size_t i = 0; i < opt.size(); i++) {
+    const int ki = keys[i];
+    const std::string key = QM_DYNAMIC_OPTION_PREFIX + opt[ki].key;
+    if (miutil::contains(ts, key)) {
+      used.insert(ki);
+      miutil::replace(ts, key, ""); // avoid finding it again with shorter key
+    }
+  }
+  return used;
+}
+
+void quickMenu::expand_options(std::vector<std::string>& com) const
+{
+  for (const int sk : sorted_keys()) {
+    const quickMenuOption& o = opt[sk];
+    for (std::string& c : com)
+      miutil::replace(c, QM_DYNAMIC_OPTION_PREFIX + o.key, o.def);
+  }
+}
+
+bool quickMenu::write() const
+{
+  return writeQuickMenu(*this);
+}
+
+bool quickMenu::read()
+{
+  return readQuickMenu(*this);
+}
 
 bool writeQuickMenu(const quickMenu& qm)
 {
@@ -59,48 +175,51 @@ bool writeQuickMenu(const quickMenu& qm)
     return false;
   }
 
-  menufile << "# Name and plot string of Quick-menu" << endl;
-  menufile << "# '#' marks comments" << endl;
-  menufile << "#------------------------------------------------" << endl;
-  menufile << "#-- Name of quick-menu, given in the dialog" << endl;
-  menufile << "# \"name\"" << endl;
-  menufile << "#------------------------------------------------" << endl;
-  menufile << "#-- Variable definitions" << endl;
-  menufile << "# [XX=a,b,c,d,..]" << endl;
-  menufile << "#------------------------------------------------" << endl;
-  menufile << "#-- Plots" << endl;
-  menufile << "# '>Plot name' is separator between the different plots" << endl;
-  menufile << "#------------------------------------------------" << endl;
-  menufile << endl;
-  menufile << "# quickmenu name" << endl;
+  diutil::CharsetConverter_p converter = diutil::findConverter(diutil::CHARSET_INTERNAL(), diutil::CHARSET_WRITE());
 
-  menufile << "\"" << qm.name << "\"" << endl;
-  menufile << endl;
+  menufile << "# -*- coding: " << diutil::CHARSET_WRITE() << " -*-" << std::endl;
+  menufile << "# Name and plot string of Quick-menu" << std::endl;
+  menufile << "# '#' marks comments" << std::endl;
+  menufile << "#------------------------------------------------" << std::endl;
+  menufile << "#-- Name of quick-menu, given in the dialog" << std::endl;
+  menufile << "# \"name\"" << std::endl;
+  menufile << "#------------------------------------------------" << std::endl;
+  menufile << "#-- Variable definitions" << std::endl;
+  menufile << "# [XX=a,b,c,d,..]" << std::endl;
+  menufile << "#------------------------------------------------" << std::endl;
+  menufile << "#-- Plots" << std::endl;
+  menufile << "# '>Plot name' is separator between the different plots" << std::endl;
+  menufile << "#------------------------------------------------" << std::endl;
+  menufile << std::endl;
+  menufile << "# quickmenu name" << std::endl;
 
-  menufile << "# variables" << endl;
+  menufile << "\"" << converter->convert(qm.name) << "\"" << std::endl;
+  menufile << std::endl;
+
+  menufile << "# variables" << std::endl;
 
   // write options
-  int m,n= qm.opt.size();
-  for (int i=0; i<n; i++){
-    menufile << "[" << qm.opt[i].key << "=";
-    m= qm.opt[i].options.size();
-    for (int j=0; j<m; j++){
-      menufile << qm.opt[i].options[j];
-      if (j<m-1) menufile << ",";
+  for (const quickMenuOption& mo : qm.opt) {
+    menufile << "[" << converter->convert(mo.key) << "=";
+    bool first = true;
+    for (const std::string& o : mo.options) {
+      if (!first)
+        menufile << ",";
+      first = false;
+
+      menufile << converter->convert(o);
     }
-    menufile << endl;
+    menufile << std::endl;
   }
 
-  menufile << endl;
+  menufile << std::endl;
 
   // the plots
-  n= qm.menuitems.size();
-  for (int i=0; i<n; i++){
-    menufile << "#" << endl;
-    menufile << ">" << qm.menuitems[i].name << endl;
-    m= qm.menuitems[i].command.size();
-    for (int j=0; j<m; j++){
-      menufile << qm.menuitems[i].command[j] << endl;
+  for (const quickMenuItem& mi : qm.menuitems) {
+    menufile << "#" << std::endl;
+    menufile << ">" << converter->convert(mi.name) << std::endl;
+    for (const std::string& c : mi.command) {
+      menufile << converter->convert(c) << std::endl;
     }
   }
 
@@ -109,48 +228,61 @@ bool writeQuickMenu(const quickMenu& qm)
 
 bool readQuickMenu(quickMenu& qm)
 {
-  METLIBS_LOG_SCOPE();
-  quickMenuItem mi;
-  quickMenuOption op;
-  std::string value;
-  vector<std::string> tokens, stokens;
-  bool updates = false;
-
-  std::string filename= qm.filename;
   std::ifstream menufile(qm.filename.c_str());
-  int numitems=0;
-  qm.menuitems.clear();
-  qm.opt.clear();
-  qm.plotindex= 0;
-
-  if (!menufile){ // menufile not ok
+  if (!menufile) { // menufile not ok
     METLIBS_LOG_WARN("Could not open quickmenu file '" << qm.filename << "'");
     return false;
   }
 
+  if (!readQuickMenu(qm, menufile))
+    return false;
+
+  menufile.close(); // close before writing
+
+  bool updates = false;
+  if (qm.name.empty()) {
+    updates = true;
+    qm.name = makeQuickMenuName(qm.filename);
+  }
+
+  for (quickMenuItem& qmi : qm.menuitems) {
+    if (updateCommandSyntax(qmi.command))
+      updates = true;
+  }
+
+  if (updates)
+    qm.write();
+
+  return true;
+}
+
+bool readQuickMenu(quickMenu& qm, std::istream& in)
+{
+  METLIBS_LOG_SCOPE();
+  quickMenuItem mi;
+  std::string value;
+
+  qm.menuitems.clear();
+  qm.opt.clear();
+  qm.item_index = 0;
+
+  diutil::GetLineConverter convertline("#");
   std::string line;
-  while (std::getline(menufile, line)){
+  while (convertline(in, line)) {
     miutil::trim(line);
-    if (line.length()==0)
-      continue;
-    if (line[0]=='#')
+    if (line.empty() || line[0] == '#')
       continue;
 
-    if (line[0]=='"'){
+    if (line[0] == '"') {
       // name of quickmenu
-      if (line[line.length()-1]=='"')
-        qm.name = line.substr(1,line.length()-2);
-      else
-        qm.name = line.substr(1,line.length()-1);
+      qm.name = diutil::start_end_mark_removed(line, '"', '"');
 
     } else if (line[0]=='['){
       // variable/options
-      if (line[line.length()-1]==']')
-        line = line.substr(1,line.length()-2);
-      else
-        line = line.substr(1,line.length()-1);
-      tokens= miutil::split(line, "=");
+      diutil::remove_start_end_mark(line, '[', ']');
+      std::vector<std::string> tokens = miutil::split(line, 1, "=");
       if (tokens.size()>1){
+        quickMenuOption op;
         op.key= tokens[0];
         value= tokens[1];
         op.options = miutil::split_protected(value, '"','"',",", false); //Do not skip blank enteries
@@ -158,46 +290,37 @@ bool readQuickMenu(quickMenu& qm)
         // add a new option
         qm.opt.push_back(op);
       } else {
-        METLIBS_LOG_ERROR("QuickMenu Error: defined option without items in file "
-            << filename);
-        menufile.close();
+        METLIBS_LOG_ERROR("QuickMenu Error: defined option without items in file " << qm.filename);
         return false;
       }
     } else if (line[0]=='>'){
-      if (!qm.menuitems.empty()) {
-        if (updateCommandSyntax(qm.menuitems.back().command))
-          updates = true;
-      }
       // new menuitem
-      qm.menuitems.push_back(mi);
-      qm.menuitems[numitems].name= line.substr(1,line.length()-1);
-      qm.menuitems[numitems].command.clear();
-      numitems++;
+      qm.menuitems.push_back(quickMenuItem());
+      qm.menuitems.back().name = line.substr(1, line.length() - 1);
     } else {
       // commands
-      if (numitems>0) {
-        qm.menuitems[numitems-1].command.push_back(line);
+      if (!qm.menuitems.empty()) {
+        qm.menuitems.back().command.push_back(line);
       } else {
-        METLIBS_LOG_ERROR("command line without defined menuitem in file '" << filename << "'");
-        menufile.close();
+        METLIBS_LOG_ERROR("command line without defined menuitem in file '" << qm.filename << "'");
         return false;
       }
     }
   }
-  menufile.close();
-  if (qm.name.empty())
-    qm.name= "Udefinert navn";
-
-  if (!qm.menuitems.empty()) {
-    if (updateCommandSyntax(qm.menuitems.back().command))
-      updates = true;
-  }
-
-  //if old syntax changed, update file
-  if (updates)
-    writeQuickMenu(qm);
-
   return true;
+}
+
+std::string makeQuickMenuName(const std::string& qmfilename)
+{
+  size_t end = qmfilename.find_last_of(".");
+  if (end == std::string::npos)
+    end = qmfilename.size();
+  size_t start = qmfilename.find_last_of("/", end);
+  if (start == std::string::npos || start >= qmfilename.length() - 1)
+    start = 0;
+  else
+    start += 1;
+  return qmfilename.substr(start, end - start);
 }
 
 namespace {
@@ -290,15 +413,15 @@ std::string update1Field(const std::string& in, bool withModel)
 bool splitDifferenceCommandString(std::string& f)
 {
   const size_t p1 = f.find(" ( ", 0);
-  if (p1 == string::npos)
+  if (p1 == std::string::npos)
     return false;
 
   const size_t p2 = f.find(" - ", p1 + 3);
-  if (p2 == string::npos)
+  if (p2 == std::string::npos)
     return false;
 
   const size_t p3 = f.find(" ) ", p2 + 3);
-  if (p3 == string::npos)
+  if (p3 == std::string::npos)
     return false;
 
   const std::string common_start = f.substr(0, p1),
@@ -323,10 +446,8 @@ std::string updateLine(std::string line)
   miutil::replace(line, "test.contour.shading=1", "palettecolours=standard");
   miutil::replace(line, " test.contour.shading=0", "");
 
-  if (miutil::contains(line, "st.nr("))
-    miutil::replace(line, "st.nr", "st.no");
-  else if (miutil::contains(line, "st.nr"))
-    miutil::replace(line, "st.nr","st.no(5)");
+  miutil::replace(line, "St.nr(3)", "st.no");
+  miutil::replace(line, "St.nr(5)", "st.no");
 
   miutil::replace(line, "(74,504)", "(uk)");
   miutil::replace(line, "(74,533)", "(uk)");
@@ -348,12 +469,12 @@ bool updateCommandSyntax(std::vector<std::string>& lines)
 {
   std::vector<std::string> updated;
 
-  static const boost::regex RE_MAP_AREA("(MAP.*) area=([^ ]+)(.*)", boost::regex::icase);
+  static const std::regex RE_MAP_AREA("(MAP.*) area=([^ ]+)(.*)", std::regex::icase);
   for (std::vector<std::string>::iterator it = lines.begin(); it != lines.end(); ++it) {
     std::string uline = updateLine(*it);
 
-    boost::smatch what;
-    if (boost::regex_match(uline, what, RE_MAP_AREA)) {
+    std::smatch what;
+    if (std::regex_match(uline, what, RE_MAP_AREA)) {
       if (updated.empty())
         updated.insert(updated.end(), lines.begin(), it);
       updated.push_back("AREA name=" + what.str(2));
@@ -373,4 +494,56 @@ bool updateCommandSyntax(std::vector<std::string>& lines)
     std::swap(lines, updated);
     return true;
   }
+}
+
+void readQuickMenuLog(std::vector<quickMenu>& qm, const std::vector<std::string>& loglines)
+{
+  quickMenu* q_name = 0;
+  for (const std::string& ll : loglines) {
+    const std::string line = miutil::trimmed(ll);
+    if (line.empty() or line[0] == '#')
+      continue;
+
+    if (diutil::startswith(line, ">name=") || diutil::startswith(line, ">update=")) { // new menu name
+      const std::string name = line.substr(line.find("=") + 1);
+      q_name = 0;
+      for (quickMenu& q : qm) {
+        if (q.name == name) {
+          q_name = &q;
+          break;
+        }
+      }
+    } else if (line[0] == '%') { // dynamic options
+      if (q_name && line.length() > 1) {
+        const std::vector<std::string> key_val = miutil::split(line.substr(1), "=");
+        if (key_val.size() == 2) {
+          const std::string &key = key_val[0], &val = key_val[1];
+          for (quickMenuOption& o : q_name->opt) {
+            if (key == o.key) {
+              o.def = val;
+              break;
+            }
+          }
+        }
+      }
+    } else if (line[0] == '=') {
+      q_name = 0;
+    }
+  }
+}
+
+std::vector<std::string> writeQuickMenuLog(const std::vector<quickMenu>& qm)
+{
+  std::vector<std::string> loglines;
+  for (const quickMenu& q : qm) {
+    if (q.is_history() || q.opt.empty())
+      continue;
+
+    // write defaults for dynamic options
+    loglines.push_back(">name=" + q.name);
+    for (const quickMenuOption& o : q.opt)
+      loglines.push_back("%" + o.key + "=" + o.def);
+    loglines.push_back("=======================");
+  }
+  return loglines;
 }

@@ -1,4 +1,7 @@
 #!/bin/sh
 
 set -e
-exec update-alternatives --remove diana.bin@METNO_SUFFIX@ /usr/bin/diana.bin-@METNO_VERSION@
+update-alternatives --remove diana.bin /usr/bin/diana.bin-@METNO_VERSION@
+update-alternatives --remove bdiana /usr/bin/bdiana-@PVERSION_MAJOR_DOT_MINOR@
+
+#DEBHELPER#

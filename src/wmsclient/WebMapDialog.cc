@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2015 MET Norway
+  Copyright (C) 2015-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -25,66 +25,92 @@
   You should have received a copy of the GNU General Public License
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
- */
+*/
 
 #include "WebMapDialog.h"
 
+#include "WebMapPlotListModel.h"
 #include "WebMapManager.h"
 #include "WebMapPlot.h"
 #include "WebMapService.h"
+
+#include "util/qtComboBoxItemDelegate.h"
+
+#include <puTools/miStringFunctions.h>
 
 #include <QAction>
 #include <QSortFilterProxyModel>
 #include <QStringList>
 #include <QStringListModel>
 
+#include <cassert>
 #include <sstream>
 
-#include "wmsclient/webmap_dialog.ui.h"
+#include "ui_webmap_dialog.h"
 #include "icon_wms_32.xpm"
 
 #define MILOGGER_CATEGORY "diana.WebMapDialog"
 #include <miLogger/miLogging.h>
 
-WebMapPlotListModel::WebMapPlotListModel(QObject* parent )
-  : QAbstractListModel(parent)
+#include "kill.xpm"
+
+namespace {
+const std::string WEBMAP = "WEBMAP";
+const size_t IDX_INVALID = size_t(-1);
+
+const std::string STYLE_ALPHA_SCALE = "style.alpha_scale";
+const std::string STYLE_ALPHA_OFFSET = "style.alpha_offset";
+const std::string STYLE_GREY = "style.grey";
+const std::string STYLE_NAME = "style.name";
+
+// this must match ui->comboPlotOrder
+const std::string plotorders[] = {
+  "background",
+  "shade_background",
+  "shade",
+  "lines_background",
+  "lines"
+};
+const int plotorder_default_idx = 1;
+const size_t N_PLOTORDERS = sizeof(plotorders)/sizeof(plotorders[0]);
+
+class DimensionValuesItemDelegate : public ComboBoxItemDelegate
 {
-  connect(WebMapManager::instance(), SIGNAL(webMapsRemoved()),
-      this, SLOT(onPlotsRemoved()));
-  connect(WebMapManager::instance(), SIGNAL(webMapAdded(int)),
-      this, SLOT(onPlotAdded(int)));
+public:
+  DimensionValuesItemDelegate(WebMapLayer_cx layer, QAbstractItemModel* model, QWidget* parent);
+  void configureEditor(QComboBox* editor, QAbstractItemModel* model, const QModelIndex& index) const override;
+
+private:
+  WebMapLayer_cx layer_;
+};
+
+DimensionValuesItemDelegate::DimensionValuesItemDelegate(WebMapLayer_cx layer, QAbstractItemModel* model, QWidget* parent)
+    : ComboBoxItemDelegate(model, parent)
+    , layer_(layer)
+{
 }
 
-int WebMapPlotListModel::rowCount(const QModelIndex& parent) const
+void DimensionValuesItemDelegate::configureEditor(QComboBox* editor, QAbstractItemModel* model, const QModelIndex& index) const
 {
-  return WebMapManager::instance()->getPlotCount();
-}
-
-QVariant WebMapPlotListModel::data(const QModelIndex& index, int role) const
-{
-  if (role == Qt::DisplayRole) {
-    const int i = index.row();
-    WebMapPlot* plot = WebMapManager::instance()->getPlot(i);
-    QString d = QString::fromStdString(plot->service()->title())
-        + " -- "
-        + QString::fromStdString(plot->title());
-    return d;
+  if (!layer_)
+    return;
+  const int dimIdx = model->data(index, Qt::UserRole).toInt();
+  if (dimIdx >= (int)layer_->countDimensions())
+    return;
+  const auto& dim = layer_->dimension(dimIdx);
+  for (const auto& v : dim.values()) {
+    editor->addItem(QString::fromStdString(v));
   }
-  return QVariant();
 }
 
-void WebMapPlotListModel::onPlotsRemoved()
-{
-  reset();
-}
+} // namespace
 
-void WebMapPlotListModel::onPlotAdded(int idx)
-{
-  Q_EMIT beginInsertRows(QModelIndex(), idx, idx); // FIXME a bit late, plot already added
-  Q_EMIT endInsertRows();
-}
-
-// ========================================================================
+const std::string WEBMAP_SERVICE = "webmap.service";
+const std::string WEBMAP_LAYER = "webmap.layer";
+const std::string WEBMAP_DIM = "webmap.dim";
+const std::string WEBMAP_ZORDER = "webmap.zorder";
+const std::string WEBMAP_TIME_TOLERANCE = "webmap.time_tolerance";
+const std::string WEBMAP_TIME_OFFSET = "webmap.time_offset";
 
 WebMapDialog::WebMapDialog(QWidget *parent, Controller *ctrl)
   : DataDialog(parent, ctrl)
@@ -98,6 +124,9 @@ WebMapDialog::WebMapDialog(QWidget *parent, Controller *ctrl)
 
   setupUi();
   initializeAddServicePage(true);
+
+  if (WebMapManager* wmm = WebMapManager::instance())
+    connect(wmm, &WebMapManager::serviceRefreshFinished, this, &DataDialog::updateTimes);
 }
 
 WebMapDialog::~WebMapDialog()
@@ -144,6 +173,9 @@ void WebMapDialog::setupUi()
       this, SLOT(onAddRestart()));
 
   ui->comboStyleLayer->setModel(new WebMapPlotListModel(this));
+  ui->buttonLayerRemove->setIcon(QPixmap(kill_xpm));
+
+  connect(ui->tableOtherDims, &QTableWidget::itemChanged, this, &WebMapDialog::onModifyDimensionValuesChanged);
 }
 
 void WebMapDialog::initializeAddServicePage(bool forward)
@@ -246,6 +278,7 @@ void WebMapDialog::onServiceRefreshFinished()
   ui->labelPending->setVisible(false);
   ui->listAddLayers->setEnabled(true);
   updateAddLayers();
+  onModifyLayerSelected();
 }
 
 void WebMapDialog::updateAddLayers()
@@ -327,25 +360,277 @@ void WebMapDialog::addSelectedLayer()
   if (!isAddLayerComplete() || !mAddSelectedService || !layer)
     return;
 
-  std::ostringstream add;
-  add << "WEBMAP webmap.service=" << mAddSelectedService->identifier()
-      << " webmap.layer=" << layer->identifier()
-      << " style.alpha_scale=0.75";
-  mOk.push_back(add.str());
+  KVListPlotCommand_p cmd = std::make_shared<KVListPlotCommand>(WEBMAP);
+  cmd->add(WEBMAP_SERVICE, mAddSelectedService->identifier());
+  cmd->add(WEBMAP_LAYER, layer->identifier());
+  cmd->add(STYLE_ALPHA_SCALE, "0.75");
+
+  WebMapPlotListModel* m = static_cast<WebMapPlotListModel*>(ui->comboStyleLayer->model());
+  m->onPlotAddBegin(mOk.size());
+  mOk.push_back(cmd);
+  m->onPlotAddEnd();
+
   Q_EMIT applyData();
 }
 
 void WebMapDialog::onModifyApply()
 {
+  Q_EMIT applyData();
 }
+
+void WebMapDialog::onModifyReset()
+{
+}
+
+namespace {
+WebMapService* findService(const std::string& id)
+{
+  if (WebMapManager* wmm = WebMapManager::instance()) {
+    for (int i = 0; i < wmm->getServiceCount(); ++i) {
+      WebMapService* ws = wmm->getService(i);
+      if (ws->identifier() == id)
+        return ws;
+    }
+  }
+  return nullptr;
+}
+
+WebMapLayer_cx getLayerForCommand(KVListPlotCommand_cp cmd)
+{
+  const size_t idx_service = cmd->find(WEBMAP_SERVICE);
+  const size_t idx_layer = cmd->find(WEBMAP_LAYER);
+  if (idx_service == IDX_INVALID || idx_layer == IDX_INVALID)
+    return nullptr;
+
+  WebMapService* ws = findService(cmd->get(idx_service).value());
+  if (!ws)
+    return nullptr;
+
+  return ws->findLayerByIdentifier(cmd->get(idx_layer).value());
+}
+} // namespace
 
 void WebMapDialog::onModifyLayerSelected()
 {
+  bool enable = false;
+  if (KVListPlotCommand_cp pc = plotCommand(ui->comboStyleLayer->currentIndex())) {
+    enable = true;
+
+    WebMapLayer_cx wl = getLayerForCommand(pc);
+    {
+      ui->comboStyle->clear();
+      const int nStyles = wl ? wl->countStyles() : 0;
+      ui->comboStyle->setEnabled(nStyles > 1);
+      if (nStyles > 0) {
+        for (int i = 0; i < nStyles; ++i) {
+          ui->comboStyle->addItem(QString::fromStdString(wl->style(i)));
+        }
+      }
+    }
+    {
+      const size_t idx_name = pc->find(STYLE_NAME);
+      int c_idx = 0;
+      if (idx_name != IDX_INVALID) {
+        const std::string stylename = pc->get(idx_name).value();
+        c_idx = std::max(ui->comboStyle->findText(QString::fromStdString(stylename)), 0); // findText returns -1 if not found
+      }
+      ui->comboStyle->setCurrentIndex(c_idx);
+    }
+    { const size_t idx_grey = pc->find(STYLE_GREY);
+      bool grey = (idx_grey != IDX_INVALID) ? pc->get(idx_grey).toBool() : false;
+      ui->checkGrey->setChecked(grey);
+    }
+    { const size_t idx_as = pc->find(STYLE_ALPHA_SCALE);
+      float alpha_scale = (idx_as != IDX_INVALID) ? pc->get(idx_as).toFloat() : 0.75f;
+      ui->spinAlphaScale->setValue(alpha_scale);
+    }
+    { const size_t idx_ao = pc->find(STYLE_ALPHA_OFFSET);
+      float alpha_offset = (idx_ao != IDX_INVALID) ? pc->get(idx_ao).toFloat() : 0;
+      ui->spinAlphaOffset->setValue(alpha_offset);
+    }
+    { const size_t idx_tt = pc->find(WEBMAP_TIME_TOLERANCE);
+      int time_tolerance_sec = (idx_tt != IDX_INVALID) ? pc->get(idx_tt).toInt() : -1;
+      ui->spinTimeTolerance->setValue(time_tolerance_sec);
+    }
+    { const size_t idx_to = pc->find(WEBMAP_TIME_OFFSET);
+      int time_offset_sec = (idx_to != IDX_INVALID) ? pc->get(idx_to).toInt() : 0;
+      ui->spinTimeOffset->setValue(time_offset_sec);
+    }
+    { const size_t idx_po = pc->find(WEBMAP_ZORDER);
+      int po = plotorder_default_idx;
+      const std::string& pot = (idx_po != IDX_INVALID) ? pc->get(idx_po).value() : plotorders[po];
+      for (size_t i=0; i < N_PLOTORDERS; ++i) {
+        if (plotorders[i] == pot) {
+          po = i;
+          break;
+        }
+      }
+      ui->comboPlotOrder->setCurrentIndex(po);
+    }
+    {
+      ui->tableOtherDims->setEditTriggers(QAbstractItemView::AllEditTriggers);
+      ui->tableOtherDims->clear();
+      const int nDimensions = wl ? wl->countDimensions() : 0;
+      ui->tableOtherDims->setEnabled(nDimensions > 0);
+      if (wl) {
+        std::map<std::string, std::string> dimValues;
+        for (const auto& kv : pc->all()) {
+          if (kv.key() == WEBMAP_DIM) {
+            const std::vector<std::string> dnv = miutil::split(kv.value(), 1, "=");
+            if (dnv.size() == 2)
+              dimValues[dnv[0]] = dnv[1];
+          }
+        }
+
+        ui->tableOtherDims->setRowCount(0);
+        ui->tableOtherDims->setColumnCount(2);
+        for (int i = 0; i < nDimensions; ++i) {
+          const auto& wd = wl->dimension(i);
+          if (wd.isTime() || wd.values().empty())
+            continue;
+
+          const std::string& dim = !wd.title().empty() ? wd.identifier() : wd.identifier();
+          const auto itV = dimValues.find(dim);
+          const std::string& val = (itV != dimValues.end()) ? itV->second : wd.defaultValue();
+
+          QTableWidgetItem* itemDim = new QTableWidgetItem(QString::fromStdString(dim));
+          itemDim->setFlags(Qt::ItemIsEnabled);
+          QTableWidgetItem* itemVal = new QTableWidgetItem(QString::fromStdString(val));
+          itemVal->setData(Qt::UserRole, i);
+          itemVal->setData(Qt::UserRole + 1, QString::fromStdString(wd.identifier()));
+
+          const int r = ui->tableOtherDims->rowCount();
+          ui->tableOtherDims->setRowCount(r + 1);
+          ui->tableOtherDims->setItem(r, 0, itemDim);
+          ui->tableOtherDims->setItem(r, 1, itemVal);
+        }
+        ui->tableOtherDims->setItemDelegateForColumn(1, new DimensionValuesItemDelegate(wl, ui->tableOtherDims->model(), ui->tableOtherDims));
+      }
+    }
+  }
+
+  ui->buttonModifyApply->setEnabled(enable);
+  ui->buttonLayerRemove->setEnabled(enable);
+
+  ui->checkGrey->setEnabled(enable);
+  ui->spinAlphaScale->setEnabled(enable);
+  ui->spinAlphaOffset->setEnabled(enable);
+  ui->comboPlotOrder->setEnabled(enable);
+  ui->spinTimeOffset->setEnabled(enable);
+  ui->spinTimeTolerance->setEnabled(enable);
+}
+
+void WebMapDialog::onModifyLayerRemove()
+{
+  METLIBS_LOG_SCOPE();
+  WebMapPlotListModel* m = static_cast<WebMapPlotListModel*>(ui->comboStyleLayer->model());
+  m->onPlotsRemoveBegin();
+  mOk.erase(mOk.begin() + ui->comboStyleLayer->currentIndex());
+  m->onPlotsRemoveEnd();
+
+  Q_EMIT applyData();
+}
+
+void WebMapDialog::onModifyStyleChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(STYLE_NAME, ui->comboStyle->currentText().toStdString()));
+}
+
+void WebMapDialog::onModifyGreyToggled()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(STYLE_GREY, ui->checkGrey->isChecked()));
+}
+
+void WebMapDialog::onModifyAlphaScaleChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(STYLE_ALPHA_SCALE, (float)ui->spinAlphaScale->value()));
+}
+
+void WebMapDialog::onModifyAlphaOffsetChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(STYLE_ALPHA_OFFSET, (float)ui->spinAlphaOffset->value()));
+}
+
+void WebMapDialog::onModifyPlotOrderChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(WEBMAP_ZORDER, plotorders[ui->comboPlotOrder->currentIndex()]));
+}
+
+void WebMapDialog::onModifyTimeToleranceChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(WEBMAP_TIME_TOLERANCE, ui->spinTimeTolerance->value()));
+}
+
+void WebMapDialog::onModifyTimeOffsetChanged()
+{
+  METLIBS_LOG_SCOPE();
+  replaceCommandKV(miutil::kv(WEBMAP_TIME_OFFSET, ui->spinTimeOffset->value()));
+}
+
+void WebMapDialog::onModifyDimensionValuesChanged()
+{
+  METLIBS_LOG_SCOPE();
+  const int idx = ui->comboStyleLayer->currentIndex();
+  if (KVListPlotCommand_cp pc = plotCommand(idx)) {
+    WebMapLayer_cx wl = getLayerForCommand(pc);
+
+    KVListPlotCommand_p pcm = std::make_shared<KVListPlotCommand>(WEBMAP);
+    for (const miutil::KeyValue& kv : pc->all()) {
+      if (kv.key() != WEBMAP_DIM) {
+        pcm->add(kv);
+      }
+    }
+    // time dimension is not in ui->tableOtherDims
+    const auto mdl = ui->tableOtherDims->model();
+    for (int r = 0; r < ui->tableOtherDims->rowCount(); ++r) {
+      const QModelIndex midx = mdl->index(r, 1);
+      const int didx = mdl->data(midx, Qt::UserRole).toInt();                             // dimension index
+      const std::string dval = mdl->data(midx, Qt::DisplayRole).toString().toStdString(); // dimension value
+      const std::string val = wl->dimension(didx).identifier() + "=" + dval;
+      pcm->add(miutil::kv(WEBMAP_DIM, val));
+    }
+    mOk[idx] = pcm;
+  }
+}
+
+void WebMapDialog::replaceCommandKV(const miutil::KeyValue& kv)
+{
+  replaceCommandKV(kv, ui->comboStyleLayer->currentIndex());
+}
+
+void WebMapDialog::replaceCommandKV(const miutil::KeyValue& kvnew, size_t idx)
+{
+  METLIBS_LOG_SCOPE(LOGVAL(kvnew));
+  if (KVListPlotCommand_cp pc = plotCommand(idx)) {
+    KVListPlotCommand_p pcm = std::make_shared<KVListPlotCommand>(WEBMAP);
+    bool replaced = false;
+    for (const miutil::KeyValue& kv : pc->all()) {
+      if (kv.key() == kvnew.key()) {
+        if (!replaced)
+          pcm->add(kvnew);
+        replaced = true;
+       } else {
+        pcm->add(kv);
+      }
+    }
+    if (!replaced)
+      pcm->add(kvnew);
+
+    METLIBS_LOG_DEBUG(LOGVAL(pcm->all()));
+
+    // TODO update model
+    mOk[idx] = pcm;
+  }
 }
 
 std::string WebMapDialog::name() const
 {
-  static const std::string WEBMAP = "WEBMAP";
   return WEBMAP;
 }
 
@@ -353,18 +638,37 @@ void WebMapDialog::updateDialog()
 {
 }
 
-std::vector<std::string> WebMapDialog::getOKString()
+PlotCommand_cpv WebMapDialog::getOKString()
 {
   METLIBS_LOG_SCOPE(LOGVAL(mOk.size()));
   return mOk;
 }
 
-void WebMapDialog::putOKString(const std::vector<std::string>& ok)
+void WebMapDialog::putOKString(const PlotCommand_cpv& ok)
 {
   METLIBS_LOG_SCOPE(LOGVAL(ok.size()));
+
+  const int ci = ui->comboStyleLayer->currentIndex();
+
+  WebMapPlotListModel* m = static_cast<WebMapPlotListModel*>(ui->comboStyleLayer->model());
+  m->onPlotsRemoveBegin();
   mOk = ok;
+  m->onPlotsRemoveEnd();
+
+  if (!mOk.empty())
+    ui->comboStyleLayer->setCurrentIndex(std::max(std::min(ci, (int)mOk.size()-1), 0));
+}
+
+KVListPlotCommand_cp WebMapDialog::plotCommand(size_t idx) const
+{
+  if (idx < mOk.size())
+    return std::dynamic_pointer_cast<const KVListPlotCommand>(mOk[idx]);
+  else
+    return KVListPlotCommand_cp();
 }
 
 void WebMapDialog::updateTimes()
 {
+  if (WebMapManager* wmm = WebMapManager::instance())
+    emitTimes(wmm->getTimes(), false);
 }

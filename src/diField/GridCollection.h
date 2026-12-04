@@ -5,7 +5,7 @@
  *      Author: audunc
  */
 /*
- Copyright (C) 2013 met.no
+ Copyright (C) 2013-2020 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -33,14 +33,18 @@
 #define GRIDCOLLECTION_H_
 
 #include "GridInventoryTypes.h"
-#include "GridIO.h"
+#include "VcrossData.h"
+#include "diCommonFieldTypes.h"
+#include "diGridConverter.h"
+#include "diField/diFieldFwd.h"
+
 #include <puTools/miTime.h>
-#include <boost/shared_array.hpp>
+
 #include <string>
 #include <vector>
 
+class GridIOBase;
 class GridIOsetup;
-class Field;
 
 class GridCollection {
 public:
@@ -69,13 +73,7 @@ public:
    * @param reftime, reference time to make inventory for. Use empty string for none
    * @return status
    */
-  bool makeInventory(const std::string& refTime, bool updateSourceList=false);
-
-  /**
-   * check if any sources has changed
-   * @return status
-   */
-  bool sourcesChanged();
+  bool makeInventory(const std::string& refTime);
 
   /**
    * Check inventory
@@ -86,50 +84,6 @@ public:
     return ((refTime.empty() && inventoryOK.size()) || (inventoryOK.count(refTime) && inventoryOK[refTime]));
   }
 
-  /**
-   * Get the combined inventory
-   * @return the collection inventory
-   */
-  const gridinventory::Inventory & getInventory() const
-  {
-    return inventory;
-  }
-
-  /**
-   * Get the combined inventory including calculated parameters
-   * @return the expanded collection inventory
-   */
-  const gridinventory::Inventory & getExpandedInventory() const
-  {
-    return expanded_inventory;
-  }
-
-  /**
-   * Set the combined inventory including calculated parameters
-   * @return the expanded collection inventory
-   */
-  void setExpandedInventory(gridinventory::Inventory exp_inv)
-  {
-    expanded_inventory = exp_inv;
-  }
-
-  /**
-   * Get the individual inventories
-   * @return list of inventories
-   */
-  std::vector<gridinventory::Inventory> getInventories() const;
-
-  /**
-   * Set reference time limits
-   * @param min
-   * @param max
-   */
-  void setReferencetimeLimits(const std::string& min,
-      const std::string& max)
-  {
-    limit_min = min;
-    limit_max = max;
-  }
 
   /**
    * Get the reference times for a specific model
@@ -137,30 +91,70 @@ public:
    */
   std::set<std::string> getReferenceTimes() const;
 
-  bool useTimeFromFilename() const
-  {
-    return timeFromFilename;
-  }
-
-  std::set<miutil::miTime>  getTimesFromFilename() const
-  {
-    return timesFromFilename;
-  }
-
   /**
    * Get the Grid for a specific model
    * @return gridinventory::Grid
    */
   gridinventory::Grid getGrids() const;
 
+  diutil::Values_p getVariable(const std::string& reftime, const std::string& paramname);
+
+  std::set<miutil::miTime> getTimes(const std::string& reftime, const std::string& paramname);
+
+  bool putData(const std::string& reftime, const std::string& paramname, const std::string& level, const miutil::miTime& time, const std::string& run,
+               const std::string& unit, const std::string& output_time, const Field_cp field);
+
   /**
-   *
-   * @return name of collection
+   * Updates the information held about the data sources.
    */
-  std::string getName() const
-  {
-    return collectionname;
-  }
+  bool updateSources();
+
+  bool standardname2variablename(const std::string& reftime, const std::string& standard_name, std::string& variable_name);
+
+  std::map<std::string, std::string> getGlobalAttributes(const std::string& refTime);
+
+  const std::map<std::string, FieldPlotInfo>& getFieldPlotInfo(const std::string& refTime);
+
+  Field_p getField(const FieldRequest& fieldrequest);
+
+private:
+  static GridConverter gc;
+
+  std::set<miutil::miTime> timesFromFilename;
+  /// name of collection
+  std::string collectionname;
+  /// source type
+  std::string sourcetype;
+  /// options to GridIO
+  std::vector<std::string> formats;
+  std::vector<std::string> configs;
+  std::vector<std::string> options;
+  /// unpacked sources
+  std::vector<std::string> rawsources;
+  std::vector<std::string> sources_with_wildcards;
+  std::set<std::string> sources;
+  /// use time from filename
+  bool timeFromFilename;
+  /// the setup class
+  GridIOsetup* gridsetup;
+  /// inventory made, and ok
+  std::map<std::string, bool> inventoryOK;
+  /// No complete inventory, only reftimes from filename
+  std::set<std::string> refTimes;
+  /// the combined inventory
+  gridinventory::Inventory inventory;
+  /// the combined inventory with computed parameters
+  gridinventory::ReftimeInventory computed_inventory;
+  /// plot information for each reference time
+  std::map<std::string, std::map<std::string, FieldPlotInfo>> reftime_fieldplotinfo_;
+  /// the actual data-containers - list of GridIO objects
+  typedef std::vector<GridIOBase*> gridsources_t;
+  gridsources_t gridsources;
+  std::map<miutil::miTime, GridIOBase*> gridsourcesTimeMap;
+
+  bool useTimeFromFilename() const { return timeFromFilename; }
+
+  const std::set<miutil::miTime>& getTimesFromFilename() const { return timesFromFilename; }
 
   /**
    * Check if data exists
@@ -179,15 +173,9 @@ public:
    * @param return actualtime, may differ from time if time_tolerance != 0
    * @return true/false
    */
- bool dataExists(const std::string& reftime, const std::string& paramname,
-      const std::string& zaxis, const std::string& taxis,
-      const std::string& extraaxis, const std::string& version,
-      const std::string& level, const miutil::miTime& time,
-      const std::string& elevel, const int & time_tolerance,
-      gridinventory::GridParameter & param);
+  const gridinventory::GridParameter* dataExists(const std::string& reftime, const std::string& paramname);
 
-
-   /**
+  /**
    * Get data slice
    * @param reftime
    * @param paramname
@@ -203,89 +191,39 @@ public:
    * @param return actualtime, may differ from time if time_tolerance != 0
    * @return field pointer
    */
-  Field * getData(const std::string& reftime,
-      const std::string& paramname,
-      const std::string& zaxis, const std::string& taxis,
-      const std::string& extraaxis, const std::string& version,
-      const std::string& level, const miutil::miTime& time,
-      const std::string& elevel, const std::string& unit,
-      const int & time_tolerance);
+  Field_p getData(const std::string& reftime, const std::string& paramname, const std::string& zaxis, const std::string& taxis, const std::string& extraaxis,
+                  const std::string& level, const miutil::miTime& time, const std::string& elevel, const int& time_tolerance);
 
-  vcross::Values_p  getVariable(const std::string& reftime, const std::string& paramname);
-
-  bool putData(const std::string& reftime,
-      const std::string& paramname,
-      const std::string& zaxis, const std::string& taxis,
-      const std::string& runaxis, const std::string& version,
-      const std::string& level, const miutil::miTime& time,
-      const std::string& run, const std::string& unit,
-      const std::string& output_time,
-      const int & time_tolerance, const Field* field);
-
+  std::map<std::string, FieldPlotInfo> buildFieldPlotInfo(const std::string& refTime);
 
   /**
-   * Get a list of raw sources.
-   * @return vector of strings
+   * check if any sources has changed
+   * @return status
    */
-  const std::vector<std::string>& getRawSources() const
-    { return rawsources; }
-
-  /**
-   * Updates the information held about the data sources.
-   */
-  void updateSources();
-
-protected:
-  std::set<miutil::miTime> timesFromFilename;
-  /// name of collection
-  std::string collectionname;
-  /// source type
-  std::string sourcetype;
-  /// options to GridIO
-  std::vector<std::string> formats;
-  std::vector<std::string> configs;
-  std::vector<std::string> options;
-  /// unpacked sources
-  std::vector<std::string> rawsources;
-  std::vector<std::string> sources_with_wildcards;
-  std::set<std::string> sources;
-  /// use time from filename
-  bool timeFromFilename;
-  /// the setup class
-  GridIOsetup * gridsetup;
-  /// inventory made, and ok
-  std::map< std::string, bool > inventoryOK;
-  /// lower limit on reference times
-  std::string limit_min;
-  /// upper limit on reference times
-  std::string limit_max;
-  /// No complete inventory, only reftimes from filename
-  std::set<std::string> refTimes;
-  /// the combined inventory
-  gridinventory::Inventory inventory;
-  /// the combined inventory with computed parameters
-  gridinventory::Inventory expanded_inventory;
-  /// the actual data-containers - list of GridIO objects
-  typedef std::vector<GridIO*> gridsources_t;
-  gridsources_t gridsources;
-  std::map<miutil::miTime,GridIO*> gridsourcesTimeMap;
+  bool sourcesChanged();
 
   /// unpack the raw sources and make one or more GridIO instances
   bool makeGridIOinstances();
   /// clear the gridsources vector
   void clearGridSources();
-  /// update the gridsources vector
-  void updateGridSources();
-/// check if data exists in inventory, using GridParameterKey
-  bool dataExists_gridParameter(const gridinventory::Inventory& inv,
-      const std::string& reftime,
-      const gridinventory::GridParameterKey& parkey, const std::string& level,
-      const miutil::miTime& time, const std::string& elevel,
-      const int & time_tolerance, gridinventory::GridParameter & param,
-      miutil::miTime & actualtime);
-  bool dataExists_variable(const gridinventory::Inventory& inv,
-      const std::string& reftime, const std::string paramname);
 
+  std::set<miutil::miTime> getTimesFromIO(const std::string& reftime, const std::string& paramname);
+  std::set<miutil::miTime> getTimesFromCompute(const std::string& reftime, const std::string& paramname);
+
+  //! find nearest time within time tolerance
+  /*!
+   * \param time time to search for
+   * \param time_tolerance tolerance in minutes
+   * \param actualtime found time, changed only if returning true
+   * \return true if time was found within time_tolerance
+   */
+  bool getActualTime(const std::string& reftime, const std::string& paramname, const miutil::miTime& time, int time_tolerance, miutil::miTime& actualtime);
+
+  const gridinventory::GridParameter* dataExists_reftime(const gridinventory::ReftimeInventory& reftimInv, const std::string& paramname);
+  void addComputedParameters();
+  bool getAllFields_timeInterval(Field_pv& vfield, FieldRequest fieldrequest, int fch, bool accumulate_flux);
+  bool getAllFields(Field_pv& vfield, FieldRequest fieldrequest, const std::vector<float>& constants);
+  static bool multiplyFieldByTimeStep(Field_p f, float sec_diff);
 };
 
 #endif /* GRIDCOLLECTION_H_ */

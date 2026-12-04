@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -32,46 +30,77 @@
 #ifndef EDITITEMSTOOLBAR_H
 #define EDITITEMSTOOLBAR_H
 
+#include <QStyledItemDelegate>
 #include <QToolBar>
 
-class QComboBox;
+class QListBox;
+class QListWidget;
+class QListWidgetItem;
+class QToolButton;
+class QDockWidget;
 
 namespace EditItems {
+
+class CompositeDelegate : public QStyledItemDelegate
+{
+public:
+  CompositeDelegate(QObject *parent = 0);
+  ~CompositeDelegate();
+
+  virtual void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const;
+  virtual QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const;
+};
 
 class ToolBar : public QToolBar
 {
   Q_OBJECT
-public:
-  static ToolBar *instance();
 
-public slots:
+public:
+  static ToolBar *instance(QWidget * parent);
+  void setVisible(bool visible) override;
+
+public Q_SLOTS:
   void setSelectAction();
   void setCreatePolyLineAction(const QString &);
-  void setPolyLineType(int index);
+  void setPolyLineType(QListWidgetItem *item);
   void setCreateSymbolAction(const QString &type);
-  void setSymbolType(int index);
-  void setTextType(int index);
-  void setCompositeType(int index);
+  void setSymbolType(QListWidgetItem *item);
+  void setTextType(QListWidgetItem *item);
+  void setCompositeType(QListWidgetItem *item);
+
+  void addSymbol(const QString &section, const QString &name);
+  void addSymbols(const QString &section, const QStringList &names);
+
+private Q_SLOTS:
+  void showComposites();
+  void showPolyLines();
+  void showSymbols();
+  void showTexts();
+  void show_hide_all();
 
 private:
   ToolBar(QWidget * = 0);
   static ToolBar *self_; // singleton instance pointer
-
+  QWidget * parent_;
   QAction *selectAction_;
   QAction *polyLineAction_;
-  QComboBox *polyLineCombo_;
+  QDockWidget * polyLineWidget;
+  QListWidget *polyLineList_;
+  
   QAction *symbolAction_;
-  QComboBox *symbolCombo_;
+  QDockWidget * symbolWidget;
+  QListWidget *symbolList_;
+  
   QAction *textAction_;
-  QComboBox *textCombo_;
+  QDockWidget * textWidget;
+  QListWidget *textList_;
+
   QAction *compositeAction_;
-  QComboBox *compositeCombo_;
+  CompositeDelegate *compositeDelegate_;
+  QDockWidget *compositeWidget_;
+  QListWidget *compositeView;
 
-  void showEvent(QShowEvent *);
-  void hideEvent(QHideEvent *);
-
-signals:
-  void visible(bool);
+  QStringList sections_;
 };
 
 } // namespace

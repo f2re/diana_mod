@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -28,24 +28,23 @@
  */
 //#define DEBUGPRINT
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diEditObjects.h"
+#include "diWeatherArea.h"
 #include "diWeatherFront.h"
 #include "diWeatherSymbol.h"
-#include "diWeatherArea.h"
-#include <math.h>
+#include "util/string_util.h"
+
+#include <cmath>
 
 #define MILOGGER_CATEGORY "diana.EditObjects"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
-map<int,object_modes> EditObjects::objectModes;
-map<int,combine_modes> EditObjects::combineModes;
+std::map<int, object_modes> EditObjects::objectModes;
+std::map<int, combine_modes> EditObjects::combineModes;
 
 EditObjects::EditObjects()
 {
@@ -73,12 +72,11 @@ void EditObjects::init()
   clear();
 }
 
-void EditObjects::defineModes(map<int,object_modes> objModes,
-    map<int,combine_modes> combModes){
+void EditObjects::defineModes(std::map<int, object_modes> objModes, std::map<int, combine_modes> combModes)
+{
   objectModes=objModes;
   combineModes=combModes;
 }
-
 
 void EditObjects::setEditMode(const mapMode mmode, const int emode, const std::string etool)
 {
@@ -148,7 +146,7 @@ bool EditObjects::editResumeDrawing(const float x, const float y)
 
   //resumeDrawing of marked front or insert point
 
-  vector <ObjectPlot*>::iterator p = objects.begin();
+  std::vector<ObjectPlot*>::iterator p = objects.begin();
   while (p!=objects.end()) {
     ObjectPlot * pobject = *p;
     if( pobject->ismarkAllPoints()){
@@ -179,7 +177,7 @@ bool EditObjects::editDeleteMarkedPoints()
 
   if (mapmode==draw_mode){
 
-    vector <ObjectPlot*>::iterator p1 = objects.begin();
+    std::vector<ObjectPlot*>::iterator p1 = objects.begin();
     while (p1!=objects.end()){
       ObjectPlot * pobject = *p1;
       if (pobject->deleteMarkPoints() &&  pobject->isEmpty()){
@@ -193,7 +191,7 @@ bool EditObjects::editDeleteMarkedPoints()
     checkJoinPoints();
 
   } else if (mapmode == combine_mode){
-    vector <ObjectPlot*>::iterator q1 = objects.begin();
+    std::vector<ObjectPlot*>::iterator q1 = objects.begin();
     while (q1!=objects.end()){
       ObjectPlot * qobject = *q1;
       //not allowed to remove the whole border
@@ -273,7 +271,7 @@ bool EditObjects::editMergeFronts(bool mergeAll)
   METLIBS_LOG_SCOPE(LOGVAL(mergeAll));
 
   bool frontsChanged= false;
-  vector <ObjectPlot*>::iterator p = objects.begin();
+  std::vector<ObjectPlot*>::iterator p = objects.begin();
   int pcount=0;//for undo
   for (;p!=objects.end();p++){
     ObjectPlot * pfront = *p;
@@ -284,7 +282,7 @@ bool EditObjects::editMergeFronts(bool mergeAll)
       yend[0] = pfront->getXY(0).y();
       xend[1] = pfront->getXY(end).x();
       yend[1] = pfront->getXY(end).y();
-      vector <ObjectPlot*>::iterator q = objects.begin();
+      std::vector<ObjectPlot*>::iterator q = objects.begin();
       int qcount=0; //for undo
       while (q!=objects.end()){
         bool merged = false;
@@ -360,7 +358,7 @@ bool EditObjects::editJoinFronts(bool joinAll,bool movePoints,bool joinOnLine)
 
   METLIBS_LOG_SCOPE(LOGVAL(joinAll) << LOGVAL(movePoints) << LOGVAL(joinOnLine));
 
-  vector <ObjectPlot*>::iterator p = objects.begin();
+  std::vector<ObjectPlot*>::iterator p = objects.begin();
   for (;p!=objects.end();p++){
     ObjectPlot * pfront = *p;
     if (pfront->oktoJoin(joinAll)){
@@ -371,7 +369,7 @@ bool EditObjects::editJoinFronts(bool joinAll,bool movePoints,bool joinOnLine)
       yend[0] = pfront->getXY(0).y();
       xend[1] = pfront->getXY(end).x();
       yend[1] = pfront->getXY(end).y();
-      vector <ObjectPlot*>::iterator q = objects.begin();
+      std::vector<ObjectPlot*>::iterator q = objects.begin();
       for (;q!=objects.end();q++){
         ObjectPlot * qfront = *q;
         if (pfront !=qfront && qfront->oktoJoin(true)){
@@ -397,7 +395,7 @@ bool EditObjects::editJoinFronts(bool joinAll,bool movePoints,bool joinOnLine)
       }
       if (joinOnLine && !(endPointJoined[0] && endPointJoined[1])){
         //if no end/join points close to front join on line
-        vector <ObjectPlot*>::iterator q = objects.begin();
+        std::vector<ObjectPlot*>::iterator q = objects.begin();
         for (;q!=objects.end();q++){
           ObjectPlot * qfront = *q;
           if (pfront !=qfront && qfront->oktoJoin(true)){
@@ -486,7 +484,7 @@ void EditObjects::editCopyObjects()
     }
   }
   copyObjects.setArea(itsArea);
-  copyObjects.changeProjection(geoArea);
+  copyObjects.switchProjection(getGeoArea());
 }
 
 
@@ -499,7 +497,7 @@ void EditObjects::editPasteObjects()
 
   if (csize){
     unmarkAllPoints();
-    copyObjects.changeProjection(itsArea);
+    copyObjects.switchProjection(itsArea);
     diffx=newx-copyObjects.xcopy;
     diffy=newy-copyObjects.ycopy;
     // AC: changed offset-check to absolute values
@@ -564,7 +562,7 @@ bool EditObjects::editChangeObjectType(int val)
 bool EditObjects::editSplitFront(const float x, const float y)
 {
   bool ok=false;
-  vector <ObjectPlot*>::iterator p = objects.begin();
+  std::vector<ObjectPlot*>::iterator p = objects.begin();
   while (p!= objects.end()){
     ObjectPlot * pobject = *p;
     if( pobject->ismarkAllPoints()){
@@ -679,7 +677,6 @@ bool EditObjects::editCheckPosition(const float x, const float y)
         pfront->unmarkAllPoints();
       if (pfront->getMarkedChanged()) changed=true ;
     }
-    if (foundJoined) found = true;
   }
 
   return changed;
@@ -688,11 +685,10 @@ bool EditObjects::editCheckPosition(const float x, const float y)
 bool EditObjects::editIncreaseSize(float val)
 {
   bool doCombine=false;
-  int edsize = objects.size();
-  for (int i = 0; i< edsize;i++){
-    if (objects[i]->ismarkAllPoints()){
-      objects[i]->increaseSize(val);
-      if (objects[i]->objectIs(Border))
+  for (ObjectPlot* op : objects) {
+    if (op->ismarkAllPoints()) {
+      op->increaseSize(val);
+      if (op->objectIs(Border))
         doCombine= true;
     }
   }
@@ -702,10 +698,9 @@ bool EditObjects::editIncreaseSize(float val)
 void EditObjects::editRotateObjects(float val)
 {
   //only rotates complex objects !!!
-  int edsize = objects.size();
-  for (int i = 0; i< edsize;i++){
-    if (objects[i]->isComplex() && objects[i]->ismarkAllPoints()){
-      objects[i]->rotateObject(val);
+  for (ObjectPlot* op : objects) {
+    if (op->isComplex() && op->ismarkAllPoints()) {
+      op->rotateObject(val);
     }
   }
 }
@@ -713,49 +708,41 @@ void EditObjects::editRotateObjects(float val)
 
 void EditObjects::editHideBox()
 {
-  int edsize = objects.size();
-  for (int i = 0; i< edsize;i++){
-    if (objects[i]->isComplex() && objects[i]->ismarkAllPoints()){
-      objects[i]->hideBox();
+  for (ObjectPlot* op : objects) {
+    if (op->isComplex() && op->ismarkAllPoints()) {
+      op->hideBox();
     }
   }
 }
 
 void EditObjects::editDefaultSize()
 {
-  int edsize = objects.size();
-  for (int i =0; i< edsize;i++){
-    if (objects[i]->ismarkAllPoints()){
-      objects[i]->setDefaultSize();
+  for (ObjectPlot* op : objects) {
+    if (op->ismarkAllPoints()) {
+      op->setDefaultSize();
     }
   }
 }
 
 void EditObjects::editDefaultSizeAll()
 {
-  int edsize = objects.size();
-  for (int i =0; i< edsize;i++){
-    objects[i]->setDefaultSize();
+  for (ObjectPlot* op : objects) {
+    op->setDefaultSize();
   }
 }
-
 
 void EditObjects::editHideAll()
 {
-  int edsize = objects.size();
-  for (int i =0; i< edsize;i++){
-    objects[i]->setVisible(false);
-    objects[i]->unmarkAllPoints();
+  for (ObjectPlot* op : objects) {
+    op->setVisible(false);
+    op->unmarkAllPoints();
   }
-
 }
-
 
 void EditObjects::editUnHideAll()
 {
-  int edsize = objects.size();
-  for (int i =0; i< edsize;i++){
-    objects[i]->setVisible(true);
+  for (ObjectPlot* op : objects) {
+    op->setVisible(true);
   }
 }
 
@@ -763,10 +750,9 @@ void EditObjects::editHideCombineObjects(std::string region)
 {
   METLIBS_LOG_SCOPE(LOGVAL(region));
 
-  int edsize = objects.size();
-  for (int i =0; i< edsize;i++){
-    if(objects[i]->getRegion() != region)
-      objects[i]->setVisible(false);
+  for (ObjectPlot* op : objects) {
+    if (op->getRegion() != region)
+      op->setVisible(false);
   }
 }
 
@@ -777,10 +763,9 @@ void EditObjects::editHideCombineObjects(int ir)
 
   std::string region = WeatherSymbol::getAllRegions(ir);
   if (!region.empty()){
-    int edsize = objects.size();
-    for (int i =0; i< edsize;i++){
-      if(objects[i]->getRegion() != region)
-        objects[i]->setVisible(false);
+    for (ObjectPlot* op : objects) {
+      if (op->getRegion() != region)
+        op->setVisible(false);
     }
   }
 }
@@ -809,9 +794,8 @@ void EditObjects::setAllPassive()
   METLIBS_LOG_SCOPE();
 
   //Sets current status of the objects to passive
-  int edsize=objects.size();
-  for (int i=0; i< edsize;i++){
-    objects[i]->setState(ObjectPlot::passive);
+  for (ObjectPlot* op : objects) {
+    op->setState(ObjectPlot::passive);
   }
   createobject= false;
   inDrawing=false;
@@ -821,7 +805,7 @@ void EditObjects::setAllPassive()
 void EditObjects::cleanUp()
 {
   //remove any front with only one point
-  vector <ObjectPlot*>::iterator p1 = objects.begin();
+  std::vector<ObjectPlot*>::iterator p1 = objects.begin();
   while (p1!=objects.end()){
     ObjectPlot * pobject = *p1;
     if(pobject->objectIs(wFront) && pobject->isSinglePoint()){
@@ -862,12 +846,9 @@ void EditObjects::checkJoinPoints()
 void EditObjects::changeDefaultSize()
 {
   //set symbol default size to size of last read object !
-  vector <ObjectPlot*>::iterator p = objects.begin();
-  while (p!=objects.end()){
-    ObjectPlot * pobject = *p;
-    if (pobject->objectIs(wSymbol))
-      pobject->changeDefaultSize();
-    p++;
+  for (ObjectPlot* op : objects) {
+    if (op->objectIs(wSymbol))
+      op->changeDefaultSize();
   }
 }
 
@@ -1048,13 +1029,15 @@ bool EditObjects::saveCurrentFronts(operation iop, UndoFront * undo)
     break;
   case IncreaseSize:
     for (int i =0; i < edsize; i++) {
-      if (objects[i]->ismarkSomePoint()){
-        if (!objects[i]->objectIs(wSymbol)) continue;
+      ObjectPlot* op = objects[i];
+      if (op->ismarkSomePoint()) {
+        if (!op->objectIs(wSymbol))
+          continue;
         // now check if previous operation was IncreaseSize and the
         //same symbols were affected
         bool saveThis = true;
         if (undoCurrent->iop == IncreaseSize){
-          vector<saveObject>::iterator p2 = undoCurrent->saveobjects.begin();
+          std::vector<saveObject>::iterator p2 = undoCurrent->saveobjects.begin();
           while (p2!=undoCurrent->saveobjects.end()){
             if (p2->place ==i){
               saveThis = false;
@@ -1063,9 +1046,9 @@ bool EditObjects::saveCurrentFronts(operation iop, UndoFront * undo)
             p2++;
           }
         }
-        ObjectPlot * pold = objects[i];
-        undo->undoAdd(Replace,pold,i);
-        if (saveThis) frontsChanged = true;
+        undo->undoAdd(Replace, op, i);
+        if (saveThis)
+          frontsChanged = true;
       }
     }
     break;
@@ -1129,7 +1112,7 @@ bool EditObjects::saveCurrentFronts(operation iop, UndoFront * undo)
         //same symbols were affected
         bool saveThis = true;
         if (undoCurrent->iop == RotateObjects){
-          vector<saveObject>::iterator p2 = undoCurrent->saveobjects.begin();
+          std::vector<saveObject>::iterator p2 = undoCurrent->saveobjects.begin();
           while (p2!=undoCurrent->saveobjects.end()){
             if (p2->place ==i){
               saveThis = false;
@@ -1257,11 +1240,11 @@ bool EditObjects::changeCurrentFronts()
 
   //reads the current undoBuffer, and updates fronts
   const Area oldarea= itsArea;
-  changeProjection(undoCurrent->oldArea);
-  vector<saveObject>::iterator p1 = undoCurrent->saveobjects.begin();
+  switchProjection(undoCurrent->oldArea);
+  std::vector<saveObject>::iterator p1 = undoCurrent->saveobjects.begin();
   int nFrontsDeleted = 0; // number of symbols deleted
   while (p1!=undoCurrent->saveobjects.end()){
-    vector <ObjectPlot*>::iterator q;
+    std::vector<ObjectPlot*>::iterator q;
     ObjectPlot * pold = 0;
     q = objects.begin()+p1->place;
     q-=nFrontsDeleted;
@@ -1315,7 +1298,7 @@ bool EditObjects::changeCurrentFronts()
   }
 
   // Changed/Added by ADC - 23.02.01
-  if (!changeProjection(oldarea)){
+  if (!switchProjection(oldarea)) {
     // projection change not necessary - but still call updateObjects
     updateObjects();
   }
@@ -1403,11 +1386,13 @@ void EditObjects::setScaleToField(float s){
  *  Methods for reading and writing comments                *
  ************************************************************/
 
-void EditObjects::putCommentStartLines(const std::string name, const std::string prefix, const std::string lines)
+void EditObjects::putCommentStartLines(const std::string& name, const std::string& prefix, const std::string& lines)
 {
   //return the startline of the comments file to read
-  startlines = prefix + std::string(" ") + name +
-  std::string(" ") + itsTime.isoTime()+ std::string("\n");
+  startlines = prefix + std::string(" ") + name;
+  if (!itsTime.undef())
+    diutil::appendText(startlines, itsTime.isoTime());
+  startlines += "\n";
   itsComments+=
     "*************************************************\n";
   itsComments+=startlines;
@@ -1441,7 +1426,7 @@ void EditObjects::putComments(const std::string & comments)
 /************************************************************
  *  Methods for reading and writing labels                *
  ************************************************************/
-void EditObjects::saveEditLabels(const vector<string>& labels)
+void EditObjects::saveEditLabels(const PlotCommand_cpv& labels)
 {
   itsLabels = labels;
   labelsSaved=false;
@@ -1528,7 +1513,7 @@ void EditObjects::changeMarkedColour(const Colour::ColourInfo & newColour)
   }
 }
 
-void EditObjects::getMarkedMultilineText(vector<string>& symbolText)
+void EditObjects::getMarkedMultilineText(std::vector<std::string>& symbolText)
 {
   METLIBS_LOG_SCOPE();
   if (mapmode==draw_mode){
@@ -1542,10 +1527,10 @@ void EditObjects::getMarkedMultilineText(vector<string>& symbolText)
   }
 }
 
-void EditObjects::getMarkedComplexText(vector<string>& symbolText, vector<string>& xText)
+void EditObjects::getMarkedComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   METLIBS_LOG_SCOPE();
-  vector <std::string> xString;
+  std::vector<std::string> xString;
   if (mapmode==draw_mode){
     int edsize = objects.size();
     for (int i =0; i< edsize;i++){
@@ -1557,7 +1542,7 @@ void EditObjects::getMarkedComplexText(vector<string>& symbolText, vector<string
   }
 }
 
-void EditObjects::getMarkedComplexTextColored(vector<string> & symbolText, vector<string> & xText)
+void EditObjects::getMarkedComplexTextColored(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   METLIBS_LOG_SCOPE();
   if (mapmode==draw_mode){
@@ -1571,7 +1556,7 @@ void EditObjects::getMarkedComplexTextColored(vector<string> & symbolText, vecto
   }
 }
 
-void EditObjects::changeMarkedComplexTextColored(const vector<string>& symbolText, const vector<string>& xText)
+void EditObjects::changeMarkedComplexTextColored(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   METLIBS_LOG_SCOPE();
   if (mapmode==draw_mode){
@@ -1584,7 +1569,7 @@ void EditObjects::changeMarkedComplexTextColored(const vector<string>& symbolTex
   }
 }
 
-void EditObjects::changeMarkedMultilineText(const vector<string>& symbolText)
+void EditObjects::changeMarkedMultilineText(const std::vector<std::string>& symbolText)
 {
   METLIBS_LOG_SCOPE();
   if (mapmode==draw_mode){
@@ -1597,7 +1582,7 @@ void EditObjects::changeMarkedMultilineText(const vector<string>& symbolText)
   }
 }
 
-void EditObjects::changeMarkedComplexText(const vector<string>& symbolText, const vector<string>& xText)
+void EditObjects::changeMarkedComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   METLIBS_LOG_SCOPE();
   if (mapmode==draw_mode){

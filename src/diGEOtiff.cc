@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: diGEOtiff.cc 1008 2009-09-08 06:59:41Z ariunaa.bertelsen@smhi.se $
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,16 +27,16 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diGEOtiff.h"
+#include "miRaster/satgeotiff.h"
+
+#include <puTools/miStringFunctions.h>
 
 #define MILOGGER_CATEGORY "diana.GEOtiff"
 #include <miLogger/miLogging.h>
 
-#include <diGEOtiff.h>
-
-GEOtiff::GEOtiff(){
+GEOtiff::GEOtiff()
+{
 }
 
 bool GEOtiff::readGEOtiffPalette(const std::string& filename, std::vector<Colour>& col)
@@ -65,15 +63,11 @@ bool GEOtiff::readGEOtiffPalette(const std::string& filename, std::vector<Colour
     col.push_back(Colour(colmap[0][j],colmap[1][j],colmap[2][j]));
 
   return true;
-
 }
 
 bool GEOtiff::readGEOtiffHeader(SatFileInfo& file)
 {
-#ifdef DEBUGPRINT
-  METLIBS_LOG_DEBUG("GEOtiff::readGEOtiffHeader: inside the GEOtiff"<<file.name);
-#endif
-
+  METLIBS_LOG_SCOPE(LOGVAL(file.name));
   satimg::dihead ginfo;
 
   int rres = metno::GeoTiff::head_diana(file.name, ginfo);
@@ -92,20 +86,19 @@ bool GEOtiff::readGEOtiffHeader(SatFileInfo& file)
   }
   file.opened = true;
 
-  std::string ch=ginfo.channel;
-  file.channel=miutil::split(ch, " ");
+  file.channel = miutil::split(file.channelinfo, " ");
   return true;
 }
 
 bool GEOtiff::readGEOtiff(const std::string& filename, Sat& sd, int index)
 {
   //Read TIFF-file using libsatgeotiff, GEOTIFF_read_diana returns the images
-  //for each channel (index[i]) in rawimage[i], and  information about the 
+  // for each channel (index[i]) in rawimage[i], and  information about the
   // satellite pictures in the structure ginfo
 
   satimg::dihead    ginfo;
 
-  int rres= metno::GeoTiff::read_diana(filename,&sd.rawimage[index], sd.no,sd.index, ginfo);
+  int rres = metno::GeoTiff::read_diana(filename, &sd.rawimage[index], sd.no, sd.index, ginfo);
   if (rres == -1) {
     METLIBS_LOG_ERROR("GEOTIFF_read_diana returned false:" << filename);
     return false;
@@ -134,18 +127,14 @@ bool GEOtiff::readGEOtiff(const std::string& filename, Sat& sd, int index)
   sd.area.ny=ginfo.ysize;
 
   //grid
-  sd.TrueLat= ginfo.trueLat;
-  sd.GridRot= ginfo.gridRot;
   sd.Ax = ginfo.Ax;
   sd.Ay = ginfo.Ay;
   sd.Bx = ginfo.Bx;
   sd.By = ginfo.By;
 
-  //Projection
-  sd.projection = ginfo.projection;
   // Use proj4string from setupfile if present
-  if ( sd.proj_string.empty() ) {
-    sd.proj_string = ginfo.proj_string;
+  if (!sd.projection.isDefined()) {
+    sd.projection = ginfo.projection;
   }
 
   // Calibration

@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2019 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,13 +29,17 @@
 #ifndef _diFontManager_h
 #define _diFontManager_h
 
+#include "diFont.h"
+
 #include <qglobal.h>
 
-#include <glText/glText.h>
-
+#include <map>
+#include <memory>
 #include <set>
 #include <string>
-#include <map>
+
+class FontFamily;
+typedef std::shared_ptr<FontFamily> FontFamily_p;
 
 /**
  \brief Font manager for text plotting
@@ -46,86 +50,45 @@
  */
 class FontManager {
 private:
-  glText * current_engine;
+  typedef std::map<std::string, FontFamily_p> families_t;
+  families_t families;
+  FontFamily_p currentFamily;
 
-  std::map<std::string, glText*> fontengines;
-  std::map<std::string, std::set<std::string> > enginefamilies;
-
-  static std::string fontpath;
-  static std::string display_name;
-  static std::map<std::string, std::string> defaults;
-
-  glText::FontFace fontFace(const std::string&);
-  bool check_family(const std::string& fam, std::string& family);
+  //! find font family and update currentFamily
+  void findFamily(const std::string& family);
 
 public:
   FontManager();
   ~FontManager();
 
-  /// for use in batch - force different display
-  static void set_display_name(const std::string name)
-  {
-    display_name = name;
-  }
+  void defineFont(const std::string& fontfam, const std::string& fontfilename, diutil::FontFace face, bool use_bitmap);
 
-  /// for test purposes, sets up a standard set of fonts
-  bool testDefineFonts(std::string path = "fonts");
-  /// parse fontsection in setup file
-  bool parseSetup();
+  void clearFamilies();
 
   /// choose fonttype, face and size
-  bool set(const std::string, const glText::FontFace, const float);
-  /// choose fonttype, face and size
-  bool set(const std::string, const std::string, const float);
+  bool set(const std::string& family, diutil::FontFace, float);
+
   /// choose fonttype
-  bool setFont(const std::string);
+  bool setFont(const std::string& family);
+
+  /// check fonttype
+  bool hasFont(const std::string& family);
+
   /// choose fontface from type
-  bool setFontFace(const glText::FontFace);
-  /// choose fontface from name
-  bool setFontFace(const std::string);
+  bool setFontFace(diutil::FontFace);
+
   /// choose fontsize
-  bool setFontSize(const float);
+  bool setFontSize(float);
 
-  // printing commands
-  /// draw one character
-  bool drawChar(const int c, const float x, const float y, const float a = 0);
-  /// draw a string
-  bool drawStr(const char* s, const float x, const float y, const float a = 0);
-  // Metric commands
-  /// always add this to fontsize
-  void adjustSize(const int sa);
-  /// choose S_FIXEDSIZE or S_VIEWPORTSCALED
-  void setScalingType(const glText::FontScaling fs);
-  /// set viewport size in GL coordinates
-  void setGlSize(const float glw, const float glh);
-  void setGlSize(const float glx1, const float glx2, const float gly1,
-      const float gly2);
-  /// set viewport size in physical coordinates (pixels)
-  void setVpSize(const float vpw, const float vph);
-  /// set size of one pixel in GL coordinates
-  void setPixSize(const float pw, const float ph);
-  /// get plotting size of one character
-  bool getCharSize(const int c, float& w, float& h);
-  /// get maximum plotting size of a character with current settings
-  bool getMaxCharSize(float& w, float& h);
-  /// get plotting size of a string
-  bool getStringSize(const char* s, float& w, float& h);
+  bool drawStr(const std::string& s,  const float x, const float y, const float a = 0);
+  bool drawStr(const std::wstring& s, const float x, const float y, const float a = 0);
 
-  // return info
-  /// return selected font scaling
-  glText::FontScaling getFontScaletype();
-  /// return number of defined fonts
-  int getNumFonts();
-  /// return number of defined sizes
-  int getNumSizes();
-  /// return current font face
-  glText::FontFace getFontFace();
-  /// return current font size
-  float getFontSize();
-  /// return index of current font size
-  int getFontSizeIndex();
-  /// return name of font from index
-  std::string getFontName(const int index);
+  /// get bounding rectangle of a string
+  bool getStringRect(const std::string& s, float& x, float& y, float& w, float& h);
+  bool getStringRect(const std::wstring& s, float& x, float& y, float& w, float& h);
+
+  /// set viewport size in physical coordinates (pixels) and GL coordinates
+  void setVpGlSize(int vpw, int vph, float glw, float glh);
 };
 
 #endif

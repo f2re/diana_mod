@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2013-2015 met.no
+  Copyright (C) 2013-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,40 +27,48 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
+#include "drawingdialog.h"
+
 #include "diController.h"
 #include "diDrawingManager.h"
 #include "diEditItemManager.h"
+#include "diKVListPlotCommand.h"
 
-#include "EditItems/drawingdialog.h"
-#include "EditItems/filterdrawingdialog.h"
+#include "EditItems/editcomposite.h"
 #include "EditItems/editpolyline.h"
 #include "EditItems/editsymbol.h"
 #include "EditItems/edittext.h"
-#include "EditItems/editcomposite.h"
+#include "EditItems/filterdrawingdialog.h"
 #include "EditItems/itemgroup.h"
 #include "EditItems/kml.h"
 #include "EditItems/timefilesextractor.h"
 #include "EditItems/toolbar.h"
 
-#include "qtUtility.h"
-
 #include <drawing.xpm> // ### for now
 
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QHBoxLayout>
+#include <QMenu>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QToolButton>
 #include <QTreeView>
 #include <QVBoxLayout>
 
 namespace EditItems {
+
+DrawingDialog *DrawingDialog::self_ = 0;
 
 DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   : DataDialog(parent, ctrl)
 {
   drawm_ = DrawingManager::instance();
   editm_ = EditItemManager::instance();
+  DrawingDialog::self_ = this;
 
   // create an action that can be used to open the dialog from within a menu or toolbar
   m_action = new QAction(QIcon(QPixmap(drawing_xpm)), tr("Drawing Dialog"), this);
@@ -70,6 +78,10 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
 
   // Populate the dialog with the drawings held by the drawing manager.
   drawingsModel_.setItems(drawm_->getDrawings());
+  drawingsModel_.setTitle(tr("Products"));
+  activeDrawingsModel_.setTitle(tr("Display products"));
+  editingModel_.setTitle(tr("Edit products"));
+
   connect(drawm_, SIGNAL(drawingLoaded(QString)), &drawingsModel_, SLOT(appendDrawing(QString)));
 
   // Create the GUI.
@@ -79,7 +91,6 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   // Products and selected products
 
   drawingsList_ = new QTreeView();
-  drawingsList_->setHeaderHidden(true);
   drawingsList_->setRootIsDecorated(true);
   drawingsList_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
   drawingsList_->setModel(&drawingsModel_);
@@ -88,8 +99,23 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   connect(drawingsList_, SIGNAL(customContextMenuRequested(const QPoint &)),
           SLOT(showDrawingContextMenu(const QPoint &)));
 
+  editingList_ = new QTreeView();
+  editingList_->setRootIsDecorated(false);
+  editingList_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
+  editingList_->setModel(&editingModel_);
+  editingList_->setSelectionMode(QAbstractItemView::MultiSelection);
+  editingList_->setContextMenuPolicy(Qt::CustomContextMenu);
+
+  QPushButton *loadFileButton = new QPushButton(tr("Load new..."));
+  loadFileButton->setIcon(qApp->style()->standardIcon(QStyle::SP_FileIcon));
+  connect(loadFileButton, SIGNAL(clicked()), SLOT(loadFile()));
+
+  QPushButton *quickLoadButton = new QPushButton(tr("Reload"));
+  connect(quickLoadButton, SIGNAL(clicked()), SLOT(reload()));
+
+  // Active products
+
   activeList_ = new QTreeView();
-  activeList_->setHeaderHidden(true);
   activeList_->setRootIsDecorated(false);
   activeList_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Expanding);
   activeList_->setModel(&activeDrawingsModel_);
@@ -98,38 +124,27 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   connect(activeList_, SIGNAL(customContextMenuRequested(const QPoint &)),
           SLOT(showActiveContextMenu(const QPoint &)));
 
-  QPushButton *loadFileButton = new QPushButton(tr("Load drawing..."));
-  loadFileButton->setIcon(qApp->style()->standardIcon(QStyle::SP_FileIcon));
-  connect(loadFileButton, SIGNAL(clicked()), SLOT(loadFile()));
+  QCheckBox *allTimesCheckBox = new QCheckBox(tr("All time steps"));
+  connect(allTimesCheckBox, SIGNAL(toggled(bool)), drawm_, SLOT(setAllItemsVisible(bool)));
+  connect(allTimesCheckBox, SIGNAL(toggled(bool)), editm_, SLOT(setAllItemsVisible(bool)));
+  connect(allTimesCheckBox, SIGNAL(toggled(bool)), drawm_, SIGNAL(updated()));
 
-  QHBoxLayout *addLayout = new QHBoxLayout();
-  addLayout->addWidget(TitleLabel(tr("Products"), this));
-  addLayout->addStretch();
-  addLayout->addWidget(loadFileButton);
+  QPushButton* applyButton = new QPushButton(tr("Apply"), this);
+  connect(applyButton, SIGNAL(clicked()), SIGNAL(applyData()));
+  connect(applyButton, SIGNAL(clicked()), SLOT(updateQuickSaveButton()));
 
   // Editing/Filtering
 
   QFrame *editTopSeparator = new QFrame();
   editTopSeparator->setFrameShape(QFrame::HLine);
-  QFrame *editBottomSeparator = new QFrame();
-  editBottomSeparator->setFrameShape(QFrame::HLine);
 
   QCheckBox *editModeCheckBox = new QCheckBox(tr("Edit mode"));
   connect(editModeCheckBox, SIGNAL(toggled(bool)), SIGNAL(editingMode(bool)));
   connect(editm_, SIGNAL(editing(bool)), editModeCheckBox, SLOT(setChecked(bool)));
 
-  filterButton_ = new QPushButton(tr("Show filters >>>"));
-  filterButton_->setCheckable(true);
-  filterButton_->setChecked(false);
-  filterWidget_ = new FilterDrawingWidget();
-  connect(filterButton_, SIGNAL(toggled(bool)), SLOT(extend(bool)));
-  connect(filterWidget_, SIGNAL(updated()), SIGNAL(updated()));
-
-  QCheckBox *showAllCheckBox = new QCheckBox(tr("Show all items"));
-  connect(showAllCheckBox, SIGNAL(toggled(bool)), drawm_, SLOT(setAllItemsVisible(bool)));
-  connect(showAllCheckBox, SIGNAL(toggled(bool)), editm_, SLOT(setAllItemsVisible(bool)));
-  connect(showAllCheckBox, SIGNAL(toggled(bool)), drawm_, SIGNAL(updated()));
-  connect(showAllCheckBox, SIGNAL(toggled(bool)), filterWidget_, SLOT(disableFilter(bool)));
+  QPushButton *clearButton = new QPushButton(tr("Clear"));
+  clearButton->setEnabled(true);
+  connect(clearButton, SIGNAL(clicked()), SLOT(clearItems()));
 
   quickSaveButton_ = new QPushButton(tr("Quick save"));
   quickSaveButton_->setEnabled(false);
@@ -140,7 +155,7 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   connect(editm_, SIGNAL(saveRequested()), SLOT(quickSave()));
 
   QToolButton *saveAsButton = new QToolButton();
-  saveAsButton->setText(tr("Save as"));
+  saveAsButton->setText(tr("Save"));
   saveAsButton->setPopupMode(QToolButton::InstantPopup);
   QMenu *saveAsMenu = new QMenu(tr("Save as..."), this);
   connect(saveAsMenu->addAction(tr("Save All Items...")), SIGNAL(triggered()), SLOT(saveAllItems()));
@@ -149,58 +164,42 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   connect(saveAsMenu->addAction(tr("Save Selected Items...")), SIGNAL(triggered()), SLOT(saveSelectedItems()));
   saveAsButton->setMenu(saveAsMenu);
 
-  editButton_ = new QPushButton(tr("Edit"));
-  editButton_->setEnabled(false);
-  connect(editButton_, SIGNAL(clicked()), SLOT(editDrawings()));
+  QGridLayout *editButtonLayout = new QGridLayout();
+  editButtonLayout->addWidget(editModeCheckBox, 0, 0);
+  editButtonLayout->addWidget(clearButton, 0, 1);
+  editButtonLayout->addWidget(quickSaveButton_, 1, 0);
+  editButtonLayout->addWidget(saveAsButton, 1, 1);
 
-  QPushButton *clearButton = new QPushButton(tr("Clear"));
-  clearButton->setEnabled(true);
-  connect(clearButton, SIGNAL(clicked()), SLOT(clearItems()));
+  // Filter and hide
 
-  QHBoxLayout *saveButtonLayout = new QHBoxLayout();
-  saveButtonLayout->addWidget(quickSaveButton_);
-  saveButtonLayout->addWidget(saveAsButton);
-  saveButtonLayout->addWidget(editButton_);
-  saveButtonLayout->addWidget(clearButton);
+  QFrame *editBottomSeparator = new QFrame();
+  editBottomSeparator->setFrameShape(QFrame::HLine);
 
-  QHBoxLayout *filterButtonLayout = new QHBoxLayout();
-  filterButtonLayout->addWidget(showAllCheckBox);
-  filterButtonLayout->addWidget(filterButton_);
-
-  QVBoxLayout *editLayout = new QVBoxLayout();
-  editLayout->addWidget(editTopSeparator);
-  editLayout->addWidget(TitleLabel(tr("Editing/Filtering"), this));
-  editLayout->addWidget(editModeCheckBox);
-  editLayout->addLayout(filterButtonLayout);
-  editLayout->addLayout(saveButtonLayout);
-  editLayout->addWidget(editBottomSeparator);
-
-  // Apply and hide
-
-  QPushButton *hideButton = NormalPushButton(tr("Hide"), this);
-  QPushButton *applyButton = NormalPushButton(tr("Apply"), this);
-  QPushButton *quickLoadButton = new QPushButton(tr("Reload"));
-
+  QPushButton* hideButton = new QPushButton(tr("Hide"), this);
   connect(hideButton, SIGNAL(clicked()), SLOT(close()));
-  connect(applyButton, SIGNAL(clicked()), SIGNAL(applyData()));
-  connect(applyButton, SIGNAL(clicked()), SLOT(updateQuickSaveButton()));
-  connect(quickLoadButton, SIGNAL(clicked()), SLOT(reload()));
 
-  QHBoxLayout *hideApplyLayout = new QHBoxLayout();
-  hideApplyLayout->addWidget(hideButton);
-  hideApplyLayout->addStretch();
-  hideApplyLayout->addWidget(quickLoadButton);
-  hideApplyLayout->addStretch();
-  hideApplyLayout->addWidget(applyButton);
+  filterButton_ = new QPushButton(tr("Show filters >>>"));
+  filterButton_->setCheckable(true);
+  filterButton_->setChecked(false);
+  filterWidget_ = new FilterDrawingWidget();
+  connect(filterButton_, SIGNAL(toggled(bool)), SLOT(showMore(bool)));
+  connect(filterWidget_, SIGNAL(updated()), SIGNAL(updated()));
+  connect(allTimesCheckBox, SIGNAL(toggled(bool)), filterWidget_, SLOT(disableFilter(bool)));
+  connect(allTimesCheckBox, SIGNAL(toggled(bool)), filterButton_, SLOT(setDisabled(bool)));
 
-  QVBoxLayout *leftLayout = new QVBoxLayout();
-  leftLayout->addLayout(addLayout);
-  leftLayout->addWidget(drawingsList_);
-  leftLayout->addWidget(TitleLabel(tr("Selected Products"), this));
-  leftLayout->addWidget(activeList_);
-  leftLayout->addLayout(editLayout);
-  leftLayout->addStretch();
-  leftLayout->addLayout(hideApplyLayout);
+  QGridLayout *leftLayout = new QGridLayout();
+  leftLayout->addWidget(drawingsList_, 0, 0, 1, 2);
+  leftLayout->addWidget(loadFileButton, 1, 0);
+  leftLayout->addWidget(quickLoadButton, 1, 1);
+  leftLayout->addWidget(editTopSeparator, 2, 0, 1, 2);
+  leftLayout->addWidget(activeList_, 3, 0);
+  leftLayout->addWidget(editingList_, 3, 1);
+  leftLayout->addWidget(allTimesCheckBox, 4, 0);
+  leftLayout->addLayout(editButtonLayout, 4, 1, 2, 1);
+  leftLayout->addWidget(applyButton, 5, 0);
+  leftLayout->addWidget(editBottomSeparator, 6, 0, 1, 2);
+  leftLayout->addWidget(hideButton, 7, 0);
+  leftLayout->addWidget(filterButton_, 7, 1);
 
   QHBoxLayout *layout = new QHBoxLayout(this);
   layout->addLayout(leftLayout);
@@ -208,19 +207,15 @@ DrawingDialog::DrawingDialog(QWidget *parent, Controller *ctrl)
   connect(drawingsList_->selectionModel(),
           SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
           SLOT(activateDrawing(const QItemSelection &, const QItemSelection &)));
-  connect(drawingsList_->selectionModel(),
-          SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
-          SLOT(updateButtons()));
-  connect(activeList_->selectionModel(),
-          SIGNAL(selectionChanged(const QItemSelection &, const QItemSelection &)),
-          SLOT(updateButtons()));
   connect(this, SIGNAL(applyData()), SLOT(makeProduct()));
-
-  connect(drawm_, SIGNAL(itemsHovered(const QList<DrawingItemBase *> &)),
-                  SLOT(showItemInformation(const QList<DrawingItemBase *> &)));
 
   setOrientation(Qt::Horizontal);
   setExtension(filterWidget_);
+}
+
+DrawingDialog *DrawingDialog::instance()
+{
+  return DrawingDialog::self_;
 }
 
 /**
@@ -234,42 +229,57 @@ std::string DrawingDialog::name() const
 
 void DrawingDialog::updateTimes()
 {
-  std::vector<miutil::miTime> times;
-  times = drawm_->getTimes();
-  emit emitTimes("DRAWING", times);
+  emitTimes(drawm_->getTimes());
 }
 
 void DrawingDialog::updateDialog()
 {
 }
 
-std::vector<std::string> DrawingDialog::getOKString()
+PlotCommand_cpv DrawingDialog::getOKString()
 {
-  std::vector<std::string> lines;
+  if (drawm_->isEnabled())
+    return makeCommands(drawm_->getLoaded());
+  else
+    return PlotCommand_cpv();
+}
 
-  if (!drawm_->isEnabled())
-    return lines;
+PlotCommand_cpv DrawingDialog::makeCommands(const QMap<QString, QString>& items)
+{
+  PlotCommand_cpv lines;
 
-  QMap<QString, QString> loaded = drawm_->getLoaded();
-  foreach (QString name, loaded.keys()) {
-    QString line;
-    QString fileName = loaded[name];
-    if (fileName == name)
-      line = "DRAWING file=\"" + fileName + "\"";
-    else
-      line = "DRAWING name=\"" + name + "\"";
-    lines.push_back(line.toStdString());
+  for (QMap<QString, QString>::const_iterator it = items.begin(); it != items.end(); ++it) {
+    KVListPlotCommand_p cmd = std::make_shared<KVListPlotCommand>("DRAWING");
+    cmd->add("name", it.key().toStdString());
+    lines.push_back(cmd);
+  }
+
+  const auto& filter = drawm_->getFilter();
+  if (!filter.empty()) {
+    KVListPlotCommand_p cmd = std::make_shared<KVListPlotCommand>("DRAWING");
+    cmd->add(miutil::KeyValue("filter.clear"));
+    for (QHash<QString, QStringList>::const_iterator it = filter.begin(); it != filter.end(); ++it) {
+      cmd->add("filter.key", it.key().toStdString());
+      for (const QString& v : it.value())
+        cmd->add("filter.value", v.toStdString());
+    }
+    lines.push_back(cmd);
   }
 
   return lines;
 }
 
-void DrawingDialog::putOKString(const std::vector<std::string>& vstr)
+void DrawingDialog::putOKString(const PlotCommand_cpv& vstr)
 {
   // Submit the lines as new input.
-  std::vector<std::string> inp;
-  inp.insert(inp.begin(), vstr.begin(), vstr.end());
-  drawm_->processInput(inp);
+  drawm_->processInput(vstr);
+
+  // Update the display products list to reflect the loaded drawings.
+  QMap<QString, QString> loaded = drawm_->getLoaded();
+  activeDrawingsModel_.setItems(loaded);
+
+  // Update the available times.
+  updateTimes();
 }
 
 /**
@@ -304,17 +314,8 @@ void DrawingDialog::activateDrawing(const QItemSelection &selected, const QItemS
 void DrawingDialog::makeProduct()
 {
   // Compile a list of strings describing the files in use.
-  QMap<QString, QString> items = activeDrawingsModel_.items();
-  QMap<QString, QString>::const_iterator it;
-
-  std::vector<std::string> inp;
-  for (it = items.constBegin(); it != items.constEnd(); ++it)
-    inp.push_back("DRAWING name=\"" + it.key().toStdString() + "\"");
-
+  PlotCommand_cpv inp = makeCommands(activeDrawingsModel_.items());
   putOKString(inp);
-
-  // Update the available times.
-  updateTimes();
 }
 
 void DrawingDialog::loadFile()
@@ -330,18 +331,23 @@ void DrawingDialog::loadFile()
   QApplication::restoreOverrideCursor();
 
   if (error.isEmpty()) {
-    // Update the working directory and the list of available drawings.
-    QFileInfo fi(fileName);
-    DrawingManager::instance()->setWorkDir(fi.dir().absolutePath());
-    // Append a new row and insert the new drawing as an item there.
-    drawingsModel_.appendDrawing(fileName, fileName);
+    loadFile(fileName);
   } else {
     QMessageBox warning(QMessageBox::Warning, tr("Open File"),
                         tr("Failed to open file: %1").arg(fileName),
                         QMessageBox::Cancel, this);
-    warning.setDetailedText(error);
+    warning.setInformativeText(error);
     warning.exec();
   }
+}
+
+void DrawingDialog::loadFile(const QString &fileName)
+{
+  // Update the working directory and the list of available drawings.
+  QFileInfo fi(fileName);
+  DrawingManager::instance()->setWorkDir(fi.dir().absolutePath());
+  // Append a new row and insert the new drawing as an item there.
+  drawingsModel_.appendDrawing(fileName, fileName);
 }
 
 void DrawingDialog::saveAllItems()
@@ -438,11 +444,6 @@ void DrawingDialog::updateFileInfo(const QList<DrawingItemBase *> &items, const 
   quickSaveButton_->setEnabled(false);
 }
 
-void DrawingDialog::updateButtons()
-{
-  editButton_->setEnabled(activeList_->selectionModel()->hasSelection());
-}
-
 /**
  * Clears the editable drawings.
  */
@@ -451,12 +452,16 @@ void DrawingDialog::clearItems()
   editm_->selectAllItems();
   editm_->deleteSelectedItems();
   editm_->pushUndoCommands();
+
+  editingModel_.setItems(QMap<QString, QString>());
 }
 
 /**
- * Copy the drawings highlighted in the active list to the edit manager.
+ * Copy the drawing specified by the given index to the edit manager.
+ * If the index is not valid, copy all the drawings highlighted in the active
+ * list to the edit manager.
  */
-void DrawingDialog::editDrawings()
+void DrawingDialog::editDrawings(const QModelIndex &index)
 {
   if (!editm_->isEmpty()) {
     QMessageBox::StandardButton answer = QMessageBox::question(this, tr("Clear Existing Objects"),
@@ -469,21 +474,43 @@ void DrawingDialog::editDrawings()
   // Obtain lists of names and file names.
   QStringList names;
   QStringList fileNames;
-  foreach (const QModelIndex &index, activeList_->selectionModel()->selectedIndexes()) {
+
+  if (index.isValid()) {
+    // Just the specified item.
     names.append(index.data().toString());
     fileNames.append(index.data(DrawingModel::FileNameRole).toString());
+  } else {
+    // All selected items in the products list.
+    foreach (const QModelIndex &index, activeList_->selectionModel()->selectedIndexes()) {
+      names.append(index.data().toString());
+      fileNames.append(index.data(DrawingModel::FileNameRole).toString());
+    }
   }
 
-  // Load the drawings into the edit manager.
+  // Load the drawings into the edit manager and add them to the editing
+  // model if not already present.
   QApplication::setOverrideCursor(Qt::WaitCursor);
 
-  for (int i = 0; i < names.size(); ++i)
-    editm_->loadDrawing(names.at(i), fileNames.at(i));
+  QMap<QString, QString> editItems = editingModel_.items();
 
+  for (int i = 0; i < names.size(); ++i) {
+    if (!editingModel_.find(names.at(i)).isValid()) {
+      editItems[names.at(i)] = fileNames.at(i);
+      editm_->loadDrawing(names.at(i), fileNames.at(i));
+    }
+  }
+
+  editingModel_.setItems(editItems);
   QApplication::restoreOverrideCursor();
 
-  // Remove the selected active drawings.
-  removeActiveDrawings();
+  if (index.isValid()) {
+    // If the drawing was selected in the product list then deselect it.
+    if (drawingsList_->selectionModel()->selectedIndexes().contains(index))
+      drawingsList_->selectionModel()->select(index, QItemSelectionModel::Toggle);
+  } else {
+    // Remove the selected active drawings.
+    removeActiveDrawings();
+  }
 
   // Deselecting the drawing from the list does not automatically remove it
   // from the drawing manager if it was present there, so we need to apply
@@ -528,9 +555,9 @@ void DrawingDialog::showActiveContextMenu(const QPoint &pos)
   QMenu menu;
   int products = activeList_->selectionModel()->selectedRows().size();
   QAction *editAction = menu.addAction(
-    qApp->translate("DrawingDialog", "Edit %n product(s)", 0, QCoreApplication::CodecForTr, products));
+    tr("Edit %n product(s)", "", products));
   QAction *removeAction = menu.addAction(
-    qApp->translate("DrawingDialog", "Remove %n product(s)", 0, QCoreApplication::CodecForTr, products));
+    tr("Remove %n product(s)", "", products));
   QAction *result = menu.exec(activeList_->viewport()->mapToGlobal(pos));
   if (result == editAction)
     editDrawings();
@@ -543,11 +570,14 @@ void DrawingDialog::showDrawingContextMenu(const QPoint &pos)
   //QItemSelectionModel *selectionModel = drawingsList_->selectionModel();
   QModelIndex index = drawingsList_->indexAt(pos);
 
-  if (!index.isValid())
+  if (!index.isValid() || drawingsModel_.hasChildren(index))
     return;
 
-  QString fileName = index.data(DrawingModel::FileNameRole).toString();
-  // ### It should be possible to directly mark the file for editing.
+  QMenu menu;
+  QAction *editAction = menu.addAction(tr("Edit product"));
+  QAction *result = menu.exec(drawingsList_->viewport()->mapToGlobal(pos));
+  if (result == editAction)
+    editDrawings(index);
 }
 
 /**
@@ -579,11 +609,11 @@ void DrawingDialog::updateQuickSaveButton()
   if (products.size() == 1 && !products.values().first().second.isEmpty()) {
     QString visibleName = products.values().first().first;
     quickSaveName_ = products.values().first().second;
-    quickSaveButton_->setText(tr("Quick save '%1'").arg(visibleName));
+    quickSaveButton_->setToolTip(tr("Quick save '%1'").arg(visibleName));
     quickSaveButton_->setEnabled(true);
   } else {
     quickSaveName_ = QString();
-    quickSaveButton_->setText(tr("Quick save"));
+    quickSaveButton_->setToolTip(tr("Quick save"));
     quickSaveButton_->setEnabled(false);
   }
 }
@@ -649,41 +679,16 @@ void DrawingDialog::quickSave()
   saveFile(items, quickSaveName_);
 }
 
-void DrawingDialog::extend(bool enable)
+void DrawingDialog::doShowMore(bool more)
 {
-  showExtension(enable);
-  filterButton_->setText(enable ? tr("Hide filters <<<") : tr("Show filters >>>"));
+  showExtension(more);
+  filterButton_->setChecked(more);
+  filterButton_->setText(more ? tr("Hide filters <<<") : tr("Show filters >>>"));
 }
 
-void DrawingDialog::showItemInformation(const QList<DrawingItemBase *> &items)
+bool DrawingDialog::showsMore()
 {
-  // Don't show property tooltips when in editing mode.
-  if (editm_->isEditing())
-    return;
-
-  // Create a tooltip containing the values of any filtered properties for
-  // the first item in the list that contains them.
-
-  QSet<QString> allowed = filterWidget_->properties().toSet();
-
-  foreach (DrawingItemBase *item, items) {
-    if (!item->isVisible())
-      continue;
-
-    QStringList lines;
-
-    QVariantMap properties = item->propertiesRef();
-    foreach (const QString &key, properties.keys()) {
-      if (allowed.contains(key))
-        lines.append(QString("%1: %2").arg(key).arg(properties.value(key).toString()));
-    }
-
-    if (!lines.isEmpty()) {
-      QString text = lines.join("\n");
-      QToolTip::showText(QCursor::pos(), text);
-      return;
-    }
-  }
+  return filterButton_->isChecked();
 }
 
 // ====================================================================
@@ -822,7 +827,7 @@ QVariant DrawingModel::headerData(int section, Qt::Orientation orientation, int 
     return QVariant();
 
   if (section == 0)
-    return tr("Name");
+    return title_;
   else if (section == 1)
     return tr("Source");
 
@@ -854,7 +859,7 @@ bool DrawingModel::removeRows(int row, int count, const QModelIndex &parent)
   return true;
 }
 
-QMap<QString, QString> DrawingModel::items() const
+const QMap<QString, QString>& DrawingModel::items() const
 {
   return items_;
 }
@@ -866,6 +871,11 @@ void DrawingModel::setItems(const QMap<QString, QString> &items)
   order_ = items.keys();
   fileCache_.clear();
   endResetModel();
+}
+
+void DrawingModel::setTitle(const QString &title)
+{
+  title_ = title;
 }
 
 QModelIndex DrawingModel::find(const QString &name) const

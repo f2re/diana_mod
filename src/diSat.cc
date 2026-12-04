@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2015 met.no
+ Copyright (C) 2006-2022 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,13 +27,13 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diSat.h"
 
+#include "diSatPlotCommand.h"
+
 #include <puTools/miStringFunctions.h>
+
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.Sat"
 #include <miLogger/miLogging.h>
@@ -41,96 +41,54 @@
 using namespace::miutil;
 
 //static values that should be set from SatManager
-float Sat::defaultCut=-1;
-int Sat::defaultAlphacut=0;
-int Sat::defaultAlpha=255;
-int Sat::defaultTimediff=60;
-bool Sat::defaultClasstable=false;
+namespace {
+const float defaultCut = -1;
+const int defaultAlphacut = 0;
+const int defaultAlpha = 255;
+const int defaultTimediff = 60;
+const bool defaultClasstable = false;
+} // namespace
 
-Sat::Sat() :
-  approved(false),  autoFile(true),
-  cut(defaultCut), alphacut(defaultAlphacut), alpha(defaultAlpha),
-  maxDiff(defaultTimediff), classtable(defaultClasstable),
-  palette(false), mosaic(false),
-  commonColourStretch(false), image(0), calibidx(-1),
-  channelschanged(true), rgboperchanged(true),
-  alphaoperchanged(true),mosaicchanged(true)
+Sat::Sat()
+    : approved(false)
+    , autoFile(true)
+    , cut(defaultCut)
+    , alphacut(defaultAlphacut)
+    , alpha(defaultAlpha)
+    , maxDiff(defaultTimediff)
+    , classtable(defaultClasstable)
+    , palette(false)
+    , mosaic(false)
+    , commonColourStretch(false)
+    , image_rgba_(0)
+    , channelschanged(true)
+    , rgboperchanged(true)
+    , alphaoperchanged(true)
 {
   METLIBS_LOG_SCOPE();
-  for (int i=0; i<maxch; i++)
+  for (int i = 0; i < maxch; i++)
     rawimage[i] = 0;
-  for (int i=0; i<3; i++)
+  for (int i = 0; i < 3; i++)
     origimage[i] = 0;
 }
 
-Sat::Sat(const Sat &rhs)
+Sat::Sat(SatPlotCommand_cp cmd)
+    : Sat()
 {
-  METLIBS_LOG_SCOPE();
-  memberCopy(rhs);
-}
+  METLIBS_LOG_SCOPE(LOGVAL(cmd) << LOGVAL(cut));
 
-Sat::Sat (const std::string &pin) :
-  approved(false),  autoFile(true),
-  cut(defaultCut), alphacut(defaultAlphacut), alpha(defaultAlpha),
-  maxDiff(defaultTimediff), classtable(defaultClasstable),
-  palette(false), mosaic(false),
-  commonColourStretch(false), image(0), calibidx(-1),
-  channelschanged(true), rgboperchanged(true),
-  alphaoperchanged(true),mosaicchanged(true)
-{
-  METLIBS_LOG_SCOPE(LOGVAL(pin)<<LOGVAL(cut));
-
-  for (int i=0; i<maxch; i++)
-    rawimage[i] = 0;
-  for (int i=0; i<3; i++)
-    origimage[i] = 0;
-
-  std::vector<std::string> tokens= miutil::split(pin);
-  int n= tokens.size();
-  if (n < 4) {
-    METLIBS_LOG_WARN("Wrong syntax: "<<pin);
-  }
-
-  satellite = tokens[1];
-  filetype = tokens[2];
-  plotChannels = tokens[3];
-
-  std::string key, value;
-
-  for (int i=4; i<n; i++) { // search through plotinfo
-    std::vector<std::string> stokens= miutil::split(tokens[i], 0, "=");
-    if (stokens.size()==2) {
-      key = miutil::to_lower(stokens[0]);
-      value = stokens[1];
-      if (key=="file") {
-        filename = value;
-        autoFile = false;
-      } else if (key=="mosaic")
-        mosaic = (atoi(value.c_str())!=0);
-      else if (key=="cut")
-        cut = atof(value.c_str());
-      else if (key == "timediff")
-        maxDiff = atoi(value.c_str());
-      else if (key=="alphacut" || key=="alfacut")
-        alphacut = (int) (atof(value.c_str())*255);
-      else if (key=="alpha" || key=="alpha")
-        alpha = (int) (atof(value.c_str())*255);
-      else if (key=="table")
-        classtable = (atoi(value.c_str())!=0);
-      else if (key=="hide") {
-        std::vector<std::string> stokens = miutil::split(value, 0, ",");
-        int m= stokens.size();
-        for (int j=0; j<m; j++) {
-          std::vector <std::string> sstokens=miutil::split(stokens[j], 0, ":");
-          if(sstokens.size()==1) {
-            hideColour[atoi(sstokens[0].c_str())] = 0;
-          } else {
-            hideColour[atoi(sstokens[0].c_str())] = atoi(sstokens[1].c_str());
-          }
-        }
-      }
-    }
-  }
+  sist = cmd->sist;
+  plotChannels = cmd->plotChannels;
+  filename = cmd->filename;
+  if (!filename.empty())
+    autoFile = false;
+  mosaic = cmd->mosaic;
+  cut = cmd->cut;
+  maxDiff = cmd->timediff;
+  alphacut = int(cmd->alphacut * 255);
+  alpha = (int)(cmd->alpha * 255);
+  classtable = cmd->classtable;
+  hideColour = cmd->coloursToHideInLegend;
 
   METLIBS_LOG_DEBUG(LOGVAL(cut) << LOGVAL(alphacut) << LOGVAL(alpha) << LOGVAL(maxDiff) << LOGVAL(classtable));
 }
@@ -140,112 +98,18 @@ Sat::~Sat()
   cleanup();
 }
 
-Sat& Sat::operator=(const Sat &rhs)
-{
-  METLIBS_LOG_SCOPE();
-
-  if (this != &rhs)
-    memberCopy(rhs);
-  return *this;
-}
-
-bool Sat::operator==(const Sat &rhs) const
-{
-  return false;
-}
-
-void Sat::memberCopy(const Sat& rhs)
-{
-  METLIBS_LOG_SCOPE(LOGVAL(rhs.area.nx) << LOGVAL(rhs.area.ny));
-
-  // first clean up images etc.
-  cleanup();
-
-  // copy members
-  approved= rhs.approved;
-  satellite= rhs.satellite;
-  filetype= rhs.filetype;
-  filename= rhs.filename;
-  actualfile= rhs.actualfile;
-  cut= rhs.cut;
-  alphacut= rhs.alphacut;
-  alpha= rhs.alpha;
-  maxDiff= rhs.maxDiff;
-  classtable= rhs.classtable;
-  hideColour=rhs.hideColour;
-
-  area= rhs.area;
-
-  time= rhs.time;
-  annotation= rhs.annotation;
-  plotname= rhs.plotname;
-  palette= rhs.palette;
-  plotChannels= rhs.plotChannels;
-  calibidx= rhs.calibidx;
-  for (int i=0; i<3; i++)
-    rgbindex[i]= rhs.rgbindex[i];
-
-  autoFile = rhs.autoFile;
-  channelschanged= rhs.channelschanged;
-  mosaicchanged=rhs.mosaicchanged;
-  rgboperchanged= rhs.rgboperchanged;
-  alphaoperchanged= rhs.alphaoperchanged;
-  mosaic=rhs.mosaic;
-  firstMosaicFileTime=rhs.firstMosaicFileTime;
-  lastMosaicFileTime=rhs.lastMosaicFileTime;
-  commonColourStretch=rhs.commonColourStretch;
-  // copy images
-  long size= area.gridSize();
-
-  if (size) {
-    image = new unsigned char[size];
-    for (int i=0; i<maxch; i++) {
-      if (rhs.rawimage[i]!=0) {
-        rawimage[i]= new unsigned char[size];
-        rawchannels[i]= rhs.rawchannels[i];
-      }
-    }
-    for (int j=0; j<size; j++) {
-      image[j]=rhs.image[j];
-      for (int i=0; i<maxch; i++)
-        if (rawimage[i]!=0)
-          rawimage[i][j]= rhs.rawimage[i][j];
-    }
-    for (int k=0; k<3; k++) {
-      origimage[k]= new float[size];
-    }
-    for (int j=0; j<size; j++) {
-      for (int i=0; i<3; i++)
-        if (origimage[i]!=NULL)
-          origimage[i][j]= rhs.origimage[i][j];
-    }
-  }
-
-}
-
-void Sat::setDefaultValues(const SatDialogInfo & Dialog)
-{
-  //default values used if nothing is set in OKstring
-  defaultCut=Dialog.cut.value*Dialog.cut.scale;
-  defaultAlphacut = int (Dialog.alphacut.value*Dialog.alphacut.scale*255);
-  defaultAlpha=int (Dialog.alpha.value*Dialog.alpha.scale*255);
-  defaultTimediff=int (Dialog.timediff.value*Dialog.timediff.scale);
-  defaultClasstable=true;
-  //defaultHideColor;
-}
-
 /* * PURPOSE:   calculate and print the temperature or the albedo of
  *            the pixel pointed at
  */
-void Sat::values(int x, int y, std::vector<SatValues>& satval)
+void Sat::values(int x, int y, std::vector<SatValues>& satval) const
 {
-  if (x>=0 && x<area.nx && y>=0 && y<area.ny && approved) { // inside image/legal image
+  if (!mosaic && x >= 0 && x < area.nx && y >= 0 && y < area.ny && approved) { // inside image/legal image
     int index = area.nx*(area.ny-y-1) + x;
 
     //return value from  all channels
 
-    std::map<int,table_cal>::iterator p=calibrationTable.begin();
-    std::map<int,table_cal>::iterator q=calibrationTable.end();
+    std::map<int, table_cal>::const_iterator p = calibrationTable.begin();
+    std::map<int, table_cal>::const_iterator q = calibrationTable.end();
     for (; p!=q && rawimage[p->first]!=NULL; p++) {
       SatValues sv;
       sv.value = -999.99;
@@ -260,16 +124,18 @@ void Sat::values(int x, int y, std::vector<SatValues>& satval)
         pvalue = rawimage[p->first][index];
       }
       //return if colour is hidden
-      if ( hideColour.count(pvalue) && hideColour[pvalue] == 0) {
-          return;
+      const auto ithc = hideColour.find(pvalue);
+      if (ithc != hideColour.end() && ithc->second == 0) {
+        return;
       }
-      if (pvalue!=0) {
-        if (p->second.val.size()>0) {
-          if (int(p->second.val.size())>pvalue) {
+      if (pvalue != 0) {
+        const int nv = p->second.val.size();
+        if (nv > 0) {
+          if (nv > pvalue) {
             if (palette) {
-              sv.text = p->second.val[(int)pvalue];
+              sv.text = p->second.val[pvalue];
             } else {
-              sv.value = atof(p->second.val[(int)pvalue].c_str());
+              sv.value = atof(p->second.val[pvalue].c_str());
               if (miutil::contains(p->second.channel, "TEMP"))
                 sv.value -= 273.0;//use degrees celsius instead of Kelvin
             }
@@ -288,7 +154,7 @@ void Sat::setCalibration()
 {
   //decode calibration strings from TIFF file
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration satellite_name: "<< satellite_name);
+  METLIBS_LOG_SCOPE(LOGVAL(satellite_name));
 
   cal_channels.clear();
   calibrationTable.clear();
@@ -297,9 +163,9 @@ void Sat::setCalibration()
   if (palette && !paletteInfo.clname.size() )
     return;
 
-  std::string start = satellite_name + " " + filetype +"|";
+  std::string start = satellite_name + " " + subtype_name() + "|";
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration -- palette: " << palette);
+  METLIBS_LOG_DEBUG(LOGVAL(palette));
 
   if (palette) {
     std::string name = start + paletteInfo.name;
@@ -313,7 +179,7 @@ void Sat::setCalibration()
     return;
   }
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration -- cal_table.size(): " << cal_table.size());
+  METLIBS_LOG_DEBUG(LOGVAL(cal_table.size()));
 
   //Table
   if (cal_table.size()>0) {
@@ -341,7 +207,7 @@ void Sat::setCalibration()
     return;
   }
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration -- cal_vis.exists(): " << !cal_vis.empty());
+  METLIBS_LOG_DEBUG(LOGVAL(!cal_vis.empty()));
 
   //Visual
   bool vis=false;
@@ -357,7 +223,7 @@ void Sat::setCalibration()
     }
   }
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration -- cal_ir.exists(): " << !cal_ir.empty());
+  METLIBS_LOG_DEBUG(LOGVAL(!cal_ir.empty()));
 
   //Infrared
   bool ir = false;
@@ -403,50 +269,47 @@ void Sat::setCalibration()
 
     }
 
-  METLIBS_LOG_DEBUG("Sat::setCalibration -- vch.size(): " << vch.size());
+    METLIBS_LOG_DEBUG(LOGVAL(vch.size()));
 
-  //channel "3", "4" and "5" are infrared, the rest are visual
-  int n = vch.size();
-  for (int j=0; j<n; j++) {
+    // channel "3", "4" and "5" are infrared, the rest are visual
+    int n = vch.size();
+    for (int j = 0; j < n; j++) {
 
-    METLIBS_LOG_DEBUG("Sat::setCalibration -- vch["<< j << "]: " << vch[j]);
+      METLIBS_LOG_DEBUG("vch[" << j << "]: " << vch[j]);
 
-    /* hdf5type == 0 => radar or mitiff
-     * hdf5type == 1 => NOAA (HDF5)
-     * hdf5type == 2 => MSG (HDF5)
-     * and channels 4 and 7-11 ar infrared
-     */
-    if(miutil::contains(vch[j], "-")) {
-      ir=false;
-      vis=false;
-    }
-    bool isIRchannel=(((hdf5type == 0) && (vch[j]=="3" ||vch[j]=="4" || vch[j]=="5"))
-        || (hdf5type == 2 && (miutil::contains(vch[j], "4") || miutil::contains(vch[j], "7") ||
-            miutil::contains(vch[j], "8") || miutil::contains(vch[j], "9") || miutil::contains(vch[j], "10") ||
-            miutil::contains(vch[j], "11"))) || (hdf5type == 1 && (miutil::contains(vch[j], "4"))));
-    table_cal ct;
-    if (ir && isIRchannel) {
-      ct.channel = start + "Infrared (" + vch[j] + "):";
-      ct.a= AIr;
-      ct.b= BIr-273.0;//use degrees celsius instead of Kelvin
+      /* hdf5type == 0 => radar or mitiff
+       * hdf5type == 1 => NOAA (HDF5)
+       * hdf5type == 2 => MSG (HDF5)
+       * and channels 4 and 7-11 ar infrared
+       */
+      if (miutil::contains(vch[j], "-")) {
+        ir = false;
+        vis = false;
+      }
+      bool isIRchannel = (((hdf5type == 0) && (vch[j] == "3" || vch[j] == "4" || vch[j] == "5")) ||
+                          (hdf5type == 2 && (miutil::contains(vch[j], "4") || miutil::contains(vch[j], "7") || miutil::contains(vch[j], "8") ||
+                                             miutil::contains(vch[j], "9") || miutil::contains(vch[j], "10") || miutil::contains(vch[j], "11"))) ||
+                          (hdf5type == 1 && (miutil::contains(vch[j], "4"))));
+      table_cal ct;
+      if (ir && isIRchannel) {
+        ct.channel = start + "Infrared (" + vch[j] + "):";
+        ct.a = AIr;
+        ct.b = BIr - 273.0; // use degrees celsius instead of Kelvin
 
-      METLIBS_LOG_DEBUG("Sat::setCalibration -- ir ct.a: " << ct.a);
-      METLIBS_LOG_DEBUG("Sat::setCalibration -- ir ct.b: " << ct.a);
+        METLIBS_LOG_DEBUG(LOGVAL(ct.a) << LOGVAL(ct.b));
 
-      calibrationTable[j]=ct;
-      cal_channels.push_back(ct.channel);
-    } else if (vis) {
-      ct.channel = start + "Visual (" + vch[j] + "):";
-      ct.a= AVis;
-      ct.b= BVis;
+        calibrationTable[j] = ct;
+        cal_channels.push_back(ct.channel);
+      } else if (vis) {
+        ct.channel = start + "Visual (" + vch[j] + "):";
+        ct.a = AVis;
+        ct.b = BVis;
 
-      METLIBS_LOG_DEBUG("Sat::setCalibration -- vis ct.a: " << ct.a);
-      METLIBS_LOG_DEBUG("Sat::setCalibration -- vis ct.b: " << ct.a);
+        METLIBS_LOG_DEBUG(LOGVAL(ct.a) << LOGVAL(ct.b));
 
-      calibrationTable[j]=ct;
-      cal_channels.push_back(ct.channel);
-    }
-
+        calibrationTable[j] = ct;
+        cal_channels.push_back(ct.channel);
+      }
   }
 }
 
@@ -458,16 +321,16 @@ void Sat::setAnnotation()
     annotation += " MOSAIKK ";
   else
     annotation += " ";
-  annotation += filetype;
+  annotation += subtype_name();
   annotation += " ";
   annotation += plotChannels;
   annotation += " ";
-  annotation += time.format("%D %H:%M");
+  annotation += time.format("%D %H:%M", "", true);
   if (mosaic) {
     //add info about first/last mosaic-file
     std::string temp = " (";
-    temp += firstMosaicFileTime.format("%H:%M");
-    temp +=" - " + lastMosaicFileTime.format("%H:%M");
+    temp += firstMosaicFileTime.format("%H:%M", "", true);
+    temp +=" - " + lastMosaicFileTime.format("%H:%M", "", true);
     temp+= ")";
     annotation+=temp;
   }
@@ -481,7 +344,7 @@ void Sat::setPlotName()
     plotname += " MOSAIKK ";
   else
     plotname += " ";
-  plotname += filetype;
+  plotname += subtype_name();
   plotname += " ";
   plotname += plotChannels;
   if (!autoFile)
@@ -490,29 +353,17 @@ void Sat::setPlotName()
 
 void Sat::setArea()
 {
-  METLIBS_LOG_SCOPE(Ax<<" : "<<Ay<<" : "<<Bx<<" : "<<By << " : " << proj_string);
-
-  // If the mitiff image contains no proj string, it is probably transformed to +R=6371000
-  // and adjusted to fit nwp-data and maps.
-  //These adjustments require no conversion between +R=6371000 and ellps=WGS84,
-  // and therefore no +datum or +towgs84 are given.
-  if (proj_string == "") {
-    std::stringstream tmp_proj_string;
-    tmp_proj_string << "+proj=stere";
-    tmp_proj_string << " +lon_0=" << GridRot;
-    tmp_proj_string << " +lat_ts=" << TrueLat;
-    tmp_proj_string << " +lat_0=90";
-    tmp_proj_string << " +R=6371000";
-    tmp_proj_string << " +units=km";
-    tmp_proj_string << " +x_0=" << (Bx*-1000.);
-    tmp_proj_string << " +y_0=" << (By*-1000.)+(Ay*area.ny*1000.);
-    proj_string = tmp_proj_string.str();
+  METLIBS_LOG_SCOPE(LOGVAL(Ax) << LOGVAL(Ay) << LOGVAL(Bx) << LOGVAL(By) << LOGVAL(projection.getProj4Definition()));
+  area.setP(projection);
+  float x0 = Bx, y0 = By;
+  float x1 = x0 + area.nx * Ax, y1 = y0 + area.ny * Ay;
+  if (Ay < 0) {
+    std::swap(y0, y1);
+    Ay = -Ay;
   }
-  Projection p(proj_string);
-  area.setP(p);
   area.resolutionX = Ax;
   area.resolutionY = Ay;
-  Rectangle r(0., 0., area.nx*area.resolutionX, area.ny*area.resolutionY);
+  const Rectangle r(x0, y0, x1, y1);
   area.setR(r);
 }
 
@@ -523,8 +374,8 @@ void Sat::cleanup()
   area.nx = 0;
   area.ny = 0;
 
-  delete[] image;
-  image = 0;
+  delete[] image_rgba_;
+  image_rgba_ = 0;
 
   for (int i=0; i<maxch; i++) {
     delete[] rawimage[i];
@@ -536,7 +387,6 @@ void Sat::cleanup()
     origimage[j] = 0;
   }
 
-  calibidx= -1;
   annotation.erase();
   plotname.erase();
   approved= false;

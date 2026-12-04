@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2017 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -9,7 +9,7 @@
   0313 OSLO
   NORWAY
   email: diana@met.no
-  
+
   This file is part of Diana
 
   Diana is free software; you can redistribute it and/or modify
@@ -21,20 +21,18 @@
   but WITHOUT ANY WARRANTY; without even the implied warranty of
   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
   GNU General Public License for more details.
-  
+
   You should have received a copy of the GNU General Public License
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "qtWorkArea.h"
-#include "qtGLwidget.h"
-#include "diEditItemManager.h"
+
 #include "diController.h"
+#include "diMainPaintable.h"
+#include "diPaintableWidget.h"
+#include "qtMainUiEventHandler.h"
 
 #include <QVBoxLayout>
 
@@ -45,21 +43,18 @@
 #include <paint_remove_cursor.xpm>
 #include <paint_forbidden_cursor.xpm>
 
-WorkArea::WorkArea(Controller *co,  QWidget* parent)
-  : QWidget(parent)
-  , glw(new GLwidget(co))
-  , qw(DiPaintable::createWidget(glw, this))
-  , currentCursor(keep_it)
+WorkArea::WorkArea(Controller* co, QWidget* parent)
+    : QWidget(parent)
+    , glw(new MainPaintable(co))
+    , gli(new MainUiEventHandler(glw))
+    , qw(diana::createPaintableWidget(glw, gli, this))
+    , currentCursor(keep_it)
 {
-  qw->setMinimumSize( 300, 200 );
+  qw->setMinimumSize(300, 200);
   qw->setMouseTracking(true);
 
-  EditItemManager *editm = static_cast<EditItemManager *>(co->getManager("EDITDRAWING"));
-  if (editm)
-    connect(editm, SIGNAL(repaintNeeded()), qw, SLOT(updateGL())); // e.g. during undo/redo
-
-  connect(glw, SIGNAL(changeCursor(cursortype)),
-      this, SLOT(changeCursor(cursortype)));
+  connect(co, &Controller::repaintNeeded, this, &WorkArea::onRepaintRequested); // e.g. during undo/redo
+  connect(gli, &MainUiEventHandler::changeCursor, this, &WorkArea::changeCursor);
 
   QVBoxLayout* vlayout = new QVBoxLayout(this);
   vlayout->addWidget(qw, 1);
@@ -71,7 +66,15 @@ WorkArea::WorkArea(Controller *co,  QWidget* parent)
 WorkArea::~WorkArea()
 {
   delete qw;
+  delete gli;
   delete glw;
+}
+
+void WorkArea::onRepaintRequested(bool updateBackgroundBuffer)
+{
+  if (updateBackgroundBuffer)
+    glw->requestBackgroundBufferUpdate();
+  updateGL();
 }
 
 void WorkArea::updateGL()

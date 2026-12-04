@@ -28,7 +28,10 @@
 */
 
 #include "drawingpolyline.h"
+
 #include "EditItems/drawingstylemanager.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <cmath>
 
@@ -43,11 +46,11 @@ PolyLine::~PolyLine()
 {
 }
 
-bool PolyLine::hit(const QPointF &pos, bool selected) const
+DrawingItemBase::HitType PolyLine::hit(const QPointF &pos, bool selected) const
 {
   // Have we hit the edge?
   if (points_.size() >= 2 && hitLine(pos) != -1)
-    return true;
+    return Line;
 
   const QVariantMap style = DrawingStyleManager::instance()->getStyle(this);
 
@@ -56,20 +59,20 @@ bool PolyLine::hit(const QPointF &pos, bool selected) const
     if (style.value("linesmooth").toBool()) {
       const QPainterPath path = DrawingStyleManager::interpolateToPath(points_, closed);
       if (path.contains(pos))
-        return true;
+        return Area;
     } else {
       const QPolygonF polygon(points_.toVector());
       if (polygon.containsPoint(pos, Qt::OddEvenFill))
-        return true;
+        return Area;
     }
   }
-  return false;
+  return None;
 }
 
-bool PolyLine::hit(const QRectF &rect) const
+DrawingItemBase::HitType PolyLine::hit(const QRectF &rect) const
 {
   Q_UNUSED(rect);
-  return false; // for now
+  return None; // for now
 }
 
 /**
@@ -161,7 +164,7 @@ int PolyLine::hitLine(const QPointF &position) const
 
 qreal PolyLine::dist2(const QPointF &v, const QPointF &w)
 {
-  return sqr(v.x() - w.x()) + sqr(v.y() - w.y());
+  return miutil::absval2(v.x() - w.x(), v.y() - w.y());
 }
 
 // Returns the distance between \a p and the line between \a v and \a w.

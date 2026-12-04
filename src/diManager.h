@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id: diController.cc 3685 2013-09-11 17:19:09Z davidb $
-
-  Copyright (C) 2013 met.no
+  Copyright (C) 2013-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -32,12 +30,11 @@
 #ifndef MANAGER_H
 #define MANAGER_H
 
-#include "diCommonTypes.h"
-#include "diMapMode.h"
 #include "diPlot.h"
-
-#include <diField/diArea.h>
-#include <puTools/miTime.h>
+#include "diPlotCommand.h"
+#include "diPlotElement.h"
+#include "diPlotStatus.h"
+#include "diTimeTypes.h"
 
 #include <QObject>
 
@@ -45,6 +42,7 @@
 #include <vector>
 
 class PlotModule;
+class EventResult;
 class QKeyEvent;
 class QMouseEvent;
 
@@ -61,25 +59,29 @@ public:
 
   virtual bool parseSetup() = 0;
 
-  virtual std::vector<miutil::miTime> getTimes() const = 0;
-  virtual bool changeProjection(const Area& newArea) = 0;
-  virtual bool prepare(const miutil::miTime &time) = 0;
+  virtual plottimes_t getTimes() const = 0;
+  virtual void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) = 0;
+  virtual void changeTime(const miutil::miTime& time) = 0;
+  virtual PlotStatus getStatus() = 0;
 
   virtual void setCanvas(DiCanvas* canvas);
   DiCanvas* canvas() const
     { return mCanvas; }
 
   virtual void plot(DiGLPainter* gl, bool under, bool over) = 0;
-  virtual void plot(DiGLPainter* gl, Plot::PlotOrder zorder)
-    { plot(gl, zorder == Plot::LINES, zorder == Plot::OVERLAY); }
+  virtual void plot(DiGLPainter* gl, PlotOrder zorder) { plot(gl, zorder == PO_LINES, zorder == PO_OVERLAY); }
 
-  virtual bool processInput(const std::vector<std::string>& inp) = 0;
+  virtual bool processInput(const PlotCommand_cpv& inp) = 0;
 
   virtual void sendMouseEvent(QMouseEvent* event, EventResult& res) = 0;
   virtual void sendKeyboardEvent(QKeyEvent* event, EventResult& res) = 0;
 
   virtual std::vector<std::string> getAnnotations() const = 0;
   virtual std::vector<PlotElement> getPlotElements() = 0;
+  virtual QString plotElementTag() const = 0;
+
+  //! enable a plot element; returns true iff some change happened (plot found and change in enabled state)
+  virtual bool enablePlotElement(const PlotElement &) = 0;
 
   virtual bool isEnabled() const;
   virtual bool isEditing() const;
@@ -90,11 +92,8 @@ public slots:
   virtual void setEditing(bool enable);
   virtual void setFocus(bool enable);
 
-signals:
-  void timesUpdated();
-
-protected:
-  virtual bool parseKeyValue(const std::string &string, QString &key, QString &value);
+Q_SIGNALS:
+  void repaintNeeded(bool updateBackgroundBuffer);
 
 private:
   // Whether the manager has a finished product to show.

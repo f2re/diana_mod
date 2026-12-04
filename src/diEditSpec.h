@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,23 +29,11 @@
 #ifndef _diEditSpec_h
 #define _diEditSpec_h
 
-#include <puTools/miTime.h>
+#include "diPlotCommand.h"
 #include <diField/diArea.h>
-#include <vector>
+#include <puTools/miTime.h>
 #include <set>
-
-const std::string OBJECTS_ANALYSIS= "Analyse";
-const std::string OBJECTS_SIGMAPS=  "Sigkart";
-
-
-
-  /**
-     \brief saved product source
-  */
-enum dataSource {
-  data_local,
-  data_server
-};
+#include <vector>
 
   /**
      \brief saved "products" (product elements)
@@ -54,7 +42,7 @@ struct savedProduct {
   std::string productName;
   std::string pid;      ///< productid    ("VA")
   miutil::miTime ptime;      ///< product time
-  dataSource source; ///< source
+  bool localSource; ///< source
   int  element;      ///< -1=objects, 0,1,...=field number
   std::string filename; ///< full filename
   std::string selectObjectTypes;   ///< fronts,symbols,areas to read
@@ -78,8 +66,8 @@ struct EditProductField {
   // gui <--> controller
   std::string name;                    ///< field-name
   std::string filename;
-  std::string localFilename;
-  std::string prodFilename;
+  std::vector<std::string> localFilename;
+  std::vector<std::string> prodFilename;
   // gui --> controller
   bool fromfield;                   ///< make from field
   std::string fromfname;               ///< from-field: model,name,..
@@ -100,29 +88,25 @@ struct EditProductField {
 struct EditProduct {
   // gui <--> controller
   std::string name;                    ///< productname
-  std::vector<std::string> drawtools;       ///< tools to use
   std::vector<EditProductId> pids;       ///< legal product-id's
   std::vector <savedProduct> objectprods;///< products to fetch objects from
   std::vector<EditProductField> fields;  ///< required fields
-  std::string local_savedir;                 ///< directory for saved product
-  std::string prod_savedir;                 ///< directory for saved product
+  std::vector<std::string> local_savedirs;                 ///< directories for saved product
+  std::vector<std::string> prod_savedirs;                 ///< directories for saved product
   std::vector<std::string> inputdirs;       ///< savedir is always the first ???
-  std::string inputFieldFormat;        ///< inputFieldFormat netcdf,felt,wdb etc
+  std::string inputFieldFormat;             ///< inputFieldFormat netcdf,felt etc
   std::string inputFieldConfig;        ///< fimex xml-config
   std::vector<std::string> combinedirs;     ///< directory for combined product
   std::string combineBorders;          ///< "ANAborders."  (ANAborders.DNMI etc.)
   std::string objectsFilenamePart;     ///< "ANAdraw"
   std::string commentFilenamePart;     ///< "ANAcomm"
-  std::vector <std::string> labels;         ///< annotations
-  std::vector <std::string> OKstrings;      ///< define map background and area and other OKStrings
+  PlotCommand_cpv labels;         ///< annotations
+  PlotCommand_cpv OKstrings;      ///< define map background and area and other OKStrings
   std::string commandFilename;         ///< file to read okstrings...
-  bool  areaminimize;               ///< minimize area due to undef. values
   int standardSymbolSize;           ///< default symbol size for this product
   int complexSymbolSize;            ///< default complex symbol size
   int frontLineWidth;               ///< default front line width
   int areaLineWidth;                ///< default front line width
-  int winX;                         ///< main window width, adjustment to the map area
-  int winY;                         ///< main window height, adjustment to the map area
   bool  startEarly;                 ///< earliest start time set, or not
   bool  startLate;                  ///< latest   start time set, or not
   int   minutesStartEarly;          ///< earliest start time offset (+/-minutes)

@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,27 +27,26 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diPrintOptions.h"
 #include "diLocalSetupParser.h"
+#include "miSetupParser.h"
 
-#include <puTools/miSetupParser.h>
+#include <puTools/miStringFunctions.h>
+
+#include <iostream>
 #include <fstream>
 
 #define MILOGGER_CATEGORY "diana.PrintOptions"
 #include <miLogger/miLogging.h>
-#include <iostream>
 
 using namespace d_print;
 using namespace::miutil;
-using namespace std;
 
-vector<printerManager::printerExtra> printerManager::printers;
-map<std::string,d_print::PageSize> printerManager::pages;
-map<d_print::PageSize,d_print::PaperSize> printerManager::pagesizes;
+std::vector<printerManager::printerExtra> printerManager::printers;
+std::map<std::string, d_print::PageSize> printerManager::pages;
+std::map<d_print::PageSize, d_print::PaperSize> printerManager::pagesizes;
 std::string printerManager::pcommand;
 
 /*
@@ -91,22 +90,14 @@ std::string printerManager::pcommand;
 */
 void printOptions::printPrintOptions()
 {
-  cerr << "printOptions: " << endl;
-  cerr << fname << " name of output file" << endl;
-  cerr << printer << " name of printer" << endl;
-  cerr << orientation << " paper-orientation" << endl;
-  cerr << colop << " use of colour" << endl;
-  cerr << pagesize << " pagesize in standard notation" << endl;
-  cerr << papersize.hsize << ", " << papersize.vsize << " size of paper in mm" << endl;
-  cerr << numcopies << " number of copies" << endl;
-  cerr << usecustomsize << " use papersize instead of pagesize" << endl;
-  cerr << fittopage << " fit output to page" << endl;
-  cerr << drawbackground <<  " fill with background colour" << endl;
-  cerr << doEPS << " make encapsulated postscript" << endl;
-  cerr << viewport_x0 << " OpenGL viewport coordinates llcx" << endl;
-  cerr << viewport_y0 << " OpenGL viewport coordinates llcy" << endl;
-  cerr << viewport_width << " OpenGL viewport coordinates width" << endl;
-  cerr << viewport_height << " OpenGL viewport coordinates height" << endl;
+  std::cerr << "printOptions: " << std::endl;
+  std::cerr << fname << " name of output file" << std::endl;
+  std::cerr << printer << " name of printer" << std::endl;
+  std::cerr << orientation << " paper-orientation" << std::endl;
+  std::cerr << colop << " use of colour" << std::endl;
+  std::cerr << pagesize << " pagesize in standard notation" << std::endl;
+  std::cerr << papersize.hsize << ", " << papersize.vsize << " size of paper in mm" << std::endl;
+  std::cerr << usecustomsize << " use papersize instead of pagesize" << std::endl;
 }
 
 printerManager::printerManager()
@@ -188,11 +179,14 @@ void printerManager::initialize()
 // expand variables in pcommand
 bool printerManager::expandCommand(std::string& com, const printOptions& po)
 {
+  if (com.find("{numcopies}") != std::string::npos)
+    METLIBS_LOG_WARN("print command with {numcopies}, which is always 1: '" << com << "'");
+
   miutil::replace(com, "{printer}", po.printer);
   miutil::replace(com, "{filename}", po.fname);
 
   miutil::replace(com, "{hash}", "#"); // setupParser is not fond of #'s
-  miutil::replace(com, "{numcopies}", miutil::from_number(po.numcopies));
+  miutil::replace(com, "{numcopies}", "1");
 
   return true;
 }
@@ -207,17 +201,16 @@ bool printerManager::readPrinterInfo(const std::string fname)
     return false;
 
   // open filestream
-  ifstream file(fname.c_str());
-  if (!file){
-    METLIBS_LOG_ERROR("printerManager ERROR: can't open printer definition file " <<
-      fname);
+  std::ifstream file(fname);
+  if (!file) {
+    METLIBS_LOG_ERROR("Cannot open printer definition file '" << fname << "'");
     return false;
   }
 
   int j=-1;
   std::string s;
-  string comkey,com;
-  vector<std::string> vs, vvs;
+  std::string comkey, com;
+  std::vector<std::string> vs, vvs;
   bool incom= false;
 
   while (getline(file,s)){
@@ -285,8 +278,7 @@ PaperSize printerManager::getSize(const PageSize ps)// size from page
   return prs;
 }
 
-bool printerManager::checkSpecial(const printOptions& po,
-				  map<string,string>& mc)
+bool printerManager::checkSpecial(const printOptions& po, std::map<std::string, std::string>& mc)
 {
   if (!printers.size()) return false;
   mc.clear();
@@ -311,7 +303,7 @@ bool printerManager::checkSpecial(const printOptions& po,
 bool printerManager::parseSetup() {
 
   std::string section="PRINTING";
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
 
   const std::string key_command=   "printcommand";
   const std::string key_manualcom= "manualcommands";
@@ -320,7 +312,7 @@ bool printerManager::parseSetup() {
   std::string printerfile= "";
 
   if (!SetupParser::getSection(section,vstr)){
-    METLIBS_LOG_ERROR("No " << section << " section in setupfile, ok.");
+    METLIBS_LOG_WARN("No " << section << " section in setupfile, ok.");
     return true;
   }
 
@@ -328,7 +320,7 @@ bool printerManager::parseSetup() {
   int i,n,nv,nvstr=vstr.size();
 
   for (nv=0; nv<nvstr; nv++) {
-    vector<std::string> tokens= miutil::split(vstr[nv], ",", true);
+    std::vector<std::string> tokens = miutil::split(vstr[nv], ",", true);
     n= tokens.size();
     std::string name;
 

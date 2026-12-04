@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2019 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,8 +29,9 @@
 #ifndef diMItiff_h
 #define diMItiff_h
 
-#include <diSat.h>
-#include <miRaster/satimg.h>
+#include "diColour.h"
+#include "diSat.h"
+
 #include <vector>
 
 /**
@@ -53,7 +52,7 @@ public:
   ///read palette info
   static bool readMItiffPalette(const std::string& filename, std::vector<Colour>& col);
   ///set channels depending on solar heigt
-  static bool day_night(SatFileInfo& file, std::string& channels);
+  static bool day_night(const SatFileInfo& file, std::string& channels);
 };
 
 #endif

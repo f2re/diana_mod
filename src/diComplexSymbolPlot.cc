@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,22 +27,22 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diComplexSymbolPlot.h"
 
 #include "diGLPainter.h"
+#include "diGlUtilities.h"
 #include "diWeatherSymbol.h"
 
 #include <puTools/miStringFunctions.h>
+
+#include <QPolygonF>
 
 #define MILOGGER_CATEGORY "diana.ComplexSymbolPlot"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
 //Define symbols from font
 #define SIG1SYMBOL 248
@@ -67,12 +67,30 @@ using namespace std;
 #define SHOWERSYMBOL 109
 #define FZRASYMBOL 93
 
+namespace {
+
+struct ChangeColour
+{
+  ChangeColour(DiGLPainter* gl, const Colour& c)
+      : gl_(gl)
+      , restore_(gl_->getColour())
+  {
+    gl_->setColour(c);
+  }
+  ~ChangeColour() { gl_->setColour(restore_); }
+
+  DiGLPainter* gl_;
+  const Colour restore_;
+};
+
+} // namespace
+
 //static variables
 // text used in new complex symbols
 
-vector <std::string> ComplexSymbolPlot::currentSymbolStrings; //symbolstrings
-vector <std::string> ComplexSymbolPlot::currentXStrings; //xtext
-set <std::string> ComplexSymbolPlot::clist; //texts used in combobox
+std::vector<std::string> ComplexSymbolPlot::currentSymbolStrings; // symbolstrings
+std::vector<std::string> ComplexSymbolPlot::currentXStrings;      // xtext
+std::set<std::string> ComplexSymbolPlot::clist;                   // texts used in combobox
 float ComplexSymbolPlot::textShrink=1.5;
 
 ComplexSymbolPlot::ComplexSymbolPlot(int drawIndex)
@@ -204,20 +222,12 @@ void ComplexSymbolPlot::initCurrentStrings(int drawIndex)
   case 1023:
     currentXStrings.push_back("");
     currentXStrings.push_back("");
-#ifdef SMHI
-    currentSymbolStrings.push_back("BKN/OVC");
-#else
     currentSymbolStrings.push_back("BKN/OVC STF");
-#endif
     break;
   case 1024:
     currentXStrings.push_back("");
     currentXStrings.push_back("");
-#ifdef SMHI
-    currentSymbolStrings.push_back("BKN/OVC");
-#else
     currentSymbolStrings.push_back("BKN/OVC STF");
-#endif
     break;
   case 1027:
     currentSymbolStrings.push_back("");
@@ -236,7 +246,7 @@ void ComplexSymbolPlot::initCurrentStrings(int drawIndex)
     currentSymbolStrings.push_back("");
     break;
   case 1036:
-    currentSymbolStrings.push_back("0\xB0:x"); // was "0�:x";
+    currentSymbolStrings.push_back("0°:x"); // was "0<deg>:x";
     currentSymbolStrings.push_back("");
     break;
  case 1040:
@@ -269,7 +279,7 @@ void ComplexSymbolPlot::draw(DiGLPainter* gl, int drawIndex, float x,float y,int
   symbolSizeToPlot=size;
   xvisible=false;
   nstringsvisible=0;
-  gl->PushMatrix();
+  diutil::GlMatrixPushPop pushpop(gl);
   gl->Translatef(x, y, 0.0);
   gl->Rotatef(rot,0.0,0.0,1.0);
   //scale linewidth to symbolsize
@@ -439,14 +449,13 @@ void ComplexSymbolPlot::draw(DiGLPainter* gl, int drawIndex, float x,float y,int
       drawIndex << " not defined ");
     return;
   }
-  gl->PopMatrix();
 }
 
 void ComplexSymbolPlot::drawSymbol(DiGLPainter* gl, int index,float x,float y)
 {
   METLIBS_LOG_SCOPE();
   float cw,ch;
-  gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+  gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
   gl->getCharSize(index,cw,ch);
   gl->drawChar(index,x-cw/2,y-ch/2,0.0);
 }
@@ -470,9 +479,7 @@ void ComplexSymbolPlot::drawSigTextBoxString(DiGLPainter* gl, float& x,float& y,
   METLIBS_LOG_SCOPE();
   float cw,ch;
   getComplexSize(gl, 1999,cw,ch);
-  //gl->setFont(poptions.fontname,poptions.fontface,symbolSizeToPlot/3);
-  gl->setFont("Helvetica","BOLD",12);
- // gl->setFont("Arial","NORMAL",12);
+  gl->setFont(diutil::SCALEFONT, diutil::F_BOLD, 12);
   gl->drawText(sigString,x+0.45 ,y-0.4,0.0);
   METLIBS_LOG_DEBUG(LOGVAL(sigString));
   nstringsvisible=10;
@@ -510,14 +517,14 @@ void ComplexSymbolPlot::drawTextBox(DiGLPainter* gl, int drawIndex,int size, flo
   METLIBS_LOG_DEBUG(LOGVAL(drawIndex) << LOGVAL(x) << LOGVAL(y));
   symbolSizeToPlot=size;
   xvisible=false;
-  gl->PushMatrix();
+  diutil::GlMatrixPushPop pushpop(gl);
   gl->Translatef(x, y, 0.0);
   gl->Rotatef(rot,0.0,0.0,1.0);
   //scale linewidth to symbolsize
   float linewidth=symbolSizeToPlot/50+1;
   gl->LineWidth(linewidth);
   drawBox(gl, drawIndex,0,0,false);
-  gl->Color3f(0.0, 0.0, 0.0);
+  gl->setColour(Colour::BLACK);
 
   float sx, sy, cw, ch;
   sx = 0.0; sy = 0.0;
@@ -530,7 +537,6 @@ void ComplexSymbolPlot::drawTextBox(DiGLPainter* gl, int drawIndex,int size, flo
     drawSigTextBoxString(gl, sx,sy,whitebox);
     sy -= 0.5*ch;
   }
-  gl->PopMatrix();
 }
 
 void ComplexSymbolPlot::drawColoredSigText(DiGLPainter* gl, float x,float y, bool whitebox)
@@ -644,10 +650,7 @@ void ComplexSymbolPlot::drawSig5(DiGLPainter* gl, float x,float y)
   drawSymbol(gl, SIG2SYMBOL,x+0.4*cw,y-0.5*ch);
 
   getComplexSize(gl, 1005,cw,ch);
-  gl->Begin(DiGLPainter::gl_LINE_STRIP);
-  gl->Vertex2f(x-0.3*cw,y-0.3*ch);
-  gl->Vertex2f(x+0.3*cw,y+0.3*ch);
-  gl->End();
+  gl->drawLine(x-0.3*cw, y-0.3*ch, x+0.3*cw, y+0.3*ch);
 }
 
 
@@ -660,12 +663,9 @@ void ComplexSymbolPlot::drawSig6(DiGLPainter* gl, float x,float y)
   getComplexSize(gl, 1003,cw,ch);
   drawSymbol(gl, SIG3SYMBOL,x-0.3*cw,y+1.05*ch);
   getComplexSize(gl, 1004,cw,ch);
-  drawSymbol(gl, SIG4SYMBOL,x+0.45,y-0.5*ch);
+  drawSymbol(gl, SIG4SYMBOL,x+0.45*cw,y-0.5*ch);
   getComplexSize(gl, 1006,cw,ch);
-  gl->Begin(DiGLPainter::gl_LINE_STRIP);
-  gl->Vertex2f(x-0.35*cw,y-0.35*ch);
-  gl->Vertex2f(x+0.35*cw,y+0.35*ch);
-  gl->End();
+  gl->drawLine(x-0.35*cw, y-0.35*ch, x+0.35*cw, y+0.35*ch);
 }
 
 
@@ -685,10 +685,7 @@ void ComplexSymbolPlot::drawSig7(DiGLPainter* gl, float x,float y)
   gl->drawText(xstrings[1],x-cw2/2,y-1.1*ch2,0.0);
   float sw,sh;
   getComplexSize(gl, 1007,sw,sh);
-  gl->Begin(DiGLPainter::gl_LINE_STRIP);
-  gl->Vertex2f(x-sw/2,y);
-  gl->Vertex2f(x+sw/2,y);
-  gl->End();
+  gl->drawLine(x-sw/2, y, x+sw/2, y);
   xvisible=true;
 }
 
@@ -833,7 +830,7 @@ void ComplexSymbolPlot::drawSig17(DiGLPainter* gl, float x,float y)
   nstringsvisible=1;
   float sw,sh;
   getComplexSize(gl, 1000,sw,sh);
-  gl->drawRect(x-0.5*sw, y-0.5*sh, x+0.5*sw, y+0.5*sh);
+  gl->drawRect(false, x-0.5*sw, y-0.5*sh, x+0.5*sw, y+0.5*sh);
   symbolSizeToPlot=int(symbolSizeToPlot*textShrink);
 }
 
@@ -873,8 +870,7 @@ void ComplexSymbolPlot::drawSig29(DiGLPainter* gl, float x, float y)
   symbolSizeToPlot=int(symbolSizeToPlot/textShrink/2);
   if (symbolStrings.size()>0)
     sigString=symbolStrings[0];
-  drawFlag(gl, 1000,x,y,true); //fill;
-  drawFlag(gl, 1000,x,y,false); //border
+  drawFlag(gl, 1000, x, y);
   drawSigString(gl, x,y,false);
   nstringsvisible=1;
   symbolSizeToPlot=int(symbolSizeToPlot*textShrink*2);
@@ -887,15 +883,11 @@ void ComplexSymbolPlot::drawSig30(DiGLPainter* gl, float x, float y)
     drawBox(gl, 1030,x,y);
   }
   drawSymbol(gl, FOGSYMBOL,x,y);
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-  gl->setColour(borderColour);
+  ChangeColour cc(gl, borderColour);
   float cw,ch;
   gl->setFont(poptions.fontname,poptions.fontface,symbolSizeToPlot/2);
   gl->getTextSize("V",cw,ch);
   gl->drawText("V",x-cw/2,y-ch/2,0.0);
-  gl->Color4fv(currentColor);
-
 }
 
 //Nuclear
@@ -918,7 +910,7 @@ void ComplexSymbolPlot::drawSig33(DiGLPainter* gl, float x, float y)
   //  if (whiteBox) drawBox(gl, 1000,x,y,true);
   drawBox(gl, 1000,x,y,false);
 
-  poptions.fontface="italic";
+  poptions.fontface = diutil::F_ITALIC;
   drawSigString(gl, x,y);
   nstringsvisible=1;
 }
@@ -953,116 +945,64 @@ void ComplexSymbolPlot::drawBox(DiGLPainter* gl, int index,float x, float y,
 {
   METLIBS_LOG_SCOPE(LOGVAL(x) << LOGVAL(y) << LOGVAL(fill));
 
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   getComplexSize(gl, index,sw,sh);
   METLIBS_LOG_DEBUG(LOGVAL(sw) << LOGVAL(sh));
 
-  if( fill ){
-    gl->setColour(Colour::fromF(1,1,1,1));
-    gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
-    gl->Begin(DiGLPainter::gl_POLYGON);
-  } else {
-    gl->setColour(borderColour);
-    gl->Begin(DiGLPainter::gl_LINE_LOOP);
-  }
+  ChangeColour cc(gl, fill ? Colour::WHITE : borderColour);
   if (index == 3001) {
-    gl->Vertex2f(x-25000,y-295000);
-    gl->Vertex2f(x-25000,y+37000);
-    gl->Vertex2f(x+1100000,y+37000);
-    gl->Vertex2f(x+1100000,y-295000);
+    gl->drawRect(fill, x-25000, y-295000, x+1100000, y+37000);
+  } else {
+    gl->drawRect(fill, x-0.5*sw, y-0.5*sh, x+0.6*sw, y+0.5*sh);
   }
-  else {
-    gl->Vertex2f(x-0.5*sw,y-0.5*sh);
-    gl->Vertex2f(x-0.5*sw,y+0.5*sh);
-    gl->Vertex2f(x+0.6*sw,y+0.5*sh);
-    gl->Vertex2f(x+0.6*sw,y-0.5*sh);
-  }
-  gl->End();
-
-  gl->Color4fv(currentColor);
 }
 
-void ComplexSymbolPlot::drawFlag(DiGLPainter* gl, int index, float x, float y, bool fill)
+void ComplexSymbolPlot::drawFlag(DiGLPainter* gl, int index, float x, float y)
 {
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   std::string s = "10";
   gl->setFont(poptions.fontname,poptions.fontface,symbolSizeToPlot);
   gl->getTextSize(s,sw,sh);
-  sw=1.1*sw; sh=1.2*sh;
-  sh = sh*1.5;
-  sw = sw*1.5;
+  sw *= 1.1*1.5;
+  sh *= 1.2*1.5;
+  const int NSTEP = 10;
+  const float radius = sw/2, y2 = y+0.5*sh, y3 = y-0.5*sh, tiltEnd = sh/3, tiltStep = tiltEnd / NSTEP;
 
-  DiGLPainter::GLfloat radius = sw/2;
-
-  DiGLPainter::GLfloat y2 = y+0.5*sh;
-  DiGLPainter::GLfloat y3 = y-0.5*sh;
-  DiGLPainter::GLfloat x1;
-  DiGLPainter::GLfloat y1;
-  DiGLPainter::GLfloat offset=sh/3;
-
-  gl->LineWidth(1);
-  if(fill) {
-    gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
-    gl->Begin(DiGLPainter::gl_POLYGON);
-    gl->Color4f(1.0,1.0,1.0,1.0);
-  } else {
-    gl->Begin(DiGLPainter::gl_LINE_LOOP);
-    gl->setColour(borderColour);
+  float rcos[NSTEP+1], rsin2[NSTEP+1];
+  for (int i=0; i<=NSTEP; ++i) {
+    rcos[i]  = cos(i*M_PI/NSTEP) * radius;
+    rsin2[i] = sin(i*M_PI/NSTEP) * radius * 0.5;
   }
 
-  gl->Vertex2f(x-sw,y-0.5*sh+offset);
-  gl->Vertex2f(x-sw,y+0.5*sh+offset);
-  for(int i=0;i<11;++i){
-    x1 = x -radius*cos(i*M_PI/10.0)-sw/2;
-    y1 = y2 - 0.5*radius*sin(i*M_PI/10.0);
-    gl->Vertex2f(x1,y1+offset);
-    offset-=sh/30;
-  }
-  offset+=sh/30;
+  QPolygonF polygon;
+  polygon << QPointF(x-sw, y3 + tiltEnd)
+          << QPointF(x-sw, y2 + tiltEnd);
 
-  for(int i=0;i<10;++i){
-      x1 = x + sw/2 - radius*cos(i*M_PI/10.0);
-      y1 = y2+0.5*radius*sin(i*M_PI/10.0);
-      gl->Vertex2f(x1,y1+offset);
-      offset-=sh/30;
-  }
+  for (int i=0; i<=NSTEP; ++i)
+    polygon << QPointF(x - radius - rcos[i], y2 - rsin2[i] + (NSTEP-i)*tiltStep);
+  for (int i=0; i<NSTEP; ++i)
+    polygon << QPointF(x + radius - rcos[i], y2 + rsin2[i] - i*tiltStep);
 
-  gl->Vertex2f(x+sw,y+0.5*sh+offset);
-  gl->Vertex2f(x+sw,y-0.5*sh+offset);
-  //  offset+=sh/50;
+  polygon << QPointF(x+sw, y2 - tiltEnd)
+          << QPointF(x+sw, y3 - tiltEnd);
 
-  for(int i=0;i<11;++i){
-      x1 = x + sw/2 +radius*cos(i*M_PI/10.0);
-      y1 = y3+0.5*radius*sin(i*M_PI/10.0);
-      gl->Vertex2f(x1,y1+offset);
-      offset+=sh/30;
-  }
-  offset-=sh/30;
+  for (int i=0; i<=NSTEP; ++i)
+    polygon << QPointF(x + radius + rcos[i], y3 + rsin2[i] - (NSTEP-i)*tiltStep);
+  for(int i=0; i<=NSTEP; ++i)
+    polygon << QPointF(x - radius + rcos[i], y3 - rsin2[i] + i*tiltStep);
 
-  for(int i=0;i<10;++i){
-    x1 = x +radius*cos(i*M_PI/10.0)-sw/2;
-    y1 = y3 - 0.5*radius*sin(i*M_PI/10.0);
-    gl->Vertex2f(x1,y1+offset);
-    offset+=sh/30;
-  }
+  gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
+  ChangeColour cc(gl, Colour::WHITE);
+  gl->drawPolygon(polygon);
 
-  gl->End();
-
-  gl->Color4fv(currentColor);
+  gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_LINE_LOOP);
+  gl->setLineStyle(borderColour, 1);
+  gl->drawPolyline(polygon);
 }
 
 void ComplexSymbolPlot::drawCircle(DiGLPainter* gl, int index,
     float x, float y, bool circle)
 {
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   if(circle) {
     std::string s = "10";
@@ -1085,9 +1025,9 @@ void ComplexSymbolPlot::drawCircle(DiGLPainter* gl, int index,
   }
 
   //draw white background
+  ChangeColour cc(gl, Colour::WHITE);
   if (whiteBox) {
     gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
-    gl->Color4f(1.0,1.0,1.0,1.0);
     gl->Begin(DiGLPainter::gl_POLYGON);
     for(int i=0;i<50;i++){
       xc = sw/2+radius*sin(i*2*M_PI/100.0);
@@ -1116,17 +1056,10 @@ void ComplexSymbolPlot::drawCircle(DiGLPainter* gl, int index,
       gl->Vertex2f(yc,xc);
     }
   gl->End();
-
-  //reset colour
-  gl->Color4fv(currentColor);
 }
 
 void ComplexSymbolPlot::drawDiamond(DiGLPainter* gl, int index,float x, float y)
 {
-  //save curent colour
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   std::string s = "10";
   gl->setFont(poptions.fontname,poptions.fontface,symbolSizeToPlot);
@@ -1134,43 +1067,36 @@ void ComplexSymbolPlot::drawDiamond(DiGLPainter* gl, int index,float x, float y)
   sw=1.1*sw; sh=1.2*sh;
 
   //draw white background
+  ChangeColour cc(gl, Colour::WHITE);
   if (whiteBox) {
     gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
-    gl->Color4f(1.0,1.0,1.0,1.0);
     gl->Begin(DiGLPainter::gl_POLYGON);
-      gl->Vertex2f(0,y-sh);
-      gl->Vertex2f(x-sw,0);
-      gl->Vertex2f(0,y+sh);
-      gl->Vertex2f(x+sw,0);
-    gl->End();
-   }
-
-  //draw diamond
-  gl->LineWidth(2);
-  gl->Begin(DiGLPainter::gl_LINE_LOOP);
-  gl->setColour(borderColour);
     gl->Vertex2f(0,y-sh);
     gl->Vertex2f(x-sw,0);
     gl->Vertex2f(0,y+sh);
     gl->Vertex2f(x+sw,0);
-  gl->End();
+    gl->End();
+  }
 
-  //reset colour
-  gl->Color4fv(currentColor);
+  //draw diamond
+  gl->setLineStyle(borderColour, 2);
+  gl->Begin(DiGLPainter::gl_LINE_LOOP);
+  gl->Vertex2f(0, y - sh);
+  gl->Vertex2f(x - sw, 0);
+  gl->Vertex2f(0, y + sh);
+  gl->Vertex2f(x + sw, 0);
+  gl->End();
 }
 
 void ComplexSymbolPlot::drawNuclear(DiGLPainter* gl, float x, float y)
 {
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   getComplexSize(gl, 1031,sw,sh);
   DiGLPainter::GLfloat xc,yc;
   DiGLPainter::GLfloat radius = sh/1.5;
 
-  gl->setColour(borderColour);
-  gl->drawCircle(0, 0, radius);
+  ChangeColour cc(gl, borderColour);
+  gl->drawCircle(false, 0, 0, radius);
 
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
   gl->Begin(DiGLPainter::gl_POLYGON);
@@ -1195,8 +1121,8 @@ void ComplexSymbolPlot::drawNuclear(DiGLPainter* gl, float x, float y)
     gl->Vertex2f(x,y);
     gl->End();
 
-    gl->Color4f(1.0,1.0,1.0,1.0);
-  gl->Begin(DiGLPainter::gl_POLYGON);
+    gl->setColour(Colour::WHITE);
+    gl->Begin(DiGLPainter::gl_POLYGON);
     gl->Vertex2f(x,y);
     for(int i=100/6;i<200/6;i++){
       xc = radius*cos(i*2*M_PI/100.0);
@@ -1217,27 +1143,20 @@ void ComplexSymbolPlot::drawNuclear(DiGLPainter* gl, float x, float y)
     }
 
     gl->End();
-
-
-  gl->Color4fv(currentColor);
 }
 
 void ComplexSymbolPlot::drawPrecipitation(DiGLPainter* gl, float x, float y)
 {
-  DiGLPainter::GLfloat currentColor[4];
-  gl->GetFloatv(DiGLPainter::gl_CURRENT_COLOR,currentColor);
-
   float sw,sh;
   getComplexSize(gl, 1026,sw,sh);
 
   gl->Rotatef(-45,0.0,0.0,1.0);
 
   if (whiteBox) {
-    gl->Color4f(1,1,1,1);
-    gl->fillRect(-sw, -sh, sw, sh);
+    ChangeColour cc(gl, Colour::WHITE);
+    gl->drawRect(true, -sw, -sh, sw, sh);
   }
 
-  gl->Color4fv(currentColor);
   gl->LineWidth(3);
   gl->drawLine( sw/4,  sh/2-sh/4,  sw/4,  -sh/2-sh/4);
   gl->drawLine( sw/12, sh/2,       sw/12, -sh/2);
@@ -1257,7 +1176,7 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
   diffx=0;
   diffy=0;
   if (index < 1000){
-    gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+    gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
     gl->getCharSize(index,cw,ch);
     sw=ch; sh=ch;
   }
@@ -1271,7 +1190,7 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
       break;
     case 3001:
       if (symbolStrings.size()>1){
-        gl->setFont("Helvetica","BOLD",12);
+        gl->setFont(diutil::SCALEFONT, diutil::F_BOLD, 12);
         cw2=ch2=0;
         for (unsigned int i=0; i<symbolStrings.size(); i++){
           METLIBS_LOG_DEBUG(LOGVAL(cw2) << LOGVAL(ch2));
@@ -1306,32 +1225,32 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
       }
       break;
     case 1001:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(SIG2SYMBOL,cw,ch);
       sw=1.4*cw; sh=1.8*ch;
       break;
     case 1002:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(SIG2SYMBOL,cw,ch);
       sw=1.4*cw; sh=1.8*ch;
       break;
     case 1003:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(SIG3SYMBOL,cw,ch);
       sw=1.2*cw; sh=ch;
       break;
     case 1004:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(SIG3SYMBOL,cw,ch);
       sw=1.2*cw; sh=1.4*ch;
       break;
     case 1005:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       getComplexSize(gl, 1001,cw,ch);
       sw=1.8*cw; sh=1.5*ch;
       break;
     case 1006:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       getComplexSize(gl, 1003,cw,ch);
       sw=1.8*cw; sh=2.8*ch;
       break;
@@ -1458,37 +1377,37 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
         sh=ch2;
       break;
     case 1018:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(RIGHTARROW,cw,ch);
       sw=cw/2; sh=ch/2;
       break;
     case 1019:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(LOWSYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
     case 1020:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(HIGHSYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
     case 1021:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(THUNDERSYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
     case 1022:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(CROSS,cw,ch);
       sw=cw; sh=0.5*ch;
       break;
     case 1025:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(MOUNTAINWAVESYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
     case 1026:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(VULCANOSYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
@@ -1502,7 +1421,7 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
       getComplexSize(gl, 1000,sw,sh);
       break;
     case 1030:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(FOGSYMBOL,cw,ch);
       sw=cw; sh=ch;
       break;
@@ -1532,14 +1451,14 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
       sh = ch2 * 1.3;
       break;
     case 1035:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(NEW_CROSS,cw,ch);
       sw=cw; sh=0.5*ch;
       break;
     case 1036:
       gl->setFont(poptions.fontname,poptions.fontface,symbolSizeToPlot);
-      if (symbolStrings.size()>0)
-        gl->getTextSize(symbolStrings[0],sw,sh);{
+      if (symbolStrings.size()>0) {
+        gl->getTextSize(symbolStrings[0],sw,sh);
         if (symbolStrings.size()>1 && not symbolStrings[1].empty()){
           gl->getTextSize(symbolStrings[1],cw2,ch2);
           if (cw2>sh)  sw=cw2;
@@ -1550,7 +1469,7 @@ void ComplexSymbolPlot::getComplexSize(DiGLPainter* gl, int index, float& sw, fl
       }
       break;
     case 1037:
-      gl->setFont("METSYMBOLFONT",poptions.fontface,symbolSizeToPlot);
+      gl->setFont(diutil::METSYMBOLFONT, poptions.fontface, symbolSizeToPlot);
       gl->getCharSize(WIDESPREADBRSYMBOL,cw,ch);
       sh =ch;
       sw=cw;
@@ -1633,6 +1552,11 @@ bool ComplexSymbolPlot::isComplexTextColor(int drawIndex)
   default:
     return false;
   }
+}
+
+void ComplexSymbolPlot::setBorderColour(const std::string& colstring)
+{
+  borderColour = Colour(colstring);
 }
 
 bool ComplexSymbolPlot::isComplexText(int drawIndex)
@@ -1731,15 +1655,13 @@ bool ComplexSymbolPlot::isComplexText(int drawIndex)
   }
 }
 
-void ComplexSymbolPlot::getCurrentComplexText(vector <std::string> & symbolText,
-    vector <std::string> & xText)
+void ComplexSymbolPlot::getCurrentComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   symbolText=currentSymbolStrings;
   xText=currentXStrings;
 }
 
-void ComplexSymbolPlot::setCurrentComplexText(const vector <std::string> &
-    symbolText, const vector <std::string> & xText)
+void ComplexSymbolPlot::setCurrentComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   currentSymbolStrings=symbolText;
   //insert into list of texts
@@ -1749,8 +1671,7 @@ void ComplexSymbolPlot::setCurrentComplexText(const vector <std::string> &
   currentXStrings=xText;
 }
 
-void ComplexSymbolPlot::getComplexColoredText(vector <std::string> & symbolText,
-    vector <std::string> & xText)
+void ComplexSymbolPlot::getComplexColoredText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   xvisible = true;
 
@@ -1761,13 +1682,15 @@ void ComplexSymbolPlot::getComplexColoredText(vector <std::string> & symbolText,
     symbolText.push_back(symbolStrings[i]);
 }
 
-void ComplexSymbolPlot::getMultilineText(vector <std::string> & symbolText){
+void ComplexSymbolPlot::getMultilineText(std::vector<std::string>& symbolText)
+{
   symbolText.clear();
     for (unsigned int i = 0;i<symbolStrings.size();i++)
       symbolText.push_back(symbolStrings[i]);
 }
 
-void ComplexSymbolPlot::getComplexText(vector <std::string> & symbolText, vector <std::string> & xText){
+void ComplexSymbolPlot::getComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
+{
   if (xvisible)
     xText=xstrings;
   symbolText.clear();
@@ -1775,11 +1698,13 @@ void ComplexSymbolPlot::getComplexText(vector <std::string> & symbolText, vector
     symbolText.push_back(symbolStrings[i]);
 }
 
-void ComplexSymbolPlot::changeMultilineText(const vector <std::string> & symbolText){
+void ComplexSymbolPlot::changeMultilineText(const std::vector<std::string>& symbolText)
+{
   symbolStrings=symbolText;
 }
 
-void ComplexSymbolPlot::changeComplexText(const vector <std::string> & symbolText, const vector <std::string> & xText){
+void ComplexSymbolPlot::changeComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
+{
   symbolStrings=symbolText;
   //insert into list of texts
   for (unsigned int i =0;i<symbolText.size();i++)
@@ -1787,19 +1712,17 @@ void ComplexSymbolPlot::changeComplexText(const vector <std::string> & symbolTex
   xstrings=xText;
 }
 
-
-
 void ComplexSymbolPlot::readComplexText(const std::string& complexString)
 {
   METLIBS_LOG_SCOPE(LOGVAL(complexString));
   std::string key,value;
-  vector <std::string> tokens = miutil::split(complexString, 0, "/");
+  std::vector<std::string> tokens = miutil::split(complexString, 0, "/");
   for (unsigned int i = 0; i<tokens.size();i++){
-    vector <std::string> stokens = miutil::split(tokens[i], 0, ":");
+    std::vector<std::string> stokens = miutil::split(tokens[i], 0, ":");
     if (stokens.size()==2){
       key = miutil::to_lower(stokens[0]);
       value = stokens[1];
-      vector <std::string> texts = miutil::split(value, 0, ",");
+      std::vector<std::string> texts = miutil::split(value, 0, ",");
       if (key=="symbolstrings"){
         symbolStrings=texts;
         for (unsigned int i=0;i<symbolStrings.size();i++)
@@ -1851,27 +1774,6 @@ std::string ComplexSymbolPlot::writeComplexText(){
 
 void ComplexSymbolPlot::initComplexList()
 {
-#ifdef SMHI
-  clist.insert("SCT");
-  clist.insert("SCT/BKN");
-  clist.insert("SKC");
-  clist.insert("SKC/FEW");
-  clist.insert("FEW");
-  clist.insert("BKN");
-  clist.insert("BKN/OVC");
-  clist.insert("OVC");
-  clist.insert("ISOL CB");
-  clist.insert("OCNL CB");
-  clist.insert("FRQ CB");
-  clist.insert("ISOL EMBD CB");
-  clist.insert("OCNL EMBD CB");
-  clist.insert("FRQ EMBD CB");
-  clist.insert("LCA");
-  clist.insert("LAN");
-  clist.insert("COT");
-  clist.insert("MAR");
-  clist.insert("MON");
-#else
   clist.insert("BKN/OVC STF");
   clist.insert("RA");
   clist.insert("RADZ");
@@ -1894,12 +1796,9 @@ void ComplexSymbolPlot::initComplexList()
   clist.insert("EMBD CB");
   clist.insert("SCT/BKN");
   clist.insert("CB/TCU");
-#endif
 }
 
-
-
-set <std::string> ComplexSymbolPlot::getComplexList()
+std::set<std::string> ComplexSymbolPlot::getComplexList()
 {
   return clist;
 }

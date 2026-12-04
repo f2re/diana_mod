@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,22 +27,25 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diSpectrumPlot.h"
 
-#include "diSpectrumOptions.h"
-#include "diGLPainter.h"
-#include "diPlotOptions.h"
 #include "diColour.h"
 #include "diContouring.h"
+#include "diGLPainter.h"
+#include "diPlotOptions.h"
+#include "diSpectrumOptions.h"
+#include "diUtilities.h"
+#include "diField/diField.h"
+
+#include <mi_fieldcalc/MetConstants.h>
+#include <mi_fieldcalc/math_util.h>
+
+#include <puTools/miStringFunctions.h>
 
 #include <QPolygonF>
-
-#include <diField/diField.h>
-#include <puTools/miStringFunctions.h>
+#include <QString>
 
 #include <iomanip>
 #include <sstream>
@@ -50,8 +53,9 @@
 #define MILOGGER_CATEGORY "diana.SpectrumPlot"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace miutil;
+
+static const float DEG_TO_RAD = M_PI / 180;
 
 int SpectrumPlot::plotw= 100;
 int SpectrumPlot::ploth= 100;
@@ -162,14 +166,13 @@ void SpectrumPlot::startPlot(int numplots, int w, int h,
 
   float dx= x2 - x1;
   float dy= y2 - y1;
-  float pw= plotw;
-  float ph= ploth;
-  if (pw/ph>dx/dy) {
-    dx= (dy*pw/ph - dx) * 0.5;
+  const float paspr = plotw/float(ploth);
+  if (paspr > dx/dy) {
+    dx= (dy*paspr - dx) * 0.5;
     x1-=dx;
     x2+=dx;
   } else {
-    dy= (dx*ph/pw - dy) * 0.5;
+    dy= (dx/paspr - dy) * 0.5;
     y1-=dy;
     y2+=dy;
   }
@@ -181,7 +184,7 @@ void SpectrumPlot::startPlot(int numplots, int w, int h,
   gl->Ortho(x1,x2,y1,y2,-1.,1.);
 
   if (numplot>0 || !firstPlot) {
-    gl->setVpGlSize(pw, ph, x2-x1, y2-y1);
+    gl->setVpGlSize(plotw, ploth, x2-x1, y2-y1);
 
     float chx,chy,fontsize=8.;
     gl->setFontSize(fontsize);
@@ -207,7 +210,7 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
 
   // frame
   if (spopt->pFrame)
-    gl->drawRect(xplot1,yplot1,xplot2,yplot2);
+    gl->drawRect(false, xplot1,yplot1,xplot2,yplot2);
 
   // mark wind position/directions
   if (spopt->pWind || spopt->pPeakDirection)
@@ -249,11 +252,11 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
   }
 
   // hmo
-  gl->drawRect(xhmo, yhmo, xhmo+dxhmo, yhmo+dyhmo);
+  gl->drawRect(false, xhmo, yhmo, xhmo+dxhmo, yhmo+dyhmo);
 
   const float freqStep= 0.05;
   for (float freq= freqStep; freq<freqMax+0.1*freqStep; freq+=freqStep)
-    gl->drawCircle(0, 0, freq);
+    gl->drawCircle(false, 0, 0, freq);
 
   { const int NPOINTS = 120, ISTEP = 10;
     const float STEP = 2 * M_PI / NPOINTS;
@@ -275,11 +278,8 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
 
     // the real size (x ok)
     chy*=0.75;
-    chy2*=0.75;
 
-    std::string str;
-
-    str="F(f,dir) [m2/Hz/rad]";
+    QString str = "F(f,dir) [m2/Hz/rad]";
     gl->getTextSize(str, dx, dy);
     x=(xplot1+xplot2-dx)*0.5;
     y= yplot2-dytext2-dytext1+chy*0.25;
@@ -300,7 +300,7 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
       const float v = float(ivalue);
       const float y = yefdiag+v*dyefdiag/vyefdiag;
       const float s= (ivalue<10) ? 1.2 : 2.2;
-      gl->drawText(miutil::from_number(ivalue),
+      gl->drawText(QString::number(ivalue),
           xefdiag-dytext1*0.3-chx*s, y-chy*0.5, 0.0);
     }
 
@@ -314,7 +314,7 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
         const float v = float(i)*0.1;
         x=xefdiag+v*dxefdiag/vxefdiag;
         if (i==0) str="0.0";
-        else      str=miutil::from_number(v);
+        else      str=QString::number(v);
         gl->drawText(str, x-chx2*0.5, yefdiag-dytext1*0.3-chy*1.1, 0.0);
       }
     }
@@ -330,7 +330,7 @@ void SpectrumPlot::plotDiagram(SpectrumOptions *spopt, DiGLPainter* gl)
         const float v = float(i);
         y=yhmo+v*dyhmo/vyhmo;
         const float s= (i<10) ? 1.0f : 2.0f;
-        gl->drawText(miutil::from_number(i),
+        gl->drawText(QString::number(i),
             xhmo-dytext1*0.1-chx*s, y-chy*0.5, 0.0);
       }
     }
@@ -429,7 +429,9 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
 
 //+++ poptions.contourShading= 1;
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
-      std::string optstr ="palettecolours=standard repeat=1";
+      miutil::KeyValue_v optstr;
+      optstr.push_back(miutil::KeyValue("palettecolours", "standard"));
+      optstr.push_back(miutil::KeyValue("repeat", "1"));
       PlotOptions::parsePlotOption(optstr,poptions);
 //+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
 
@@ -450,9 +452,9 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
 
     if (spopt->pSpectrumLines) {
 
-      poptions.contourShading= 0;
+      poptions.contourShading = false;
 
-      gl->setFont("SCALEFONT");
+      gl->setFont(diutil::SCALEFONT);
       gl->setFontSize(fontSizeLabel);
       gl->getCharSize('0',chxlab,chylab);
       // the real height (x ok)
@@ -475,8 +477,8 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
   }
 
   if (spopt->pPeakDirection && ddPeak > -1) {
-    float dx= rwind * cos((270.-ddPeak)*DEG_TO_RAD);
-    float dy= rwind * sin((270.-ddPeak)*DEG_TO_RAD);
+    float dx= rwind * cos((90.-ddPeak)*DEG_TO_RAD);
+    float dy= rwind * sin((90.-ddPeak)*DEG_TO_RAD);
     float xend= xwind + dx;
     float yend= ywind + dy;
 
@@ -487,10 +489,9 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
   // wind .....................................................
   if (spopt->pWind && wspeed>0.001){
     const float dd_rad = wdir*DEG_TO_RAD;
-    const float ff_ms = wspeed * 3600.0/1852.0;
+    const float ff_knots = miutil::ms2knots(wspeed);
     gl->setLineStyle(Colour(spopt->windColour), spopt->windLinewidth);
-    gl->drawWindArrow(ff_ms*sin(dd_rad), ff_ms*cos(dd_rad), xwind, ywind,
-        rwind*0.85, false);
+    gl->drawWindArrow(ff_knots * sin(dd_rad), ff_knots * cos(dd_rad), xwind, ywind, rwind * 0.85, false);
   }
 
   //...........................................................
@@ -519,21 +520,20 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
   // wave height (HMO)
   if (hmo > -1) {
     gl->setLineStyle(Colour(spopt->textColour), 1);
-    gl->fillRect(xhmo, yhmo, xhmo+dxhmo, yhmo + dyhmo*hmo/vyhmo);
+    gl->drawRect(true, xhmo, yhmo, xhmo+dxhmo, yhmo + dyhmo*hmo/vyhmo);
   }
 
   //---------------------
 
-  gl->setFont("BITMAPFONT");
+  gl->setFont(diutil::BITMAPFONT);
   if (spopt->pText) {
 
-    std::string str;
     float cx,cy;
 
     gl->setLineStyle(Colour(spopt->textColour), 1);
 
     gl->setFontSize(fontSize2);
-    str=modelName + " SPECTRUM";
+    QString str = QString::fromStdString(modelName) + " SPECTRUM";
     float dx, dy;
     gl->getTextSize(str, dx, dy);
     if (dx>(xplot2-xplot1-dytext2*0.5)) {
@@ -549,14 +549,12 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
 
     gl->getCharSize('0',cx,cy);
     // the real height (x ok)
-    cy*=0.75;
 
-    std::string validtime= validTime.isoTime(true,false);
-
-    ostringstream ostr1,ostr2;
-    ostr1<<"Position: "<<posName<<"   Time: "<<validtime
-         <<" UTC ("<<setiosflags(ios::showpos)<<forecastHour<<")";
-    std::string str1= ostr1.str();
+    const QString str1 = QString("Position: %1   Time: %2 UTC (%3%4)")
+        .arg(QString::fromStdString(posName))
+        .arg(QString::fromStdString(validTime.isoTime(true,false)))
+        .arg(QChar(forecastHour >= 0 ? '+' : '-'))
+        .arg(forecastHour);
     gl->getTextSize(str1, dx, dy);
 
     if (dx>xplot2-xplot1-dytext1*0.5) {
@@ -568,11 +566,12 @@ bool SpectrumPlot::plot(SpectrumOptions *spopt, DiGLPainter* gl)
     gl->drawText(str1, x, y, 0.0);
 
     if ( hmo>-1 && tPeak>-1 && ddPeak>-1 ) {
-      ostr2<<"HMO= "<<setw(4)<<setprecision(1)<<setiosflags(ios::fixed)<<hmo
-          <<"m   Tp= "<<setw(5)<<setprecision(1)<<setiosflags(ios::fixed)<<tPeak
-          <<"s   DDp= "<<setw(5)<<setprecision(1)<<setiosflags(ios::fixed)<<ddPeak
-          <<" deg";
-      std::string str2= ostr2.str();
+      // turn wave direction, use the meteorological direction
+      float ddpeak = ddPeak > 180 ? ddPeak - 180 : ddPeak + 180;
+      const QString str2 = QString("HMO= %1m   Tp= %2s   DDp= %3 deg")
+          .arg(hmo, 4, 'f', 1)
+          .arg(tPeak, 5, 'f', 1)
+          .arg(ddpeak, 5, 'f', 1);
       x=xplot1+dytext1*0.25;
       y=yplot1+dy*0.30;
       gl->drawText(str2, x, y, 0.0);

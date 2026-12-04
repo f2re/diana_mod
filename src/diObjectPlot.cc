@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,13 +27,15 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diObjectPlot.h"
 
 #include "diGLPainter.h"
+#include "diStaticPlot.h"
+#include "util/misc_util.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <puTools/miStringFunctions.h>
 
@@ -45,45 +47,19 @@
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
 const int DIV_SPLINE = 5;
 
+static const float FLOAT_MAX = std::numeric_limits<float>::max();
+static const float FLOAT_LOW = std::numeric_limits<float>::lowest();
+
+static const Colour BLACK03 = Colour::fromF(0, 0, 0, 0.3);
+static const Colour CYAN05(0, 255, 255, 128);
+
 // static
-int ObjectPlot::siglinewidth=2;
+const int ObjectPlot::siglinewidth = 2;
 // static
-map <std::string,std::string> ObjectPlot::editTranslations;
-
-ObjectPlot::ObjectPlot()
-{
-  initVariables();
-}
-
-ObjectPlot::ObjectPlot(int objTy)
-  : typeOfObject(objTy)
-{
-  METLIBS_LOG_SCOPE();
-  initVariables();
-}
-
-ObjectPlot::ObjectPlot(const ObjectPlot &rhs)
-{
-  METLIBS_LOG_SCOPE();
-  memberCopy(rhs);
-}
-
-ObjectPlot& ObjectPlot::operator=(const ObjectPlot &rhs)
-{
-  METLIBS_LOG_SCOPE();
-  if (this != &rhs) {
-    delete[] x;
-    delete[] y;
-    delete[] x_s;
-    delete[] y_s;
-    memberCopy(rhs);
-  }
-  return *this;
-}
+std::map<std::string, std::string> ObjectPlot::editTranslations;
 
 ObjectPlot::~ObjectPlot()
 {
@@ -94,90 +70,116 @@ ObjectPlot::~ObjectPlot()
   delete[] y_s;
 }
 
-void ObjectPlot::initVariables()
-{
-  isVisible=  true;
-  isSelected=  false;
-  spline=true;
-  rotation=   0.0f;
-  basisColor= "black";
-  objectColour=Colour("black");
-
-  currentState = active;  // points can be added
-  addTop=false; //add elements to top instead of bottom
-  stayMarked=false;
-  joinedMarked=false;
-  inBoundBox=false;
-
-  boundBox.x1= +INT_MAX;
-  boundBox.x2= -INT_MAX;
-  boundBox.y1= +INT_MAX;
-  boundBox.y2= -INT_MAX;
-
-  w=10.0f;
-  h=10.0f;
-  window_dw=1;
-  window_dh=1;
-  setWindowInfo();
-
-  //sensitivity to mark rectangle
-  fSense= 2.5;
-  nodePoints.clear();
-
-  // Spline curve variables
-  s_length = 0;
-  x = NULL;
-  y = NULL;
-  x_s = NULL;
-  y_s = NULL;
-
-  rubber = false;
-
-  region ="NONE";
-  scaleToField= 1.0;
-}
-
-
-void ObjectPlot::memberCopy(const ObjectPlot &rhs)
+ObjectPlot::ObjectPlot(int objTy)
+    : addTop(false) // add elements to top instead of bottom
+    , window_dw(1)
+    , window_dh(1)
+    , w(10.0f)
+    , h(10.0f)
+    , basisColor("black")
+    , region("NONE")
+    , rubber(false)
+    , spline(true)
+    , inBoundBox(false)
+    , typeOfObject(objTy)
+    , stayMarked(false)
+    , joinedMarked(false)
+    , isVisible(true)
+    , isSelected(false)
+    , rotation(0.0f)
+    , objectColour(Colour("black"))
+    , currentState(active) // points can be added
+    , fSense(2.5)          // sensitivity to mark rectangle
+    , boundBox(FLOAT_MAX, FLOAT_MAX, FLOAT_LOW, FLOAT_LOW)
+    , x(nullptr)
+    , y(nullptr)
+    , x_s(nullptr)
+    , y_s(nullptr)
+    , s_length(0)
+    , scaleToField(1.0)
 {
   METLIBS_LOG_SCOPE();
-  s_length = 0;
-  x = NULL;
-  y = NULL;
-  x_s = NULL;
-  y_s = NULL;
-
-  isVisible= rhs.isVisible;
-  isSelected= rhs.isSelected;
-  spline=rhs.spline;
-  rubber=false;
-  rubberx=rhs.rubberx;
-  rubbery=rhs.rubbery;
-  rotation= rhs.rotation;
-  basisColor = rhs.basisColor;
-  objectColour = rhs.objectColour;
-  objectBorderColour = rhs.objectBorderColour;
-  itsLinetype = rhs.itsLinetype;
-  drawIndex = rhs.drawIndex;
-  currentState = rhs.currentState;
-  addTop = rhs.addTop;
-  boundBox = rhs.boundBox;
-  w = rhs.w;
-  h = rhs.h;
-  window_dw = rhs.window_dw;
-  window_dh = rhs.window_dh;
-  fSense = rhs.fSense;
-  nodePoints=rhs.nodePoints;
-  stayMarked = false;
-  joinedMarked=false;
-  inBoundBox=false;
-  type = rhs.type;
-  typeOfObject = rhs.typeOfObject;
-  scaleToField= rhs.scaleToField;
-  region = rhs.region;
-  // more is to be added here
+  setWindowInfo();
 }
 
+void ObjectPlot::swap(ObjectPlot& o)
+{
+  using std::swap;
+  PlotOptionsPlot::swap(o);
+
+  swap(addTop, o.addTop);
+  swap(window_dw, o.window_dw);
+  swap(window_dh, o.window_dh);
+  swap(w, o.w);
+  swap(h, o.h);
+  swap(basisColor, o.basisColor);
+  swap(region, o.region);
+  swap(rubber, o.rubber);
+  swap(spline, o.spline);
+  swap(inBoundBox, o.inBoundBox);
+  swap(typeOfObject, o.typeOfObject);
+  swap(stayMarked, o.stayMarked);
+  swap(joinedMarked, o.joinedMarked);
+  swap(isVisible, o.isVisible);
+  swap(isSelected, o.isSelected);
+  swap(rotation, o.rotation);
+  swap(objectColour, o.objectColour);
+  swap(currentState, o.currentState);
+  swap(fSense, o.fSense);
+  swap(boundBox, o.boundBox);
+  swap(x, o.x);
+  swap(y, o.y);
+  swap(x_s, o.x_s);
+  swap(y_s, o.y_s);
+  swap(s_length, o.s_length);
+  swap(scaleToField, o.scaleToField);
+
+  swap(rubberx, o.rubberx);
+  swap(rubbery, o.rubbery);
+  swap(objectBorderColour, o.objectBorderColour);
+  swap(itsLinetype, o.itsLinetype);
+  swap(drawIndex, o.drawIndex);
+  swap(nodePoints, o.nodePoints);
+  swap(type, o.type);
+}
+
+ObjectPlot::ObjectPlot(const ObjectPlot& rhs)
+    : addTop(rhs.addTop)
+    , window_dw(rhs.window_dw)
+    , window_dh(rhs.window_dh)
+    , w(rhs.w)
+    , h(rhs.h)
+    , basisColor(rhs.basisColor)
+    , region(rhs.region)
+    , rubber(rhs.rubber)
+    , spline(rhs.spline)
+    , rubberx(rhs.rubberx)
+    , rubbery(rhs.rubbery)
+    , inBoundBox(rhs.inBoundBox)
+    , type(rhs.type)
+    , typeOfObject(rhs.typeOfObject)
+    , drawIndex(rhs.drawIndex)
+    , stayMarked(rhs.stayMarked)
+    , joinedMarked(rhs.joinedMarked)
+    , isVisible(rhs.isVisible)
+    , isSelected(rhs.isSelected)
+    , rotation(rhs.rotation)
+    , objectColour(rhs.objectColour)
+    , objectBorderColour(rhs.objectBorderColour)
+    , itsLinetype(rhs.itsLinetype)
+    , currentState(rhs.currentState)
+    , fSense(rhs.fSense)
+    , boundBox(rhs.boundBox)
+    , nodePoints(rhs.nodePoints)
+    , x(diutil::copy_array(rhs.x, nodePoints.size()))
+    , y(diutil::copy_array(rhs.y, nodePoints.size()))
+    , x_s(diutil::copy_array(rhs.x_s, rhs.s_length))
+    , y_s(diutil::copy_array(rhs.y_s, rhs.s_length))
+    , s_length(rhs.s_length)
+    , scaleToField(rhs.scaleToField)
+{
+  METLIBS_LOG_SCOPE();
+}
 
 void ObjectPlot::defineTranslations(){
   //set map to translate from norwegian object names (used in old files)
@@ -237,72 +239,64 @@ XY ObjectPlot::getXY(int idx) const
 
 std::vector<XY> ObjectPlot::getXY() const
 {
-  const int n = getXYZsize();
   std::vector<XY> xy;
-  xy.reserve(n);
-  for (int i=0; i<n; ++i)
-    xy.push_back(getXY(i));
+  xy.reserve(nodePoints.size());
+  for (const ObjectPoint& np : nodePoints)
+    xy.push_back(np.xy());
   return xy;
 }
 
 
 std::vector<XY> ObjectPlot::getXYjoined() const
 {
-  const int n = nodePoints.size();
   std::vector<XY> xy;
-  xy.reserve(n / 2);
-  for (int i=0; i<n; ++i)
-    if (nodePoints[i].joined())
-      xy.push_back(nodePoints[i].xy());
+  xy.reserve(nodePoints.size());
+  for (const ObjectPoint& np : nodePoints)
+    if (np.joined())
+      xy.push_back(np.xy());
   return xy;
 }
 
 
 std::vector<XY> ObjectPlot::getXYmarked() const
 {
-  const int n = nodePoints.size();
   std::vector<XY> xy;
-  xy.reserve(n / 2);
-  for (int i=0; i<n; ++i)
-    if (nodePoints[i].marked())
-      xy.push_back(nodePoints[i].xy());
+  xy.reserve(nodePoints.size());
+  for (const ObjectPoint& np : nodePoints)
+    if (np.marked())
+      xy.push_back(np.xy());
   return xy;
 }
 
 
 std::vector<XY> ObjectPlot::getXYmarkedJoined() const
 {
-  const int n = nodePoints.size();
   std::vector<XY> xy;
-  xy.reserve(n / 2);
-  for (int i=0; i<n; ++i)
-    if (nodePoints[i].marked() && nodePoints[i].joined())
-      xy.push_back(nodePoints[i].xy());
+  xy.reserve(nodePoints.size());
+  for (const ObjectPoint& np : nodePoints)
+    if (np.marked() && np.joined())
+      xy.push_back(np.xy());
   return xy;
 }
 
-
-void ObjectPlot::setXY(const vector<float>& x, const vector <float>& y)
+void ObjectPlot::setXY(const std::vector<float>& x, const std::vector<float>& y)
 {
-  unsigned int n=x.size();
-  unsigned int end=nodePoints.size();
-  if (y.size()<n) n=y.size();
-  for (unsigned int i = 0; i < n; i++) {
-    if (i < end) {
-      nodePoints[i].setXY(x[i], y[i]);
-    } else {
-      nodePoints.push_back(ObjectPoint(x[i],y[i]));
-    }
-  }
+  const size_t n = std::min(x.size(), y.size());
+  const size_t end = std::min(n, nodePoints.size());
+  size_t i = 0;
+  for (; i < end; i++)
+    nodePoints[i].setXY(x[i], y[i]);
+  for (; i < n; i++)
+    nodePoints.push_back(ObjectPoint(x[i], y[i]));
   updateBoundBox();
 }
 
 void ObjectPlot::recalculate()
 {
-  //METLIBS_LOG_DEBUG("------------ ObjectPlot::recalculate");
 }
 
-void ObjectPlot::addPoint( float x , float y){
+void ObjectPlot::addPoint(float x, float y)
+{
   switch (currentState){
   case active:
     int n=nodePoints.size();
@@ -345,31 +339,26 @@ bool ObjectPlot::insertPoint(float x,float y){
 
 void ObjectPlot::changeBoundBox(float x, float y)
 {
-  // Changes boundBox
   if (!boundBox.isinside(x,y)) {
-    if (x < boundBox.x1){ boundBox.x1=x; }
-    if (x > boundBox.x2){ boundBox.x2=x; }
-    if (y < boundBox.y1){ boundBox.y1=y; }
-    if (y > boundBox.y2){ boundBox.y2=y; }
+    miutil::minimaximize(boundBox.x1, boundBox.x2, x);
+    miutil::minimaximize(boundBox.y1, boundBox.y2, y);
   }
 }
 
-
-
-bool ObjectPlot::markPoint( float x , float y){
+bool ObjectPlot::markPoint(float x, float y)
+{
   bool found=false;
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    if (nodePoints[i].isInRectangle(x,y,fdeltaw)){
-      if (!nodePoints[i].marked())
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (ObjectPoint& np : nodePoints) {
+    if (np.isInRectangle(x, y, fdeltaw)) {
+      if (!np.marked())
         markedChanged=true;
-      nodePoints[i].setMarked(true);
+      np.setMarked(true);
       found=true;
     } else if (!stayMarked && !joinedMarked) {
-      if (nodePoints[i].marked())
+      if (np.marked())
         markedChanged=true;
-      nodePoints[i].setMarked(false);
+      np.setMarked(false);
     }
   }
   return found;
@@ -377,11 +366,10 @@ bool ObjectPlot::markPoint( float x , float y){
 
 void ObjectPlot::markAllPoints()
 {
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    if (!nodePoints[i].marked())
+  for (ObjectPoint& np : nodePoints) {
+    if (!np.marked())
       markedChanged=true;
-    nodePoints[i].setMarked(true);
+    np.setMarked(true);
   }
 }
 
@@ -390,18 +378,17 @@ void ObjectPlot::unmarkAllPoints()
 {
   if (stayMarked)
     return;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    if (nodePoints[i].marked())
+  for (ObjectPoint& np : nodePoints) {
+    if (np.marked())
       markedChanged=true;
-    nodePoints[i].setMarked(false);
+    np.setMarked(false);
   }
 }
 
 
 bool ObjectPlot::deleteMarkPoints()
 {
-  deque <ObjectPoint>::iterator p=nodePoints.begin();
+  std::deque<ObjectPoint>::iterator p = nodePoints.begin();
   while (p!= nodePoints.end()){
     if (p->marked())
       p=nodePoints.erase(p);
@@ -417,41 +404,35 @@ bool ObjectPlot::deleteMarkPoints()
 
 bool ObjectPlot::ismarkPoint(float x, float y)
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].marked() && nodePoints[i].isInRectangle(x,y,fdeltaw))
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (const ObjectPoint& np : nodePoints)
+    if (np.marked() && np.isInRectangle(x, y, fdeltaw))
       return true;
   return false;
 }
 
-
-bool ObjectPlot::ismarkAllPoints()
+bool ObjectPlot::ismarkAllPoints() const
 {
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (!nodePoints[i].marked())
+  for (const ObjectPoint& np : nodePoints)
+    if (!np.marked())
       return false;
   return true;
 }
 
-
-bool ObjectPlot::ismarkSomePoint()
+bool ObjectPlot::ismarkSomePoint() const
 {
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].marked())
+  for (const ObjectPoint& np : nodePoints)
+    if (np.marked())
       return true;
   return false;
 }
 
-
-bool ObjectPlot::ismarkEndPoint()
+bool ObjectPlot::ismarkEndPoint() const
 {
   return !nodePoints.empty() && nodePoints.back().marked();
 }
 
-bool ObjectPlot::ismarkBeginPoint()
+bool ObjectPlot::ismarkBeginPoint() const
 {
   return !nodePoints.empty() && nodePoints.front().marked();
 }
@@ -499,23 +480,20 @@ bool ObjectPlot::isJoinPoint( float x , float y, float &xjoin, float &yjoin){
   return false;
 }
 
-
-bool ObjectPlot::isJoinPoint(float x , float y)
+bool ObjectPlot::isJoinPoint(float x, float y) const
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].joined() && nodePoints[i].isInRectangle(x,y,fdeltaw))
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (const ObjectPoint& np : nodePoints)
+    if (np.joined() && np.isInRectangle(x, y, fdeltaw))
       return true;
   return false;
 }
 
-bool ObjectPlot::ismarkJoinPoint()
+bool ObjectPlot::ismarkJoinPoint() const
 {
   //function to check whether a joined point is marked
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].joined() && nodePoints[i].marked())
+  for (const ObjectPoint& np : nodePoints)
+    if (np.joined() && np.marked())
       return true;
   return false;
 }
@@ -523,18 +501,16 @@ bool ObjectPlot::ismarkJoinPoint()
 
 void ObjectPlot::unjoinAllPoints()
 {
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    nodePoints[i].setJoined(false);
+  for (ObjectPoint& np : nodePoints)
+    np.setJoined(false);
 }
 
-
-void ObjectPlot::unJoinPoint( float x , float y){
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].joined() && nodePoints[i].isInRectangle(x,y,fdeltaw))
-      nodePoints[i].setJoined(false);
+void ObjectPlot::unJoinPoint(float x, float y)
+{
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (ObjectPoint& np : nodePoints)
+    if (np.joined() && np.isInRectangle(x, y, fdeltaw))
+      np.setJoined(false);
 }
 
 bool ObjectPlot::isEmpty()
@@ -542,18 +518,16 @@ bool ObjectPlot::isEmpty()
   return nodePoints.empty();
 }
 
-
-bool ObjectPlot::isSinglePoint()
+bool ObjectPlot::isSinglePoint() const
 {
   return nodePoints.size() == 1;
 }
 
 bool ObjectPlot::movePoint(float x, float y, float new_x, float new_y)
 {
-  int end = nodePoints.size();
-  for (int i=0; i<end; i++){
-    if (nodePoints[i].isInRectangle(x,y,0)) {
-      nodePoints[i].setXY(new_x, new_y);
+  for (ObjectPoint& np : nodePoints) {
+    if (np.isInRectangle(x, y, 0)) {
+      np.setXY(new_x, new_y);
       updateBoundBox();
       return true;
     }
@@ -563,13 +537,12 @@ bool ObjectPlot::movePoint(float x, float y, float new_x, float new_y)
 
 bool ObjectPlot::moveMarkedPoints(float d_x, float d_y)
 {
-  int end = nodePoints.size();
-  if (end==0)
+  if (isEmpty())
     return false;
-  for (int i=0; i < end; i++)
-    if (nodePoints[i].marked()){
-      nodePoints[i].rx() += d_x;
-      nodePoints[i].ry() += d_y;
+  for (ObjectPoint& np : nodePoints)
+    if (np.marked()) {
+      np.rx() += d_x;
+      np.ry() += d_y;
     }
   updateBoundBox();
   return true;
@@ -591,7 +564,7 @@ bool ObjectPlot::rotateLine(float d_x, float d_y)
   for (i=1; i<n; i++) {
     dx= nodePoints[i].x()-nodePoints[i-1].x();
     dy= nodePoints[i].y()-nodePoints[i-1].y();
-    s[i]= s[i-1] + sqrtf(dx*dx+dy*dy);
+    s[i] = s[i - 1] + miutil::absval(dx, dy);
   }
   for (int m=0; m < n; m++){
     if (!nodePoints[m].marked())
@@ -635,23 +608,20 @@ bool ObjectPlot::rotateLine(float d_x, float d_y)
 
 bool ObjectPlot::isInside(float x , float y)
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    if (nodePoints[i].isInRectangle(x,y,fdeltaw))
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (const ObjectPoint& np : nodePoints)
+    if (np.isInRectangle(x, y, fdeltaw))
       return true;
-  }
   return false;
 }
 
 bool ObjectPlot::isInside( float x , float y, float &xin, float &yin)
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    if (nodePoints[i].isInRectangle(x,y,fdeltaw)){
-      xin = nodePoints[i].x();
-      yin = nodePoints[i].y();
+  const float fdeltaw = fSense * window_dw * w * 0.5;
+  for (ObjectPoint& np : nodePoints) {
+    if (np.isInRectangle(x, y, fdeltaw)) {
+      xin = np.x();
+      yin = np.y();
       return true;
     }
   }
@@ -661,7 +631,7 @@ bool ObjectPlot::isInside( float x , float y, float &xin, float &yin)
 
 bool ObjectPlot::isBeginPoint( float x , float y, float &xin, float &yin)
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
+  const float fdeltaw = fSense * window_dw * w * 0.5;
   if (nodePoints.front().isInRectangle(x,y,fdeltaw)){
     xin = nodePoints.front().x();
     yin = nodePoints.front().y();
@@ -673,7 +643,7 @@ bool ObjectPlot::isBeginPoint( float x , float y, float &xin, float &yin)
 
 bool ObjectPlot::isEndPoint( float x , float y, float &xin, float &yin)
 {
-  float fdeltaw=fSense*window_dw*w*0.5;
+  const float fdeltaw = fSense * window_dw * w * 0.5;
   if (nodePoints.back().isInRectangle(x,y,fdeltaw)){
     xin = nodePoints.back().x();
     yin = nodePoints.back().y();
@@ -687,38 +657,36 @@ void ObjectPlot::updateBoundBox()
 {
   METLIBS_LOG_SCOPE();
 
-  boundBox.x1= +INT_MAX;   // makes impossible box
-  boundBox.x2= -INT_MAX;
-  boundBox.y1= +INT_MAX;
-  boundBox.y2= -INT_MAX;
-  int end = nodePoints.size();
-  for (int i=0; i<end; i++) {
-    float x=nodePoints[i].x();
-    float y=nodePoints[i].y();
-    changeBoundBox(x,y);
-  }
+  boundBox.x1= FLOAT_MAX;   // makes impossible box
+  boundBox.x2= FLOAT_LOW;
+  boundBox.y1= FLOAT_MAX;
+  boundBox.y2= FLOAT_LOW;
+
+  for (const ObjectPoint& np : nodePoints)
+    changeBoundBox(np.x(), np.y());
   recalculate();
 }
 
 void ObjectPlot::drawJoinPoints(DiGLPainter* gl)
 {
-  if (!isVisible) return;
+  if (!isVisible)
+    return;
   gl->PolygonMode(DiGLPainter::gl_FRONT_AND_BACK, DiGLPainter::gl_FILL);
   gl->LineWidth(3);
   if (inBoundBox){
     const std::vector<XY> xy = getXYjoined();
     gl->Enable(DiGLPainter::gl_BLEND);
     gl->BlendFunc(DiGLPainter::gl_SRC_ALPHA, DiGLPainter::gl_ONE_MINUS_SRC_ALPHA);
-    gl->Color4f(0,0,0,0.3);
+    gl->setColour(BLACK03);
     //draw all points in grey here (if cursor inside bounding box)
-    drawPoints(gl, xy);
+    drawPoints(gl, xy,true);
     gl->Disable(DiGLPainter::gl_BLEND);
   }
-  gl->Color4f(0,1,1,0.5);
+  gl->setColour(CYAN05);
   const std::vector<XY> xymark = getXYmarkedJoined();
-  gl->Color4f(0,1,1,1.0);
+  gl->setColour(Colour::CYAN);
   //draw marked points here
-  drawPoints(gl, xymark);
+  drawPoints(gl, xymark,true);
 }
 
 
@@ -731,30 +699,34 @@ void ObjectPlot::drawNodePoints(DiGLPainter* gl)
     const std::vector<XY> xy = getXY();
     gl->Enable(DiGLPainter::gl_BLEND);
     gl->BlendFunc(DiGLPainter::gl_SRC_ALPHA, DiGLPainter::gl_ONE_MINUS_SRC_ALPHA);
-    gl->Color4f(0,0,0,0.3);
+    gl->setColour(BLACK03);
     //draw all points in grey here (if cursor inside bounding box)
     drawPoints(gl, xy);
     gl->Disable(DiGLPainter::gl_BLEND);
   }
   const std::vector<XY> xymark = getXYmarked();
 
-  gl->Color4f(0,1,1,1.0);
+  gl->setColour(Colour::CYAN);
   //draw marked points here
   drawPoints(gl, xymark);
 }
 
 
-void ObjectPlot::drawPoints(DiGLPainter* gl, const std::vector<XY>& xydraw)
+void ObjectPlot::drawPoints(DiGLPainter* gl, const std::vector<XY>& xydraw, bool fill)
 {
   gl->LineWidth(2);
   const float deltaw=window_dw*w*0.5;
   unsigned int msize = xydraw.size();
   for (unsigned int i=0; i<msize; i++){
     if (objectIs(wFront) || objectIs(Border)) {
-      gl->fillRect(xydraw[i].x() - deltaw, xydraw[i].y()- deltaw,
-          xydraw[i].x() + deltaw, xydraw[i].y() + deltaw);
+      if (fill)
+        gl->drawRect(true, xydraw[i].x() - deltaw, xydraw[i].y()- deltaw,
+            xydraw[i].x() + deltaw, xydraw[i].y() + deltaw);
+      else
+        gl->drawRect(false, xydraw[i].x() - deltaw, xydraw[i].y()- deltaw,
+            xydraw[i].x() + deltaw, xydraw[i].y() + deltaw);
     } else if (objectIs(wArea)){
-      gl->fillCircle(xydraw[i].x(), xydraw[i].y(), deltaw);
+      gl->drawCircle(false, xydraw[i].x(), xydraw[i].y(), deltaw);
     } else if (objectIs(wSymbol) || objectIs(RegionName)) {
       gl->Begin(DiGLPainter::gl_POLYGON);
       gl->Vertex2f(xydraw[i].x() - deltaw, xydraw[i].y() - deltaw);
@@ -768,12 +740,11 @@ void ObjectPlot::drawPoints(DiGLPainter* gl, const std::vector<XY>& xydraw)
 
 void ObjectPlot::plotRubber(DiGLPainter* gl)
 {
-  int size = nodePoints.size();
   gl->Begin(DiGLPainter::gl_LINE_STRIP);        // Draws line from end of front to cursor
   if (addTop)
-    gl->Vertex2f(nodePoints[0].x(),nodePoints[0].y());
+    gl->Vertex2f(nodePoints.front().x(), nodePoints.front().y());
   else
-    gl->Vertex2f(nodePoints[size-1].x(),nodePoints[size-1].y());
+    gl->Vertex2f(nodePoints.back().x(), nodePoints.back().y());
   gl->Vertex2f(rubberx,rubbery);
   gl->End();
 }
@@ -785,48 +756,43 @@ void ObjectPlot::setWindowInfo()
   window_dh= getStaticPlot()->getPhysToMapScaleY();
 }
 
-
-void  ObjectPlot::setBasisColor(std::string colour)
+void ObjectPlot::setBasisColor(const std::string& colour)
 {
   // sets basis color of object
   basisColor = colour;
   objectColour = Colour(colour);
 }
 
-void  ObjectPlot::setObjectColor(std::string colour)
+void ObjectPlot::setObjectColor(const std::string& colour)
 {
   objectColour = Colour(colour);
 }
 
-void  ObjectPlot::setObjectBorderColor(std::string colour)
+void ObjectPlot::setObjectBorderColor(const std::string& colour)
 {
   objectBorderColour = Colour(colour);
 }
 
-void  ObjectPlot::setObjectColor(Colour::ColourInfo colour)
+void ObjectPlot::setObjectColor(const Colour::ColourInfo& colour)
 {
   objectColour = Colour(colour.rgb[0],colour.rgb[1],colour.rgb[2]);
 }
 
-void  ObjectPlot::setObjectRGBColor(std::string rgbstring)
+void ObjectPlot::setObjectRGBColor(const std::string& rgbstring)
 {
   //METLIBS_LOG_DEBUG("rgba value is " << rgbstring);
-  vector<std::string> colours2add=miutil::split(rgbstring, ",");
+  std::vector<std::string> colours2add = miutil::split(rgbstring, ",");
   int nColours = colours2add.size()/4;
   for (int cc=0; cc < nColours; cc++){
-    //METLIBS_LOG_DEBUG("cc = " << cc);
-    //METLIBS_LOG_DEBUG("The colour string to be added is\n ");
     unsigned char cadd[4];
     for (int i = 0;i<4;i++){
-      //METLIBS_LOG_DEBUG(colours2add[cc*4+i]);
       cadd[i] = atoi(colours2add[cc*4+i].c_str());
     }
     objectColour = Colour(cadd[0],cadd[1],cadd[2],cadd[3]);
   }
 }
 
-
-Colour::ColourInfo  ObjectPlot::getObjectColor()
+Colour::ColourInfo ObjectPlot::getObjectColor() const
 {
   Colour::ColourInfo colour;
   colour.rgb[0]= (int) objectColour.R();
@@ -835,24 +801,22 @@ Colour::ColourInfo  ObjectPlot::getObjectColor()
   return colour;
 }
 
-bool ObjectPlot::readObjectString(std::string objectString)
+bool ObjectPlot::readObjectString(const std::string& objectString)
 {
-  std::string key,value;
   bool objectRead = false;
   bool typeRead = false;
   bool LonLatRead = false;
   METLIBS_LOG_DEBUG("ObjectPlot::readObjectString\n");
   METLIBS_LOG_DEBUG("string is: " << objectString);
 
-  vector <std::string> tokens = miutil::split(objectString, 0, ";");
-  for (unsigned int i = 0; i<tokens.size();i++){
-    vector <std::string> stokens = miutil::split(tokens[i], 0, "=");
+  for (const std::string tok : miutil::split(objectString, 0, ";")) {
+    const std::vector<std::string> stokens = miutil::split(tok, 0, "=");
     if( stokens.size() != 2 ) {
-      METLIBS_LOG_WARN(" readObjectString: key without value: "<<tokens[i]);
+      METLIBS_LOG_WARN(" readObjectString: key without value: '" << tok << "'");
       return false;
     }
-    key = miutil::to_lower(stokens[0]);
-    value = stokens[1];
+    const std::string key = miutil::to_lower(stokens[0]);
+    const std::string& value = stokens[1];
     if (key == "object"){
       METLIBS_LOG_DEBUG("Object value is " << value);
       // typeOfObject is already set in constructor
@@ -879,7 +843,7 @@ bool ObjectPlot::readObjectString(std::string objectString)
         key == "longitudelatitude") {
       METLIBS_LOG_DEBUG("Lonlat value is " << value);
       LonLatRead = true;
-      vector<std::string> points2add=miutil::split(value, ",");
+      std::vector<std::string> points2add = miutil::split(value, ",");
       int nPoints = points2add.size()/2;
       for (int pp=0; pp< nPoints; pp++){
         METLIBS_LOG_DEBUG(points2add[pp*2]);
@@ -926,55 +890,42 @@ bool ObjectPlot::readObjectString(std::string objectString)
         << objectString);
     return false;
   }
-  //if (objectIs(wFront)) METLIBS_LOG_DEBUG("Object is front");
-  //else if (objectIs(wSymbol)) METLIBS_LOG_DEBUG("Object is symbol");
-  //else if (objectIs(wArea)) METLIBS_LOG_DEBUG("Object is area");
-  //else METLIBS_LOG_DEBUG("Unknown object type "<< typeOfObject);
-  //METLIBS_LOG_DEBUG("Type = " << type);
-  //METLIBS_LOG_DEBUG("Number of points = " << nodePoints.size());
   return true;
 }
 
 
 std::string ObjectPlot::writeObjectString()
 {
+  std::ostringstream r;
   //write type of object
-  std::string ret=writeTypeString();
-  //ret+="LatitudeLongitude=\n";    // old and wrong!
-  ret+="LongitudeLatitude=\n";
-  ostringstream cs;
+  r << writeTypeString();
+
   //write coordinates
-  if (nodePoints.size()){
-    for (unsigned int i=0; i < nodePoints.size(); i++)
-    {
-      cs << nodePoints[i].x() << "," << nodePoints[i].y();
-      if (i<nodePoints.size()-1)
-        cs <<",\n";
-      else
-        cs <<";\n";
+  r << "LongitudeLatitude=\n";
+  if (!nodePoints.empty()) {
+    bool first = true;
+    for (const ObjectPoint& np : nodePoints) {
+      if (!first)
+        r << ",\n";
+      r << np.x() << "," << np.y();
+      first = false;
     }
-    ret+=cs.str();
+    r << ";\n";
   }
 
-  ostringstream rs;
-  ret+="RGBA=";
   //write colour
-  rs << (int) objectColour.R() << "," << (int) objectColour.G()
-          << "," << (int) objectColour.B() <<"," << (int) objectColour.A();
-  rs <<";\n";
-  ret+=rs.str();
+  r << "RGBA=" << (int)objectColour.R() << "," << (int)objectColour.G() << "," << (int)objectColour.B() << "," << (int)objectColour.A() << ";\n";
+
   //write "!" to signal end of object
-  ret+="!\n";
-  return ret;
+  r << "!\n";
+  return r.str();
 }
 
-
-bool ObjectPlot::isInRegion(int region,int matrix_nx,int matrix_ny,double resx,double resy, int * combinematrix)
+bool ObjectPlot::isInRegion(int region, int matrix_nx, int matrix_ny, double resx, double resy, int* combinematrix)
 {
-  int end = nodePoints.size();
-  for (int i=0; i < end; i++){
-    float x1=nodePoints[i].x()/resx;
-    float y1=nodePoints[i].y()/resy;
+  for (const ObjectPoint& np : nodePoints) {
+    float x1 = np.x() / resx;
+    float y1 = np.y() / resy;
     if (x1>=0 && x1<=matrix_nx-1 && y1>=0 && y1<=matrix_ny-1) {
       int x= int(x1+0.5);
       int y= int(y1+0.5);
@@ -1015,28 +966,18 @@ bool ObjectPlot::oktoJoin(bool joinAll)
     // only fronts can be joined
     // drawIndex from SigWeatherFront and higher are lines etc. not to be joined
     // empty fronts shouldn't be joined
-    if (objectIs(wFront) && drawIndex<SigweatherFront && nodePoints.size())
-      return true;
-    else
-      return false;
+    return (objectIs(wFront) && drawIndex < SigweatherFront && nodePoints.size());
   }
   return false;
 }
-
-
 
 bool ObjectPlot::oktoMerge(bool mergeAll,int index)
 {
   if  (mergeAll || ismarkSomePoint() || currentState == active) {
-    if (objectIs(wFront) && index==drawIndex && nodePoints.size())
-      return true;
-    else
-      return false;
+    return (objectIs(wFront) && index == drawIndex && nodePoints.size());
   }
   return false;
 }
-
-
 
 void ObjectPlot::setRubber(bool rub, const float x, const float y)
 {
@@ -1099,20 +1040,20 @@ bool ObjectPlot::onLine(float x, float y)
   return false;
 }
 
-
 //called from onLine-checks if x,y inside the tilted rectangle made by x1,y1,x2,y2
-bool ObjectPlot::isInsideBox(float x, float y,float x1,float y1,float x2,float y2){
+bool ObjectPlot::isInsideBox(float x, float y, float x1, float y1, float x2, float y2)
+{
   float salpha,calpha;
   float dwidth = 2*getLineWidth()*getDwidth();
-  Rectangle* box= new Rectangle(0,0,0,0);
+  Rectangle box(0, 0, 0, 0);
   if (x2!=x1){
     float  dy = y2-y1;
     float  dx = x2-x1;
-    float hyp = sqrtf(dy*dy+dx*dx);
-    int sign=1;
-    if (dy*dx < 0) sign = -1;
-    salpha = sign*fabsf(dy)/hyp;
-    calpha = fabsf(dx)/hyp;
+    float hyp = miutil::absval(dy, dx);
+    salpha = fabsf(dy) / hyp;
+    calpha = fabsf(dx) / hyp;
+    if ((dy < 0) != (dx < 0))
+      salpha *= -1;
   }else{
     salpha=1.0;
     calpha = 0.0;
@@ -1121,15 +1062,15 @@ bool ObjectPlot::isInsideBox(float x, float y,float x1,float y1,float x2,float y
   float xprime = x*calpha+y*salpha;
   float yprime = y*calpha-x*salpha;
   if (x1<x2){
-    box->x1=x1*calpha+y1*salpha;
-    box->x2=x2*calpha+y2*salpha;
+    box.x1 = x1 * calpha + y1 * salpha;
+    box.x2 = x2 * calpha + y2 * salpha;
   }else if (x1>x2){
-    box->x1=x2*calpha+y2*salpha;
-    box->x2=x1*calpha+y1*salpha;
+    box.x1 = x2 * calpha + y2 * salpha;
+    box.x2 = x1 * calpha + y1 * salpha;
   }
-  box->y1 = y1*calpha-x1*salpha-dwidth;
-  box->y2 = box->y1 +2*dwidth;
-  if (box->isinside(xprime,yprime)){
+  box.y1 = y1 * calpha - x1 * salpha - dwidth;
+  box.y2 = box.y1 + 2 * dwidth;
+  if (box.isinside(xprime, yprime)) {
     //x,y distance to line
     if (x2!=x1){
       float a=(y2-y1)/(x2-x1); // gradient
@@ -1141,14 +1082,10 @@ bool ObjectPlot::isInsideBox(float x, float y,float x1,float y1,float x2,float y
       distX=x1-x;
       distY=0;
     }
-    delete box;
     return true;
   }
-  delete box;
   return false;
 }
-
-
 
 /*
   B-spline smooth of front
@@ -1199,10 +1136,10 @@ int ObjectPlot::smoothline(int npos, float x[], float y[], int nfirst, int nlast
   {
     xl1 = x[n]-x[n-1];
     yl1 = y[n]-y[n-1];
-    s1  = sqrtf(xl1*xl1+yl1*yl1);
+    s1 = miutil::absval(xl1, yl1);
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2 = miutil::absval(xl2, yl2);
     dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
     dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
   }
@@ -1210,7 +1147,7 @@ int ObjectPlot::smoothline(int npos, float x[], float y[], int nfirst, int nlast
   {
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2 = miutil::absval(xl2, yl2);
     dx2 = xl2/s2;
     dy2 = yl2/s2;
   }
@@ -1230,7 +1167,7 @@ int ObjectPlot::smoothline(int npos, float x[], float y[], int nfirst, int nlast
     if (n < npos-1) {
       xl2 = x[n+1]-x[n];
       yl2 = y[n+1]-y[n];
-      s2  = sqrtf(xl2*xl2+yl2*yl2);
+      s2 = miutil::absval(xl2, yl2);
       dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
       dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
     }

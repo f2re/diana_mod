@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -26,20 +26,23 @@
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
-//#define TESTICECONC
 
 //#define DEBUGCLASSES
 
 //#define DEBUGREDRAW
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diFieldEdit.h"
-#include "diPlotModule.h"
+
+#include "diField/diField.h"
+#include "diField/diFieldUtil.h"
+#include "diFieldPlot.h"
 #include "diFieldPlotManager.h"
 #include "diGLPainter.h"
+#include "diPlotModule.h"
+#include "diStaticPlot.h"
+#include "util/diKeyValue.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <cmath>
 
@@ -47,7 +50,10 @@
 #include <miLogger/miLogging.h>
 
 using namespace miutil;
-using namespace std;
+
+using miutil::absval;
+using miutil::absval2;
+using miutil::square;
 
 // static class members
 editType FieldEdit::editstate= edit_value;
@@ -55,15 +61,31 @@ int      FieldEdit::def_influencetype= 0;
 float    FieldEdit::def_ecellipse= 0.88;
 bool     FieldEdit::drawExtraLines= false;
 
-
 FieldEdit::FieldEdit(FieldPlotManager* fm)
-  : fieldPlotManager(fm), workfield(0), editfield(0), editfieldplot(0),
-    showNumbers(false), numbersDisplayed(false),
-    specset(false),minValue(fieldUndef), maxValue(fieldUndef),
-    lastFileWritten(""), numundo(0), unsavedChanges(false), active(false),
-    editStarted(false), operationStarted(false),
-    posx(0),posy(0),showArrow(false), convertpos(false), justDoneUndoRedo(false), odata(0),
-    numUndefReplaced(0), discontinuous(false),drawIsoline(false)
+    : fieldPlotManager(fm)
+    , workfield(0)
+    , editfield(0)
+    , editfieldplot(0)
+    , showNumbers(false)
+    , numbersDisplayed(false)
+    , specset(false)
+    , minValue(fieldUndef)
+    , maxValue(fieldUndef)
+    , lastFileWritten("")
+    , numundo(0)
+    , unsavedChanges(false)
+    , active(false)
+    , editStarted(false)
+    , operationStarted(false)
+    , posx(0)
+    , posy(0)
+    , showArrow(false)
+    , convertpos(false)
+    , justDoneUndoRedo(false)
+    , odata(0)
+    , numUndefReplaced(0)
+    , discontinuous(false)
+    , drawIsoline(false)
 {
   METLIBS_LOG_SCOPE();
 }
@@ -83,10 +105,10 @@ FieldEdit& FieldEdit::operator=(const FieldEdit &rhs)
   if (this == &rhs) return *this;
 
   // first delete
-  if (editfield) delete editfield; // FIXME what if editfield == workfield?
-  if (workfield) delete workfield;
-  if (editfieldplot) delete editfieldplot;
-  if (odata) delete[] odata;
+  workfield = nullptr;
+  delete editfieldplot;
+  delete[] odata;
+  odata = nullptr;
 
   // odata
   if ( rhs.nx!=0 && rhs.ny!=0 && rhs.odata!=0 ){
@@ -94,22 +116,18 @@ FieldEdit& FieldEdit::operator=(const FieldEdit &rhs)
     ny = rhs.ny;
     fsize = nx*ny;
     odata = new float[fsize];
-    for ( int i=0; i<fsize; i++ )
-      odata[i] = rhs.odata[i];
+    std::copy(rhs.odata, rhs.odata + fsize, odata);
   }
 
   // editfield
-  editfield= new Field;
-  if ( rhs.editfield != 0 )
-    *(editfield)= *(rhs.editfield);
-  miTime tprod= editfield->validFieldTime;
-  vector<Field*> vf;
-  vf.push_back(editfield);
+  if (rhs.editfield)
+    editfield = std::make_shared<Field>(*rhs.editfield);
+  else
+    editfield = std::make_shared<Field>();
 
   // fieldPlot
-  editfieldplot= new FieldPlot();
-  editfieldplot->setData(vf, tprod);
-  editfieldplot->setColourMode(true);
+  editfieldplot = new FieldPlot(fieldPlotManager);
+  editfieldplot->setData({ editfield }, editfield->validFieldTime);
 
   // all the other members...
   showNumbers=rhs.showNumbers;
@@ -117,7 +135,6 @@ FieldEdit& FieldEdit::operator=(const FieldEdit &rhs)
 
   specset=rhs.specset;
   areaspec=rhs.areaspec;
-  areaminimize=rhs.areaminimize;
   minValue=rhs.minValue;
   maxValue=rhs.maxValue;
 
@@ -195,24 +212,22 @@ void FieldEdit::cleanup()
 {
   METLIBS_LOG_SCOPE();
 
-  if (editfieldplot) delete editfieldplot;
+  delete editfieldplot;
   editfieldplot= 0;
 
-  if (workfield && workfield!=editfield) delete workfield;
-  workfield= 0;
-  editfield= 0; // FIXME editfield is not always deleted
+  workfield = nullptr;
+  editfield = nullptr;
 
-  int n= undofields.size();
-  for (int i=0; i<n; i++) {
-    delete[] undofields[i].data[0];
-    delete[] undofields[i].data[1];
+  for (const auto& uf : undofields) {
+    delete[] uf.data[0];
+    delete[] uf.data[1];
   }
   undofields.clear();
   numundo= 0;
   unsavedChanges=false;
 
   // annet (odata,xline,yline,isoline,.....) ????????????????
-  if (odata) delete[] odata;
+  delete[] odata;
   odata= 0;
 
   lockedValue.clear();
@@ -239,24 +254,12 @@ void FieldEdit::getFieldSize(int &nx, int &ny) {
   }
 }
 
-
-void FieldEdit::setSpec( EditProduct& ep, int fnum) {
-
+void FieldEdit::setSpec(EditProduct& ep, int fnum)
+{
   //read template file and extract grid info
-  vector<std::string> filenames;
-  filenames.push_back(ep.templateFilename);
-  vector<std::string> format;
-  format.push_back("netcdf");
-  vector<std::string> option;
-  vector<std::string> config;
-  fieldPlotManager->addGridCollection("fimex",ep.templateFilename , filenames,
-      format,config, option);
-  gridinventory::Grid grid = fieldPlotManager->getFieldGrid(ep.templateFilename);
-  Rectangle r(0,0,(grid.nx-1)*grid.x_resolution,(grid.ny-1)*grid.y_resolution);
-  Projection p(grid.projection);
-  areaspec = GridArea(Area(p,r), grid.nx, grid.ny, grid.x_resolution, grid.y_resolution);
+  fieldPlotManager->addGridCollection(ep.templateFilename, ep.templateFilename, false);
+  areaspec = diutil::makeGridArea(fieldPlotManager->getFieldGrid(ep.templateFilename));
 
-  areaminimize= ep.areaminimize;
   minValue=     ep.fields[fnum].minValue;
   maxValue=     ep.fields[fnum].maxValue;
 
@@ -267,14 +270,14 @@ void FieldEdit::setSpec( EditProduct& ep, int fnum) {
   vcoord = ep.fields[fnum].vcoord_cdm;
   vlevel = ep.fields[fnum].vlevel_cdm;
   specset= true;
-
 }
 
 
 bool FieldEdit::prepareEditFieldPlot(const std::string& fieldname,
     const miTime& tprod){
 
-  if (!editfield) return false;
+  if (!editfield)
+    return false;
 
   editfield->numSmoothed= 0;
 
@@ -300,13 +303,10 @@ bool FieldEdit::prepareEditFieldPlot(const std::string& fieldname,
   editfield->name=     fieldname;
   editfield->text=     text;
   editfield->fulltext= fulltext;
-  vector<Field*> vf;
-  vf.push_back(editfield);
 
-  if (editfieldplot) delete editfieldplot;
-  editfieldplot= new FieldPlot();
-  editfieldplot->setData(vf, tprod);
-  editfieldplot->setColourMode(true);
+  delete editfieldplot;
+  editfieldplot = new FieldPlot(fieldPlotManager);
+  editfieldplot->setData({editfield}, tprod);
 
   return true;
 }
@@ -314,12 +314,11 @@ bool FieldEdit::prepareEditFieldPlot(const std::string& fieldname,
 
 void FieldEdit::makeWorkfield()
 {
-  if (workfield && workfield!=editfield) delete workfield;
-  workfield= 0;
+  workfield = nullptr;
 
-  if (!editfield->allDefined) {
-    int nx= editfield->area.nx;
-    int ny= editfield->area.ny;
+  if (!editfield->allDefined()) {
+    const int nx= editfield->area.nx;
+    const int ny= editfield->area.ny;
     int nundef= 0;
     float avg= 0.0;
     for (int i=0; i<nx*ny; i++) {
@@ -329,11 +328,10 @@ void FieldEdit::makeWorkfield()
         nundef++;
     }
     if (nundef>0 && nundef<nx*ny) {
-      workfield= new Field;
-      *(workfield)= *(editfield);
+      workfield = std::make_shared<Field>(*editfield);
       float *f= workfield->data;
       avg/=float(nx*ny-nundef);
-      int *indx= new int[nundef];
+      std::unique_ptr<int[]> indx(new int[nundef]);
       int n1a,n1b,n2a,n2b,n3a,n3b,n4a,n4b,n5a,n5b;
       int i,j,ij,n;
       n=0;
@@ -400,21 +398,15 @@ void FieldEdit::makeWorkfield()
       }
 
       if (minValue!=fieldUndef) {
-        for (n=n1a; n<n5b; n++) {
-          ij=indx[n];
-          if (f[ij]<minValue) f[ij]= minValue;
-        }
+        for (n=n1a; n<n5b; n++)
+          miutil::minimize(f[indx[n]], minValue);
       }
       if (maxValue!=fieldUndef) {
-        for (n=n1a; n<n5b; n++) {
-          ij=indx[n];
-          if (f[ij]>maxValue) f[ij]= maxValue;
-        }
+        for (n=n1a; n<n5b; n++)
+          miutil::maximize(f[indx[n]], maxValue);
       }
 
-      delete[] indx;
-
-      workfield->allDefined= true;
+      workfield->forceDefined(miutil::ALL_DEFINED);
     }
   }
 
@@ -425,11 +417,9 @@ void FieldEdit::makeWorkfield()
 void FieldEdit::changeGrid()
 {
   METLIBS_LOG_DEBUG(LOGVAL(areaspec));
-  std::string demands= "fine.interpolation";
-  if (areaminimize)
-    demands+= " minimize.area";
-  if (!editfield->changeGrid(areaspec,demands)) {
-    METLIBS_LOG_WARN("   specification/interpolation failure!!!!");
+  GridConverter gc;
+  if (!editfield->changeGrid(gc, areaspec, true)) {
+    METLIBS_LOG_WARN("specification/interpolation failure");
   }
 }
 
@@ -437,77 +427,46 @@ bool FieldEdit::readEditfield(const std::string& filename)
 {
   METLIBS_LOG_SCOPE(LOGVAL(filename));
 
-  std::string fileType = "fimex";
-  std::vector<std::string> filenames;
-  std::vector<std::string> format;
-  std::vector<std::string> config;
-  std::vector<std::string> option;
-
-
   //read input file
-  std::string modelName = "SOURCE_" + filename;
-  filenames.clear();
-  filenames.push_back(filename);
+  const std::string modelName = "SOURCE_" + filename;
+  fieldPlotManager->addGridCollection(modelName, filename, false);
 
-  format.clear();
-  if ( !inputFieldFormat.empty() ) {
-    format.push_back(inputFieldFormat);
-  } else if (filename.find(".nc") != string::npos ){
-    format.push_back("netcdf");
-  } else {
-    format.push_back("felt");
-  }
+  const std::string reftime = fieldPlotManager->getBestFieldReferenceTime(modelName, 0, -1);
+  FieldPlotGroupInfo_v fgi;
+  fieldPlotManager->getFieldPlotGroups(modelName, reftime, true, fgi);
 
-  if ( format[0] == "felt" && !inputFieldConfig.empty() ) {
-    config.push_back(inputFieldConfig);
-  }
+  FieldPlotCommand_p cmd = std::make_shared<FieldPlotCommand>(true);
+  cmd->field.model = modelName;
+  cmd->field.plot = plotName;
+  cmd->field.vcoord = vcoord;
+  cmd->field.vlevel = vlevel;
+  cmd->addOptions(miutil::KeyValue_v() << miutil::kv("units", fieldUnit));
+  std::vector<FieldPlotCommand_cp> vpin(1, cmd);
 
-  fieldPlotManager->addGridCollection(fileType, modelName, filenames,
-      format,config, option);
-
-  std::string reftime = fieldPlotManager->getBestFieldReferenceTime(modelName,0,-1 );
-  vector<FieldGroupInfo> fgi;
-  fieldPlotManager->getFieldGroups(modelName,reftime,true,fgi);
-  vector<Field*> vfout;
-  std::string pin = "FIELD model=" + modelName + " plot=" + plotName;
-  if ( !vcoord.empty() ) {
-    pin +=  (" vcoord=" + vcoord);
-  }
-  if ( !vlevel.empty() ) {
-    pin +=  (" vlevel=" + vlevel);
-  }
-  if ( !fieldUnit.empty() ) {
-    pin +=  (" unit=" + fieldUnit);
-  }
-  std::vector<std::string> vpin;
-  vpin.push_back(pin);
-  bool dummy = false;
-  vector<miTime> times = fieldPlotManager->getFieldTime(vpin,dummy);
+  plottimes_t times = fieldPlotManager->getFieldTime(vpin);
   miTime time;
-  if (times.size()) {
-    time= times[0];
+  if (!times.empty()) {
+    time = *times.begin();
   }
-  if (fieldPlotManager->makeFields(pin, time, vfout) && vfout.size() ) {
-    editfield = vfout[0];
+
+  Field_pv vfout;
+  if (fieldPlotManager->makeFields(cmd, time, vfout) && !vfout.empty()) {
+    editfield = vfout.front();
     return true;
   }
-
   return false;
-
 }
 
-void FieldEdit::setData(const vector<Field*>& vf,
-    const std::string& fieldname,
-    const miTime& tprod) {
-METLIBS_LOG_SCOPE();
+void FieldEdit::setData(const Field_pv& vf, const std::string& fieldname, const miTime& tprod)
+{
+  METLIBS_LOG_SCOPE();
   cleanup();
 
-  if (vf.size()==0) return;
-
-  editfield= new Field;
+  if (vf.empty())
+    return;
 
   // copy the Field object
-  *(editfield)= *(vf[0]);
+  editfield = std::make_shared<Field>(*vf.front());
 
   if ( specset ) {
     changeGrid();
@@ -518,14 +477,8 @@ METLIBS_LOG_SCOPE();
 
 void FieldEdit::setConstantValue(float value)
 {
-  if (!editfield)
-    return;
-
-  int fsize= editfield->area.gridSize();
-  for (int i=0; i<fsize; ++i)
-    editfield->data[i]= value;
-
-  editfield->allDefined= (value!=fieldUndef);
+  if (editfield)
+    editfield->fill(value);
 }
 
 
@@ -555,15 +508,15 @@ bool FieldEdit::writeEditFieldFile(const std::string& filename)
   unsavedChanges = false;
   FieldRequest fieldrequest;
 
-  fieldrequest.checkSourceChanged = false;
   fieldrequest.modelName = filename;
   fieldrequest.paramName = editfield->paramName;
-//  fieldrequest.ptime = editfield->validFieldTime;
+  fieldrequest.zaxis= vcoord;
+  fieldrequest.plevel = vlevel;
   fieldrequest.unit = editfield->unit;
   if  ( !editfield->validFieldTime.undef() ) {
     fieldrequest.output_time = editfield->validFieldTime.isoTime();
   }
-  return fieldPlotManager->writeField(fieldrequest,editfield);
+  return fieldPlotManager->writeField(fieldrequest, editfield);
 }
 
 
@@ -614,8 +567,7 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
   //
   // Return true if repaint (of overlay) is needed
   //
-  METLIBS_LOG_DEBUG("FieldEdit::notifyEditEvent  type,order: "
-  <<ee.type<<" "<<ee.order);
+  METLIBS_LOG_SCOPE(LOGVAL(ee.type) << LOGVAL(ee.order));
 
   // do not exit if only setup/default information from dialog
   bool existing= true;
@@ -645,14 +597,14 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
       if (ee.order==start_event) {
         posx = ee.x;
         posy = ee.y;
-        xfirst= ee.x/editfield->area.resolutionX;
-        yfirst= ee.y/editfield->area.resolutionY;
+        xfirst= editfield->area.toGridX(ee.x);
+        yfirst= editfield->area.toGridY(ee.y);
         influencetype= def_influencetype;
         ecellipse=     def_ecellipse;
       } else {
-        float dx= ee.x/editfield->area.resolutionX - xfirst;
-        float dy= ee.y/editfield->area.resolutionY - yfirst;
-        def_rcircle=   sqrtf(dx*dx+dy*dy);
+        float dx= editfield->area.toGridX(ee.x) - xfirst;
+        float dy= editfield->area.toGridY(ee.y) - yfirst;
+        def_rcircle=   absval(dx, dy);
         rcirclePlot= def_rcircle*editfield->area.resolutionX;
         def_axellipse = dx;
         def_ayellipse = dy;
@@ -667,28 +619,27 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
       float gy= ee.y;
       maparea = getStaticPlot()->getMapArea();
       if (maparea.P()!=editfield->area.P()) {
-        int npos= 1;
-        if (!gc.getPoints(maparea.P(),editfield->area.P(),npos,&gx,&gy)) {
+        if (!editfield->area.P().convertPoints(maparea.P(), 1, &gx, &gy)) {
           METLIBS_LOG_ERROR("EDIT: getPoints error");
           return false;
         }
       }
-      gx /= editfield->area.resolutionX;
-      gy /= editfield->area.resolutionY;
+      gx = editfield->area.toGridX(gx);
+      gy = editfield->area.toGridY(gy);
 
       float fv;
       if (!editfield->interpolate(1,&gx,&gy,&fv, Field::I_BILINEAR))
         fv=fieldUndef;
       if (fv!=fieldUndef) {
         //####################################################
-        const PlotOptions poptions= editfieldplot->getPlotOptions();
-        discontinuous= poptions.discontinuous!=0;
+        const PlotOptions& poptions= editfieldplot->getPlotOptions();
+        discontinuous = poptions.discontinuous;
         //####################################################
         nx= editfield->area.nx;
         ny= editfield->area.ny;
         int nsmooth=0;
         isoline= findIsoLine(gx,gy,fv,nsmooth,nx,ny,workfield->data,discontinuous);
-        if (!isoline.x.size()) {
+        if (isoline.x.empty()) {
           repaint= false;
         } else {
           drawIsoline= true;
@@ -861,25 +812,24 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
 
     if (convertpos) {
       int npos= 1;
-      if (!gc.getPoints(maparea.P(),editfield->area.P(),npos,&gx,&gy)) {
+      if (!editfield->area.P().convertPoints(maparea.P(), npos, &gx, &gy)) {
         METLIBS_LOG_ERROR("EDIT: getPoints error");
         return false;
       }
     }
-    gx /= editfield->area.resolutionX;
-    gy /= editfield->area.resolutionY;
+    gx = editfield->area.toGridX(gx);
+    gy = editfield->area.toGridY(gy);
 
     if (ee.order==start_event) {
 
       if (numundo==0) firstInfluence= getFieldInfluence(true);
 
-      const PlotOptions poptions= editfieldplot->getPlotOptions();
+      const PlotOptions& poptions= editfieldplot->getPlotOptions();
       lineinterval= poptions.lineinterval;
-      discontinuous= poptions.discontinuous!=0;
+      discontinuous = poptions.discontinuous;
 
       if (discontinuous && workfield!=editfield) {
         // could not prevent making workfield earlier (?)
-        delete workfield;
         workfield= editfield;
         minValue= maxValue= fieldUndef;
       }
@@ -920,21 +870,19 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
       convertpos= (maparea.P() != editfield->area.P());
 
       if (convertpos) {
-        const float frx = editfield->area.resolutionX,
-            fry = editfield->area.resolutionY;
-        float rx[3] = { gx*frx,
-                        (gx-axellipse*0.5f)*frx,
-                        (gx+axellipse*0.5f)*frx };
-        float ry[3] = { gy*fry,
-                        (gy-ayellipse*0.5f)*fry,
-                        (gy+ayellipse*0.5f)*fry };
+        float rx[3] = { editfield->area.fromGridX(gx),
+                        editfield->area.fromGridX(gx-axellipse*0.5f),
+                        editfield->area.fromGridX(gx+axellipse*0.5f) };
+        float ry[3] = { editfield->area.fromGridY(gy),
+                        editfield->area.fromGridY(gy-ayellipse*0.5f),
+                        editfield->area.fromGridY(gy+ayellipse*0.5f) };
         int npos= 3;
-        if (!gc.getPoints(maparea.P(),editfield->area.P(),npos,rx,ry)) {
+        if (!editfield->area.P().convertPoints(maparea.P(), npos, rx, ry)) {
           METLIBS_LOG_ERROR("EDIT: getPoints error");
           return false;
         }
-        gx= rx[0]/editfield->area.resolutionX;
-        gy= ry[0]/editfield->area.resolutionY;
+        gx = editfield->area.toGridX(rx[0]);
+        gy = editfield->area.toGridY(ry[0]);
         // WARNING: Convertion may cause a different influence area
         //          on the field data than shown (circle/ellipse).
         //          Problem occurring when scaling in x and y directions
@@ -943,7 +891,7 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
         //          Cannot avoid this while showing an image.
         axellipse = (rx[2]-rx[1])/editfield->area.resolutionX;
         ayellipse = (ry[2]-ry[1])/editfield->area.resolutionY;
-        rcircle= sqrtf(axellipse*axellipse+ayellipse*ayellipse);
+        rcircle= absval(axellipse, ayellipse);
       }
 
       // in field coordinates
@@ -959,16 +907,16 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
       numsmooth= 0;
 
       if (editstate==edit_value) {
-        yrefpos= ee.y/editfield->area.resolutionY;
-        Rectangle rf= maparea.R();
+        yrefpos= editfield->area.toGridY(ee.y);
+        const Rectangle& rf = maparea.R();
         // changing along the map height
         deltascale = 2.0 * lineinterval / (rf.height()/editfield->area.resolutionY);
         convertpos= false;
 
       } else if (editstate==edit_gradient) {
-        xrefpos= ee.x/ editfield->area.resolutionX;
-        yrefpos= ee.y/ editfield->area.resolutionY;
-        Rectangle rf= maparea.R();
+        xrefpos = editfield->area.toGridX(ee.x);
+        yrefpos = editfield->area.toGridY(ee.y);
+        const Rectangle& rf = maparea.R();
         // changing along the map height
         deltascale = 10.0 * lineinterval / (rf.height()/editfield->area.resolutionY);
         convertpos= false;
@@ -977,22 +925,22 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
           editstate==edit_line_smooth  ||
           editstate==edit_line_limited ||
           editstate==edit_line_limited_smooth) {
-        Rectangle rec= maparea.R();
+        const Rectangle& rec = maparea.R();
         float rx[4] = { rec.x1, rec.x2, rec.x1, rec.x2 };
         float ry[4] = { rec.y1, rec.y2, rec.y2, rec.y1 };
         if (convertpos) {
           int npos= 4;
-          if (!gc.getPoints(maparea.P(),editfield->area.P(),npos,rx,ry)) {
+          if (!editfield->area.P().convertPoints(maparea.P(), npos, rx, ry)) {
             METLIBS_LOG_ERROR("EDIT: getPoints error");
             return false;
           }
         }
         for( int i=0; i<4; i++) {
-          rx[i] /= editfield->area.resolutionX;
-          ry[i] /= editfield->area.resolutionY;
+          rx[i] = editfield->area.toGridX(rx[i]);
+          ry[i] = editfield->area.toGridX(ry[i]);
         }
-        float avg= (sqrtf((rx[0]-rx[1])*(rx[0]-rx[1])+(ry[0]-ry[1])*(ry[0]-ry[1]))
-            +sqrtf((rx[2]-rx[3])*(rx[2]-rx[3])+(ry[2]-ry[3])*(ry[2]-ry[3])))*0.5;
+        float avg= (absval((rx[0]-rx[1]), (ry[0]-ry[1]))
+            +absval((rx[2]-rx[3]), (ry[2]-ry[3])))*0.5;
         int nsmooth= int(200./avg + 0.5);
         if (nsmooth<0) nsmooth= 0;
         if (nsmooth>8) nsmooth= 8; // ??????????????????????????
@@ -1184,7 +1132,7 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
           float ry[2] = { (gy-ayellipse*0.5f)*fry,
                           (gy+ayellipse*0.5f)*fry };
           int npos= 2;
-          if (!gc.getPoints(editfield->area.P(),maparea.P(),npos,rx,ry)) {
+          if (!maparea.P().convertPoints(editfield->area.P(), npos, rx, ry)) {
             METLIBS_LOG_ERROR("EDIT: getPoints error");
             return false;
           }
@@ -1218,7 +1166,7 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
 
       float dx= gx - xfirst;
       float dy= gy - yfirst;
-      float ds= sqrtf(dx*dx+dy*dy);
+      float ds= absval(dx, dy);
       int   np= int(ds/lineincrement + 0.5);
       if (np<=1) {
         xline.push_back(gx);
@@ -1318,7 +1266,7 @@ bool FieldEdit::notifyEditEvent(const EditEvent& ee)
       }
     }
     if (lockedValue.size()>0 && odata) {
-      set<float>::iterator pend= lockedValue.end();
+      std::set<float>::iterator pend = lockedValue.end();
       int i,j,ij;
       for (j=j1ed; j<j2ed; j++) {
         for (i=i1ed; i<i2ed; i++) {
@@ -1365,7 +1313,7 @@ void FieldEdit::setFieldInfluence(const FieldInfluence& fi,
   if (geo) {
     int npos= 2;
     const Area& maparea = getStaticPlot()->getMapArea();
-    gc.geo2xy(maparea,npos,rx,ry);
+    maparea.P().convertFromGeographic(npos, rx, ry);
   }
   float dx= (rx[1] - rx[0])/frx;
   float dy= (ry[1] - ry[0])/fry;
@@ -1373,7 +1321,7 @@ void FieldEdit::setFieldInfluence(const FieldInfluence& fi,
   posx= rx[0];
   posy= ry[0];
   def_influencetype= fi.influencetype;
-  def_rcircle=       sqrtf(dx*dx+dy*dy);
+  def_rcircle=       absval(dx, dy);
   def_axellipse=     dx;
   def_ayellipse=     dy;
   def_ecellipse=     fi.ecellipse;
@@ -1388,34 +1336,27 @@ void FieldEdit::setFieldInfluence(const FieldInfluence& fi,
 }
 
 
-FieldInfluence FieldEdit::getFieldInfluence(bool geo) {
+FieldInfluence FieldEdit::getFieldInfluence(bool geo)
+{
+  const float scale= rcirclePlot / def_rcircle/ 2;
+  const float dx= scale * def_axellipse;
+  const float dy= scale * def_ayellipse;
 
-  FieldInfluence fi;
-
-  const float frx = editfield->area.resolutionX,
-      fry = editfield->area.resolutionY;
-
-  float scale= rcirclePlot / def_rcircle/ frx;
-  float dx= scale * def_axellipse;
-  float dy= scale * def_ayellipse;
-
-  float rx[3]= { posx, posx - dx*0.5f* frx, posx + dx*0.5f* frx };
-  float ry[3]= { posy, posy - dy*0.5f* fry, posy + dy*0.5f* fry };
+  float rx[3]= { posx, posx - dx, posx + dx };
+  float ry[3]= { posy, posy - dy, posy + dy };
   if (geo) {
     int npos=3;
     const Area& maparea = getStaticPlot()->getMapArea();
-    gc.xy2geo(maparea,npos,rx,ry);
+    maparea.P().convertToGeographic(npos, rx, ry);
   }
 
-  dx= (rx[2] - rx[1])/frx;
-  dy= (ry[2] - ry[1])/fry;
-
+  FieldInfluence fi;
   fi.posx= rx[0];
   fi.posy= ry[0];
   fi.influencetype= influencetype;
-  fi.rcircle=       sqrtf(dx*dx+dy*dy);
-  fi.axellipse=     dx;
-  fi.ayellipse=     dy;
+  fi.rcircle=       absval(dx, dy);
+  fi.axellipse=     (rx[2] - rx[1])/editfield->area.resolutionX;
+  fi.ayellipse=     (ry[2] - ry[1])/editfield->area.resolutionY;
   fi.ecellipse=     ecellipse;
 
   return fi;
@@ -1430,7 +1371,7 @@ void FieldEdit::editValue(float px, float py, float delta) {
   if (influencetype==0) {
     r= rcircle;
   } else {
-    r= sqrtf(axellipse*axellipse + ayellipse*ayellipse);
+    r= absval(axellipse, ayellipse);
   }
 
   i1= int(px-r+1.);  if (i1<0)  i1=0;   i1ed=i1;
@@ -1470,12 +1411,12 @@ void FieldEdit::editMove(float px, float py) {
   if (influencetype==0) {
     r= rcircle;
   } else {
-    r= sqrtf(axellipse*axellipse + ayellipse*ayellipse);
+    r= absval(axellipse, ayellipse);
   }
 
   dxmv = xfirst - px;
   dymv = yfirst - py;
-  dmv  = sqrtf(dxmv*dxmv+dymv*dymv);
+  dmv  = absval(dxmv, dymv);
   rmin = dmv * 2.5;  // ...............hmmmm..........
   if (r<rmin) {
     r=rmin;
@@ -1548,7 +1489,7 @@ void FieldEdit::editGradient(float px, float py, float deltax, float deltay) {
   float r;
 
   if (influencetype==0) r= rcircle;
-  else                  r= sqrtf(axellipse*axellipse+ayellipse*ayellipse);
+  else                  r= absval(axellipse, ayellipse);
 
   i1= int(px-r+1.);  if (i1<0)  i1=0;   i1ed=i1;
   i2= int(px+r+1.);  if (i2>nx) i2=nx;  i2ed=i2;
@@ -1628,7 +1569,7 @@ void FieldEdit::editLine()
   const float wmin= 0.00001;
 
   float d2,d2min;
-  float d2max= (float(nx)*float(nx)+float(ny)*float(ny))*2.;
+  float d2max= absval2(float(nx), float(ny))*2.;
 
   float *weightmax= new float[nx*ny];
   float *dxmax=     new float[nx*ny];
@@ -1646,7 +1587,7 @@ void FieldEdit::editLine()
     for (i=0; i<npline; i++) {
       dx= isoline.x[i] - px;
       dy= isoline.y[i] - py;
-      d2= dx*dx+dy*dy;
+      d2= absval2(dx, dy);
       if (d2<d2min) {
         d2min= d2;
         k= i;
@@ -1654,7 +1595,7 @@ void FieldEdit::editLine()
     }
     dxmv= isoline.x[k] - px;
     dymv= isoline.y[k] - py;
-    dmv= sqrtf(dxmv*dxmv+dymv*dymv);
+    dmv= absval(dxmv, dymv);
     r  = dmv * 2.5;  // ...............hmmmm..........
 
     i1= int(px-r+1.);  if (i1<0)  i1=0;
@@ -1819,7 +1760,7 @@ void FieldEdit::editLimitedLine() {
   const float wmin= 0.00001;
 
   float d2,d2min,pz,w,wf,f;
-  float d2max= (float(nx)*float(nx)+float(ny)*float(ny))*2.;
+  float d2max= absval2(float(nx), float(ny))*2.;
 
   float flow=  isoline.value - lineinterval * 0.95;
   float fhigh= isoline.value + lineinterval * 0.95;
@@ -1840,7 +1781,7 @@ void FieldEdit::editLimitedLine() {
     for (i=0; i<npline; i++) {
       dx= isoline.x[i] - px;
       dy= isoline.y[i] - py;
-      d2= dx*dx+dy*dy;
+      d2= absval2(dx, dy);
       if (d2<d2min) {
         d2min= d2;
         k= i;
@@ -1848,7 +1789,7 @@ void FieldEdit::editLimitedLine() {
     }
     dxmv= isoline.x[k] - px;
     dymv= isoline.y[k] - py;
-    dmv= sqrtf(dxmv*dxmv+dymv*dymv);
+    dmv= absval(dxmv, dymv);
     r  = dmv * 2.5;  // ...............hmmmm..........
 
     i1= int(px-r+1.);  if (i1<0)  i1=0;
@@ -2047,8 +1988,8 @@ IsoLine FieldEdit::findIsoLine(float xpos, float ypos, float value,
 #endif
   //###############################################################################
 
-  vector<float> xtmp;
-  vector<float> ytmp;
+  std::vector<float> xtmp;
+  std::vector<float> ytmp;
 
   // exit pos from start square
   if (!drawBorders)
@@ -2146,8 +2087,9 @@ IsoLine FieldEdit::findIsoLine(float xpos, float ypos, float value,
             (z[ij+ijadd[kk+1]] - z[ij+ijadd[kk]]);
             dx= float(i) + dxside[kk] + frac*dxfrac[kk] - xpos;
             dy= float(j) + dyside[kk] + frac*dyfrac[kk] - ypos;
-            if (d2min>dx*dx+dy*dy) {
-              d2min= dx*dx+dy*dy;
+            const float d2= absval2(dx, dy);
+            if (d2min > d2) {
+              d2min= d2;
               kcmin= kk;
             }
           }
@@ -2225,7 +2167,6 @@ IsoLine FieldEdit::findIsoLine(float xpos, float ypos, float value,
     // smooth line (insert linesmoothed points)
     int nfirst,nlast;
     k= xtmp.size();
-    n= k;
     if (closed) {
       n= k+1;
       m= n + (n-1)*nsmooth;
@@ -2279,16 +2220,16 @@ IsoLine FieldEdit::findIsoLine(float xpos, float ypos, float value,
     int n2= (npos<6) ? 0 : npos-6;
     METLIBS_LOG_DEBUG("start x:");
     for (i=0; i<n1; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<xtmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << xtmp[i]);
     METLIBS_LOG_DEBUG("      y:");
     for (i=0; i<n1; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<ytmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << ytmp[i]);
     METLIBS_LOG_DEBUG("  end x:");
     for (i=n2; i<npos; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<xtmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << xtmp[i]);
     METLIBS_LOG_DEBUG("      y:");
     for (i=n2; i<npos; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<ytmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << ytmp[i]);
 #endif
     //#############################################################
     if (closed) {
@@ -2320,16 +2261,16 @@ IsoLine FieldEdit::findIsoLine(float xpos, float ypos, float value,
     n2= (npos<6) ? 0 : npos-6;
     METLIBS_LOG_DEBUG("start x:");
     for (i=0; i<n1; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<xtmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << xtmp[i]);
     METLIBS_LOG_DEBUG("      y:");
     for (i=0; i<n1; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<ytmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << ytmp[i]);
     METLIBS_LOG_DEBUG("  end x:");
     for (i=n2; i<npos; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<xtmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << xtmp[i]);
     METLIBS_LOG_DEBUG("      y:");
     for (i=n2; i<npos; i++)
-      METLIBS_LOG_DEBUG(setw(7)<<setprecision(2)<<setiosflags(ios::fixed)<<ytmp[i]);
+      METLIBS_LOG_DEBUG(std::setw(7) << std::setprecision(2) << std::setiosflags(std::ios::fixed) << ytmp[i]);
     METLIBS_LOG_DEBUG("---------------------------------------------");
 #endif
     //#############################################################
@@ -2401,10 +2342,10 @@ int FieldEdit::smoothline(int npos, float x[], float y[],
   {
     xl1 = x[n]-x[n-1];
     yl1 = y[n]-y[n-1];
-    s1  = sqrtf(xl1*xl1+yl1*yl1);
+    s1  = absval(xl1, yl1);
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2  = absval(xl2, yl2);
     dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
     dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
   }
@@ -2412,7 +2353,7 @@ int FieldEdit::smoothline(int npos, float x[], float y[],
   {
     xl2 = x[n+1]-x[n];
     yl2 = y[n+1]-y[n];
-    s2  = sqrtf(xl2*xl2+yl2*yl2);
+    s2  = absval(xl2, yl2);
     dx2 = xl2/s2;
     dy2 = yl2/s2;
   }
@@ -2432,7 +2373,7 @@ int FieldEdit::smoothline(int npos, float x[], float y[],
     if (n < npos-1) {
       xl2 = x[n+1]-x[n];
       yl2 = y[n+1]-y[n];
-      s2  = sqrtf(xl2*xl2+yl2*yl2);
+      s2  = absval(xl2, yl2);
       dx2 = (xl1*(s2/s1)+xl2*(s1/s2))/(s1+s2);
       dy2 = (yl1*(s2/s1)+yl2*(s1/s2))/(s1+s2);
     }
@@ -2491,7 +2432,7 @@ void FieldEdit::editSmooth(float px, float py) {
       workfield->data[j*nx+i]= odata[j*nx+i];
 
   if (influencetype==0) r= rcircle;
-  else                  r= sqrtf(axellipse*axellipse+ayellipse*ayellipse);
+  else                  r= absval(axellipse, ayellipse);
 
   i1= int(px-r+1.);  if (i1<0)  i1=0;   i1ed=i1;
   i2= int(px+r+1.);  if (i2>nx) i2=nx;  i2ed=i2;
@@ -2548,7 +2489,7 @@ void FieldEdit::editBrush(float px, float py)
   if (influencetype==0 || influencetype==3)  // circle or square
     r= rcircle;
   else                                       // ellipse
-    r= sqrtf(axellipse*axellipse+ayellipse*ayellipse);
+    r= absval(axellipse, ayellipse);
 
   int infl= influencetype;
 
@@ -2700,9 +2641,9 @@ void FieldEdit::editBrush(float px, float py)
 
       // ellipse (same border for the two types)
       float e = ecellipse;
-      float a = sqrtf(axellipse*axellipse+ayellipse*ayellipse);
+      float a = absval(axellipse, ayellipse);
       float b = a*sqrtf(1.-e*e);
-      float c = 2.*sqrtf(a*a-b*b);
+      float c = 2.*absval(a, b);
       float ecos= axellipse/a;
       float esin= ayellipse/a;
 
@@ -2813,7 +2754,7 @@ void FieldEdit::editClassLine()
     for (int i=0; i<npline; i++) {
       dx= isoline.x[i] - px;
       dy= isoline.y[i] - py;
-      d2= dx*dx+dy*dy;
+      d2= absval2(dx, dy);
       if (d2<d2min) {
         d2min= d2;
         k= i;
@@ -2824,7 +2765,7 @@ void FieldEdit::editClassLine()
 
   // make a closed line surrouding the field area to be replace
   // (no need to put first point as last point too)
-  vector<float> vx,vy;
+  std::vector<float> vx, vy;
 
   // skip lineparts that is inside a single gridsquare
   int li=0;
@@ -2857,10 +2798,7 @@ void FieldEdit::editClassLine()
   replaceInsideLine(vx,vy,classLineValue);
 }
 
-
-void FieldEdit::replaceInsideLine(const vector<float>& vx,
-    const vector<float>& vy,
-    float replaceValue)
+void FieldEdit::replaceInsideLine(const std::vector<float>& vx, const std::vector<float>& vy, float replaceValue)
 {
   const int nbitwd= sizeof(int)*8;
 
@@ -2943,13 +2881,13 @@ void FieldEdit::replaceInsideLine(const vector<float>& vx,
         //###########################################################
 #ifdef DEBUGCLASSES
         METLIBS_LOG_DEBUG("  MARK im,jm: "<<im<<" "<<jm
-        <<"  n,x1,y1,x2,y2: "<<setw(2)<<n<<" "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<x1-i1<<" "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<y1-j1<<" "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<x2-i1<<" "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<y2-j1<<"  px,py: "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<px-i1<<" "
-        <<setw(5)<<setprecision(2)<<setiosflags(ios::fixed)<<py-j1);
+        <<"  n,x1,y1,x2,y2: "<<std::setw(2)<<n<<" "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<x1-i1<<" "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<y1-j1<<" "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<x2-i1<<" "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<y2-j1<<"  px,py: "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<px-i1<<" "
+        <<std::setw(5)<<std::setprecision(2)<<std::setiosflags(std::ios::fixed)<<py-j1);
 #endif
         //###########################################################
         ibit= jm*mx+im;
@@ -2983,12 +2921,10 @@ void FieldEdit::replaceInsideLine(const vector<float>& vx,
       int ii2= (ii1+nsss)<nppp ? ii1+nsss : nppp;
       METLIBS_LOG_DEBUG("  x:");
       for (int ii=ii1; ii<ii2; ii++)
-        METLIBS_LOG_DEBUG(" "<<setw(PW)<<setprecision(PR)<<setiosflags(ios::fixed)
-        <<vx[ii]-i1);
+        METLIBS_LOG_DEBUG(" " << std::setw(PW) << std::setprecision(PR) << std::setiosflags(std::ios::fixed) << vx[ii] - i1);
       METLIBS_LOG_DEBUG("  y:");
       for (int ii=ii1; ii<ii2; ii++)
-        METLIBS_LOG_DEBUG(" "<<setw(PW)<<setprecision(PR)<<setiosflags(ios::fixed)
-        <<vy[ii]-j1);
+        METLIBS_LOG_DEBUG(" " << std::setw(PW) << std::setprecision(PR) << std::setiosflags(std::ios::fixed) << vy[ii] - j1);
     }
   }
   METLIBS_LOG_DEBUG("---------- mx,my: "<<mx<<" "<<my);
@@ -3071,7 +3007,7 @@ void FieldEdit::editWeight(float px, float py,
 
     // ellipse
     float e = ecellipse;
-    float a = sqrtf(axellipse*axellipse + ayellipse*ayellipse);
+    float a = absval(axellipse, ayellipse);
 
     float b = a*sqrtf(1.-e*e);
     float c = 2.*sqrtf(a*a-b*b);
@@ -3176,10 +3112,10 @@ void FieldEdit::editExpWeight(float px, float py,
 
     // ellipse
     float e = ecellipse;
-    float a = sqrtf(axellipse*axellipse + ayellipse*ayellipse);
+    float a = absval(axellipse, ayellipse);
 
     float b = a*sqrtf(1.-e*e);
-    float c = 2.*sqrtf(a*a-b*b);
+    float c = 2.*absval(a, b);
     float ecos= axellipse/a;
     float esin= ayellipse/a;
     float ex,ey,fx1,fy1,fx2,fy2;
@@ -3373,7 +3309,7 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
   d= 5.0 * getStaticPlot()->getPhysToMapScaleX();
 
   gl->setLineStyle(Colour::fromF(0, 1, 1, 0.5), 3);
-  gl->drawRect(posx-d, posy-d, posx+d, posy+d);
+  gl->drawRect(false, posx-d, posy-d, posx+d, posy+d);
 
   const Colour& col = getStaticPlot()->getBackContrastColour();
   gl->setLineStyle(col, 2, false);
@@ -3381,16 +3317,16 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
   if (influencetype==0) {
 
     // circle
-    gl->drawCircle(posx, posy, rcirclePlot);
+    gl->drawCircle(false, posx, posy, rcirclePlot);
 
   } else if (influencetype==1 || influencetype==2) {
     // ellipse
     float e=  ecellipse;
     float dx= axellipsePlot;
     float dy= ayellipsePlot;
-    float a= sqrtf(dx*dx+dy*dy);
+    float a= absval(dx, dy);
     float b= a*sqrtf(1.-e*e);
-    float c= 2.*sqrtf(a*a-b*b);
+    float c= 2.*absval(a, b);
     float ecos= dx/a;
     float esin= dy/a;
     float ex,ey;
@@ -3400,7 +3336,7 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
     gl->Vertex2f(x,y);
     for (i=1; i<36; ++i) {
       ey= b*float(18-i)/18.;
-      ex= a*sqrtf(1.-(ey*ey)/(b*b));
+      ex = a * sqrtf(1. - miutil::square(ey / b));
       x= posx + ex*ecos - ey*esin;
       y= posy + ex*esin + ey*ecos;
       gl->Vertex2f(x,y);
@@ -3410,7 +3346,7 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
     gl->Vertex2f(x,y);
     for (i=35; i>0; --i) {
       ey= b*float(18-i)/18.;
-      ex= -a*sqrtf(1.-(ey*ey)/(b*b));
+      ex = -a * sqrtf(1. - miutil::square(ey / b));
       x= posx + ex*ecos - ey*esin;
       y= posy + ex*esin + ey*ecos;
       gl->Vertex2f(x,y);
@@ -3435,7 +3371,7 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
   } else if (influencetype==3) {
 
     // square
-    gl->drawRect(posx - rcirclePlot, posy - rcirclePlot, posx + rcirclePlot, posy + rcirclePlot);
+    gl->drawRect(false, posx - rcirclePlot, posy - rcirclePlot, posx + rcirclePlot, posy + rcirclePlot);
   }
 
   if (showArrow) {
@@ -3455,24 +3391,23 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
 
   if ((drawExtraLines || drawIsoline) && isoline.x.size()>1) {
     int n= isoline.x.size();
-    float *xplot= new float[n];
-    float *yplot= new float[n];
+    std::unique_ptr<float[]> xplot(new float[n]);
+    std::unique_ptr<float[]> yplot(new float[n]);
     for (int i=0; i<n; ++i) {
-      xplot[i]= isoline.x[i] * editfield->area.resolutionX;
-      yplot[i]= isoline.y[i] * editfield->area.resolutionY;
+      xplot[i]= editfield->area.fromGridX(isoline.x[i]);
+      yplot[i]= editfield->area.fromGridY(isoline.y[i]);
     }
 
     gl->LineWidth(3.0);
     gl->Begin(DiGLPainter::gl_LINE_STRIP);
     if (maparea.P()!=editfield->area.P()) {
-      if (!gc.getPoints(editfield->area.P(),maparea.P(),n,xplot,yplot)) n=0;
+      if (!maparea.P().convertPoints(editfield->area.P(), n, xplot.get(), yplot.get()))
+        n = 0;
     }
     for (int i=0; i<n; ++i) {
       gl->Vertex2f(xplot[i],yplot[i]);
     }
     gl->End();
-    delete[] xplot;
-    delete[] yplot;
 
     if (drawIsoline) {
       isoline.x.clear();
@@ -3483,30 +3418,30 @@ void FieldEdit::drawInfluence(DiGLPainter* gl)
 
   if (drawExtraLines && xline.size()>1) {
     int n= xline.size();
-    float *xplot= new float[n];
-    float *yplot= new float[n];
+    std::unique_ptr<float[]> xplot(new float[n]);
+    std::unique_ptr<float[]> yplot(new float[n]);
     for (int i=0; i<n; ++i) {
-      xplot[i]= xline[i] * editfield->area.resolutionX;
-      yplot[i]= yline[i] * editfield->area.resolutionY;
+      xplot[i]= editfield->area.fromGridX(xline[i]);
+      yplot[i]= editfield->area.fromGridY(yline[i]);
     }
     gl->LineWidth(1.0);
     gl->Begin(DiGLPainter::gl_LINE_STRIP);
     if (maparea.P()!=editfield->area.P()) {
-      if (!gc.getPoints(editfield->area.P(),maparea.P(),n,xplot,yplot)) n=0;
+      if (!maparea.P().convertPoints(editfield->area.P(), n, xplot.get(), yplot.get()))
+        n=0;
     }
-      for (int i=0; i<n; ++i) {
-        gl->Vertex2f(xplot[i],yplot[i]);
-      }
+    for (int i=0; i<n; ++i) {
+      gl->Vertex2f(xplot[i],yplot[i]);
+    }
     gl->End();
-    delete[] xplot;
-    delete[] yplot;
   }
 }
 
-void FieldEdit::plot(DiGLPainter* gl, Plot::PlotOrder porder, bool showinfluence)
+void FieldEdit::plot(DiGLPainter* gl, PlotOrder porder, bool showinfluence)
 {
   METLIBS_LOG_SCOPE(LOGVAL(active));
-  editfieldplot->plot(gl, Plot::SHADE_BACKGROUND);
+  editfieldplot->changeProjection(getStaticPlot()->getMapArea(), getStaticPlot()->getPlotSize(), getStaticPlot()->getPhysSize());
+  editfieldplot->plot(gl, PO_SHADE_BACKGROUND);
 
   editfieldplot->plot(gl, porder);
   if (active && showinfluence)
@@ -3518,9 +3453,9 @@ void FieldEdit::plot(DiGLPainter* gl, Plot::PlotOrder porder, bool showinfluence
     numbersDisplayed= false;
 }
 
-bool FieldEdit::getAnnotations(vector<string>& anno)
+void FieldEdit::getAnnotations(std::vector<std::string>& anno)
 {
-  return editfieldplot->getDataAnnotations(anno);
+  editfieldplot->getDataAnnotations(anno);
 }
 
 StaticPlot* FieldEdit::getStaticPlot() const

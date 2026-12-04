@@ -27,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diSpectrumFile.h"
 #include "diSpectrumPlot.h"
@@ -45,7 +43,6 @@
 
 static const float DEG_TO_RAD = M_PI / 180;
 
-using namespace std;
 using namespace miutil;
 
 SpectrumFile::SpectrumFile(const std::string& filename, const std::string& modelname)
@@ -193,7 +190,7 @@ bool SpectrumFile::readFileHeader()
     iscale= vfile->getInt();
     frequences= vfile->getFloatVector(numFreq,iscale,iundef);
 
-    vector<int> decscale= vfile->getIntVector(numExtra);
+    std::vector<int> decscale = vfile->getIntVector(numExtra);
     extraScale.clear();
     for (int i=0; i<numExtra; i++)
       extraScale.push_back(powf(10.0,decscale[i]));
@@ -267,7 +264,7 @@ SpectrumPlot* SpectrumFile::getData(const std::string& name, const miTime& time)
     spp->wdir=          tmp[2]*extraScale[2] + 180;
     spp->hmo=           tmp[3]*extraScale[3];
     spp->tPeak=         tmp[4]*extraScale[4];
-    spp->ddPeak=        tmp[5]*extraScale[5];
+    spp->ddPeak=        tmp[5]*extraScale[5] + 180;
 
     int iundef= tmp[numExtra-2];
     int iscale= tmp[numExtra-1];

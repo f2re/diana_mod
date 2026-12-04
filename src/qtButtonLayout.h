@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2006 met.no
 
   Contact information:
@@ -31,13 +29,14 @@
 #ifndef _buttonlayout_h
 #define _buttonlayout_h
 
-#include <qwidget.h>
-#include <qpushbutton.h>
-#include <qlayout.h>
 #include <qbuttongroup.h>
+#include <qlayout.h>
 #include <qpalette.h>
+#include <qpushbutton.h>
+#include <qwidget.h>
 
-#include "diCommonTypes.h"
+#include "diObsDialogInfo.h"
+#include "diPlotCommand.h"
 #include "qtToggleButton.h"
 
 #include <string>
@@ -51,45 +50,31 @@ class ButtonLayout : public QWidget
   Q_OBJECT
 
 public:
+  ButtonLayout(QWidget* parent, const std::vector<ObsDialogInfo::Button>& button_infos,
+               int nr_col = 3 // number of columns
+  );
 
-  ButtonLayout( QWidget* parent,
-		std::vector<ObsDialogInfo::Button>& button,
-		int nr_col=3            //number of columns
-		);
+  void setEnabled(bool enabled);
+  bool noneChecked();
+  void setButtonOn(const std::string& buttonName);
 
-  bool isChecked(int);
-  void setEnabled( bool enabled );
-  int setButtonOn(std::string buttonName);
-  void enableButtons(std::vector<bool>);
+  std::vector<std::string> getOKString();
 
-  std::vector<std::string> getOKString(bool forLog=false);
-
- public slots:
- void setRightClicked(std::string name,bool on);
+public Q_SLOTS:
   void ALLClicked();
   void NONEClicked();
-  void DEFAULTClicked();
 
-private slots:
- void groupClicked( int );
- void rightButtonClicked(ToggleButton* butto);
+private Q_SLOTS:
+  void rightButtonClicked(ToggleButton* butto);
 
-signals:
-  void inGroupClicked( int );
-  void outGroupClicked( int );
-  void rightClickedOn( std::string );
-  void rightClickedOff( std::string );
+Q_SIGNALS:
+  void rightClickedOn(const std::string&);
+  void buttonClicked(int id);
 
 private:
-
-  void setButton( int tt );
-
-  ToggleButton** b;
   QButtonGroup* bgroup;
-
-  std::vector<bool> buttonOn;
-  std::vector<bool> buttonRightOn;
-  std::vector<ObsDialogInfo::Button> buttonList;
+  std::vector<ObsDialogInfo::Button> button_infos_;
+  std::vector<ToggleButton*> togglebuttons_;
 };
 
 #endif

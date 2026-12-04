@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,19 +29,16 @@
 #ifndef diFieldPlot_h
 #define diFieldPlot_h
 
-#include "diPlot.h"
+#include "diPlotOptionsPlot.h"
 
-#include "diCommonTypes.h"
-#include "diRasterPlot.h"
-
-#include <diField/diField.h>
-#include <puTools/miTime.h>
-
-#include <QPolygonF>
+#include "diFieldPlotCommand.h"
+#include "diFieldRendererBase.h"
+#include "diTimeTypes.h"
 
 #include <vector>
 
 class DiGLPainter;
+class FieldPlotManager;
 
 /**
   \brief Plots one field
@@ -49,104 +46,62 @@ class DiGLPainter;
   Holds the (scalar) field(s) after reading and any computations.
   Contains all field plotting methodes except contouring.
 */
-class FieldPlot : public Plot, protected RasterPlot {
-
+class FieldPlot : public PlotOptionsPlot
+{
 public:
-  FieldPlot();
+  FieldPlot(FieldPlotManager* fieldplotm);
   ~FieldPlot();
 
-  bool getDataAnnotations(std::vector<std::string>& anno);
+  void changeTime(const miutil::miTime& mapTime) override;
+  void changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& physSize) override;
+
+  void plot(DiGLPainter* gl, PlotOrder zorder) override;
+  void getAnnotation(std::string&, Colour&) const override;
+  void getDataAnnotations(std::vector<std::string>& anno) const override;
+  std::string getEnabledStateKey() const override;
+
   int getLevel() const;
 
-  void plot(DiGLPainter* gl, PlotOrder zorder);
+  bool prepare(const FieldPlotCommand_cp& cmd);
 
-  bool updateNeeded(std::string&) const;
-  bool prepare(const std::string& fname, const std::string&);
-  bool setData(const std::vector<Field*>&, const miutil::miTime&);
+  //  set list of field-pointers, update datatime
+  void setData(const Field_pv&, const miutil::miTime&);
   const Area& getFieldArea() const;
   bool getRealFieldArea(Area&) const;
-  bool getShadePlot() const { return (pshade || poptions.plot_under); }
-  void getFieldAnnotation(std::string&, Colour&) const;
-  const std::vector<Field*>& getFields() const {return fields; }
-  const miutil::miTime& getTime() const {return ftime;}
-  const miutil::miTime& getAnalysisTime() const {return analysisTime;}
-  bool plotUndefined(DiGLPainter* gl);
+  const Field_pv& getFields() const;
+  FieldPlotCommand_cp command() const;
+
+  //! time of model analysis
+  const miutil::miTime& getAnalysisTime() const;
+
+  plottimes_t getFieldTimes() const;
+
+  miutil::miTime getReferenceTime() const;
+
+  /*!
+   plot field values as numbers in each gridpoint
+   skip plotting if too many (or too small) numbers
+   */
   bool plotNumbers(DiGLPainter* gl);
+
   std::string getModelName();
   std::string getTrajectoryFieldName();
-  bool fieldsOK();
-  void clearFields();
 
 private:
-  std::vector<Field*> fields; // fields, stored elsewhere
-  std::vector<Field*> tmpfields; // tmp fields, stored here
+  FieldPlotManager* fieldplotm_;
+  FieldPlotCommand_cp cmd_;
+  Field_pv fields;               // fields, stored elsewhere
   miutil::miTime ftime;          // current field time
-  miutil::miTime analysisTime;   // time of model analysis
 
-  // plotting parameters
-  std::string plottype;       // plot-method to use
-  bool pshade;          // shaded (true) or line drawing (false)
-
-  // from plotting routines to annotations
-  float    vectorAnnotationSize;
-  std::string vectorAnnotationText;
-
-  bool getTableAnnotations(std::vector<std::string>& anno);
-
-  typedef std::vector<float*> (FieldPlot::*prepare_vectors_t)(float* x, float* y);
-
-  std::vector<float*> prepareVectors(float* x, float* y);
-  std::vector<float*> prepareDirectionVectors(float* x, float* y);
-
-  void setAutoStep(float* x, float* y, int& ix1, int ix2, int& iy1, int iy2,
-      int maxElementsX, int& step, float& dist);
-  int xAutoStep(float* x, float* y, int& ix1, int ix2, int iy, float sdist);
-
-  // plotting methods
-  bool plotMe(DiGLPainter* gl);
-  bool plotWind(DiGLPainter* gl);
-  bool plotWindAndValue(DiGLPainter* gl, bool flightlevelChart=false);
-  bool plotValue(DiGLPainter* gl);
-  bool plotValues(DiGLPainter* gl);
-
-  bool plotVector(DiGLPainter* gl);
-  bool plotDirection(DiGLPainter* gl);
-  bool plotArrows(DiGLPainter* gl, prepare_vectors_t pre_vec,
-      const float* colourfield, float& arrowlength);
-
-  bool plotContour(DiGLPainter* gl);
-  bool plotContour2(DiGLPainter* gl);
-
-  bool plotRaster(DiGLPainter* gl);
-  const Colour* colourForValue(float value) const;
-
-  bool plotFrameOnly(DiGLPainter* gl);
-  void plotFrame(DiGLPainter* gl, int nx, int ny, const float *x, const float *y);
-  void plotFrameStencil(DiGLPainter* gl, int nx, int ny, const float *x, const float *y);
-  QPolygonF makeFramePolygon(int nx, int ny, const float *x, const float *y) const;
-  bool markExtreme(DiGLPainter* gl);
-  bool plotGridLines(DiGLPainter* gl);
-
-  int resamplingFactor(int nx, int ny) const;
-
-  /** Return true if fields 0..count-1 are non-0 and have data.
-   *  If count == 0, check that at least one field exists an that all fields have data.
-   */
-  bool checkFields(size_t count) const;
-
-  bool getGridPoints(float* &x, float* &y, int& ix1, int& ix2, int& iy1, int& iy2, int factor=1, bool boxes=false) const;
-  bool getPoints(int n, float* x, float* y) const;
+  bool hasData() const;
+  void clearFields();
+  void getTableAnnotations(std::vector<std::string>& anno) const;
 
   bool centerOnGridpoint() const;
+  const std::string& plottype() const
+    { return getPlotOptions().plottype; }
 
-protected:
-  StaticPlot* rasterStaticPlot() Q_DECL_OVERRIDE
-    { return getStaticPlot(); }
-  const GridArea& rasterArea() Q_DECL_OVERRIDE
-    { return fields[0]->area; }
-
-  //! create image for alpha_shade, fill_cell, or alarm_box
-  QImage rasterScaledImage(const GridArea&, int scale) Q_DECL_OVERRIDE;
+  FieldRendererBase_p renderer_;
 };
 
 #endif

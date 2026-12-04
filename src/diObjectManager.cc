@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,30 +27,34 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include "diObjectManager.h"
-#include "diPlotModule.h"
-#include "diDrawingTypes.h"
-#include "diObjectPlot.h"
-#include "diWeatherObjects.h"
-#include "diEditObjects.h"
 #include "diDisplayObjects.h"
-#include "diWeatherSymbol.h"
+#include "diDrawingTypes.h"
+#include "diEditObjects.h"
+#include "diKVListPlotCommand.h" // split_kv
+#include "diObjectManager.h"
+#include "diObjectPlot.h"
+#include "diPlotModule.h"
+#include "diStaticPlot.h"
 #include "diUtilities.h"
+#include "diWeatherObjects.h"
+#include "diWeatherSymbol.h"
+#include "miSetupParser.h"
 
-#include <puTools/miSetupParser.h>
+#include "util/charsets.h"
+#include "util/time_util.h"
+
+#include <puTools/miStringFunctions.h>
 
 #include <cstdio>
 #include <fstream>
 #include <iomanip>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.ObjectManager"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 using namespace::miutil;
 
 ObjectManager::ObjectManager(PlotModule* pl)
@@ -63,28 +67,26 @@ ObjectManager::ObjectManager(PlotModule* pl)
   objectsSaved= true;
   objectsChanged = false;
   undoTemp = 0;
-
-  //zero time = 00:00:00 UTC Jan 1 1970
-  ztime = miTime(1970,1,1,0,0,0);
 }
 
 ObjectManager::~ObjectManager()
 {
 }
 
-void ObjectManager::changeProjection(const Area& newArea)
+void ObjectManager::changeProjection(const Area& mapArea, const Rectangle& plotSize)
 {
-  editobjects.changeProjection(newArea);
-  combiningobjects.changeProjection(newArea);
+  objects.changeProjection(mapArea, plotSize);
+  editobjects.changeProjection(mapArea, plotSize);
+  combiningobjects.changeProjection(mapArea, plotSize);
 }
 
 bool ObjectManager::parseSetup() {
 
   std::string section="OBJECTS";
-  vector<std::string> vstr;
+  std::vector<std::string> vstr;
 
   if (!SetupParser::getSection(section,vstr)){
-    METLIBS_LOG_ERROR("No " << section << " section in setupfile, ok.");
+    METLIBS_LOG_WARN("No " << section << " section in setupfile, ok.");
     return true;
   }
 
@@ -92,33 +94,28 @@ bool ObjectManager::parseSetup() {
   objectNames.clear();
   objectFiles.clear();
 
-  std::string key,value,error;
-  int nvstr=vstr.size();
-
-  for (int nv=0; nv<nvstr; nv++) {
-    const vector<std::string> tokens= miutil::split_protected(vstr[nv], '\"','\"'," ",true);
-    const int n= tokens.size();
+  std::string key, value;
+  int lineno = 0;
+  for (const std::string& line : vstr) {
+    lineno += 1;
     std::string name;
     ObjectList olist;
     olist.updated= false;
     bool ok= true;
 
-    for (int i=0; i<n; i++) {
-      SetupParser::splitKeyValue(tokens[i],key,value);
+    for (const std::string& tok : miutil::split_protected(line, '\"','\"'," ",true)) {
+      SetupParser::splitKeyValue(tok, key, value);
       if (key=="name"){
         name= value;
         olist.archive=false;
       }else if (key=="plotoptions"){
-        PlotOptions::parsePlotOption(value,olist.poptions);
-      } else if (key=="archive_name"){
+        PlotOptions::parsePlotOption(miutil::splitKeyValue(value),olist.poptions);
+      } else if (key=="archive_name") {
         name= value;
         olist.archive=true;
       }
       else if (key=="file"){
-        TimeFilter tf;
-        // init time filter and replace yyyy etc with *
-        tf.initFilter(value);
-        olist.filter=tf;
+        olist.filter=miutil::TimeFilter(value); // modifies value
         olist.filename= value;
       } else {
         ok= false;
@@ -132,117 +129,74 @@ bool ObjectManager::parseSetup() {
     } else {
       ok= false;
     }
-    if (!ok) {
-      error= "Bad object";
-      SetupParser::errorMsg(section,nv,error);
-    }
+    if (!ok)
+      SetupParser::errorMsg(section, lineno, "Bad object");
   }
 
   return true;
 }
 
-
-vector<std::string> ObjectManager::getObjectNames(bool archive)
+std::vector<std::string> ObjectManager::getObjectNames(bool archive)
 {
   //return objectnames. with/without archive
-  vector<std::string> objNames;
-  int n = objectNames.size();
-  for(int i = 0; i<n;i++){
-    if (archive){
-      objNames.push_back(objectNames[i]);
-    }
-    else{
-      if (objectFiles[objectNames[i]].archive==false)
-        objNames.push_back(objectNames[i]);
-    }
+  std::vector<std::string> objNames;
+  for (const std::string& obn : objectNames) {
+    if (archive || objectFiles[obn].archive == false)
+      objNames.push_back(obn);
   }
   return objNames;
 }
 
 //  * PURPOSE:   return times for list of PlotInfo's
-vector<miTime> ObjectManager::getObjectTimes()
+plottimes_t ObjectManager::getTimes()
 {
   METLIBS_LOG_SCOPE();
+  plottimes_t times;
 
-  const std::vector<std::string> pinfos(1, objects.getPlotInfo());
-  set<miTime> timeset;
-
-  int nn= pinfos.size();
-  for (int i=0; i<nn; i++){
-    vector<miTime> tv = getObjectTimes(pinfos[i]);
-    for (unsigned int j=0; j<tv.size(); j++){
-      timeset.insert(tv[j]);
-    }
+  if (!objects.getObjectName().empty()) {
+    for (const ObjFileInfo& ofi : getObjectFiles(objects.getObjectName(), true))
+      times.insert(ofi.time);
   }
 
-  vector<miTime> timevec;
-  if (timeset.size()>0) {
-    set<miTime>::iterator p= timeset.begin();
-    for (; p!=timeset.end(); p++) timevec.push_back(*p);
-  }
-
-  return timevec;
+  return times;
 }
 
-vector<miTime> ObjectManager::getObjectTimes(const string& pinfo)
-//  * PURPOSE:   return times for list of PlotInfo's
-{
-  vector<miTime> timevec;
-
-  vector<string> tokens= miutil::split_protected(pinfo, '"', '"');
-  int m= tokens.size();
-  for (int j=0; j<m; j++){
-    std::string key,value;
-    SetupParser::splitKeyValue(tokens[j],key,value);
-    if (key=="name"){
-      vector<ObjFileInfo> ofi= getObjectFiles(value,true);
-      for (unsigned int k=0; k<ofi.size(); k++){
-        timevec.push_back(ofi[k].time);
-      }
-      break;
-    }
-  }
-
-  return timevec;
-}
-
-void ObjectManager::getCapabilitiesTime(vector<miTime>& normalTimes,
-    int& timediff, const std::string& pinfo)
+void ObjectManager::getCapabilitiesTime(plottimes_t& normalTimes, int& timediff, const PlotCommand_cp& pinfo)
 {
   //Finding times from pinfo
   //If pinfo contains "file=", return constTime
+
+  KVListPlotCommand_cp cmd = std::dynamic_pointer_cast<const KVListPlotCommand>(pinfo);
+  if (!cmd)
+    return;
 
   std::string fileName;
   std::string objectname;
   timediff=0;
 
-  vector<std::string> tokens= miutil::split_protected(pinfo, '"','"');
-  int m= tokens.size();
-  for (int j=0; j<m; j++){
-    std::string key,value;
-    SetupParser::splitKeyValue(tokens[j],key,value);
-    if (key=="name"){
-      objectname = value;
-    } else if( key=="timediff"){
-      timediff = miutil::to_int(value);
-    } else if( key=="file"){ //Product with no time
-      fileName=value;
+  for (const miutil::KeyValue& kv : cmd->all()) {
+    if (kv.key() == "name"){
+      objectname = kv.value();
+    } else if (kv.key() == "timediff"){
+      timediff = kv.toInt();
+    } else if (kv.key() == "file") { //Product with no time
+      fileName = kv.value();
     }
   }
 
   //Product with prog times
   if (fileName.empty()) {
-    vector<ObjFileInfo> ofi= getObjectFiles(objectname,true);
+    std::vector<ObjFileInfo> ofi = getObjectFiles(objectname, true);
     int nfinfo=ofi.size();
     for (int k=0; k<nfinfo; k++){
-      normalTimes.push_back(ofi[k].time);
+      normalTimes.insert(ofi[k].time);
     }
   }
-
 }
 
 
-PlotOptions ObjectManager::getPlotOptions(std::string objectName){
+const PlotOptions& ObjectManager::getPlotOptions(std::string objectName)
+{
   return objectFiles[objectName].poptions;
 }
 
@@ -269,31 +223,29 @@ bool ObjectManager::insertObjectName(const std::string & name,
 -----------  methods for finding and showing objectfiles ----------------
  -----------------------------------------------------------------------*/
 
-void ObjectManager::prepareObjects(const vector<string>& inp)
+void ObjectManager::prepareObjects(const PlotCommand_cpv& inp)
 {
   METLIBS_LOG_SCOPE();
 
-  const std::string old_plotinfo = objects.getPlotInfo();
+  const bool old_defined = objects.isDefined();
   const bool old_enabled = objects.isEnabled();
 
   objects.init();
 
-  for (size_t i = 0; i < inp.size(); i++)
-    objects.define(inp[i]);
+  for (PlotCommand_cp pc : inp)
+    objects.define(pc);
 
-  const std::string new_plotinfo = objects.getPlotInfo();
-  objects.enable((new_plotinfo != old_plotinfo) or old_enabled);
+  objects.enable(!old_defined || old_enabled);
 }
 
-
-bool ObjectManager::prepareObjects(const miTime& t, const Area& area)
+bool ObjectManager::prepareObjects(const miTime& t)
 {
   //are objects defined (in objects.define() if not return false)
   if (!objects.isDefined())
     return false;
 
   //if autoFile or wrong time, set correct time
-  if (objects.isAutoFile() || objects.getTime() ==ztime)
+  if (objects.isAutoFile() || objects.getTime().undef())
     objects.setTime(t);
 
   if (objects.isAutoFile() || objects.filename.empty()){
@@ -307,28 +259,33 @@ bool ObjectManager::prepareObjects(const miTime& t, const Area& area)
   }
 
   if (!objects.isApproved()){
-    if (!objects.readEditDrawFile(objects.filename,area))
+    if (!objects.readEditDrawFile(objects.filename))
       return false;
   }
 
   return objects.prepareObjects();
 }
 
+bool ObjectManager::objectsDefined() const
+{
+  return objects.isDefined();
+}
 
-vector<ObjFileInfo> ObjectManager::getObjectFiles(const std::string objectname, bool refresh)
+std::vector<ObjFileInfo> ObjectManager::getObjectFiles(const std::string& objectname, bool refresh)
 {
   METLIBS_LOG_SCOPE();
 
   if (refresh) {
-    map<std::string,ObjectList>::iterator p,pend= objectFiles.end();
+    std::map<std::string, ObjectList>::iterator p, pend = objectFiles.end();
     for (p=objectFiles.begin(); p!=pend; p++)
       p->second.updated= false;
   }
 
-  vector<ObjFileInfo> files;
+  std::vector<ObjFileInfo> files;
 
-  map<std::string,ObjectList>::iterator po= objectFiles.find(objectname);
-  if (po==objectFiles.end()) return files;
+  std::map<std::string, ObjectList>::iterator po = objectFiles.find(objectname);
+  if (po==objectFiles.end())
+    return files;
 
   if (!po->second.updated || !po->second.files.size()) {
     po->second.files= listFiles(po->second);
@@ -338,20 +295,19 @@ vector<ObjFileInfo> ObjectManager::getObjectFiles(const std::string objectname, 
   return po->second.files;
 }
 
-
-vector<ObjFileInfo> ObjectManager::listFiles(ObjectList & ol)
+std::vector<ObjFileInfo> ObjectManager::listFiles(ObjectList& ol)
 {
   METLIBS_LOG_SCOPE();
   std::string fileString= ol.filename + "*";
   METLIBS_LOG_DEBUG("search string " << fileString);
 
-  vector<ObjFileInfo> files;
+  std::vector<ObjFileInfo> files;
 
   const diutil::string_v matches = diutil::glob(fileString);
   for (diutil::string_v::const_iterator it = matches.begin(); it != matches.end(); ++it) {
     const std::string& name = *it;
-    miTime time = timeFilterFileName(name,ol.filter);
-    if(!time.undef() && time!=ztime){
+    const miTime time = timeFilterFileName(name, ol.filter);
+    if (!time.undef()) {
       ObjFileInfo info;
       info.name = name;
       info.time = time;
@@ -359,7 +315,7 @@ vector<ObjFileInfo> ObjectManager::listFiles(ObjectList & ol)
       if (files.empty()) {
         files.push_back(info);
       } else {
-        vector <ObjFileInfo>::iterator p =  files.begin();
+        std::vector<ObjFileInfo>::iterator p = files.begin();
         while (p!=files.end() && p->time>info.time)
           p++;
         files.insert(p,info);
@@ -371,17 +327,17 @@ vector<ObjFileInfo> ObjectManager::listFiles(ObjectList & ol)
 }
 
 
-std::string ObjectManager::prefixFileName(std::string fileName)
+//static
+std::string ObjectManager::prefixFileName(const std::string& fileName)
 {
   //get prefix from a file with name  /.../../prefix_*.yyyymmddhh
-  vector <std::string> parts= miutil::split(fileName, 0, "/");
-  std::string prefix = parts.back();
-  vector <std::string> sparts= miutil::split(prefix, 0, "_");
-  prefix=sparts[0];
-  return prefix;
+  const std::vector<std::string> parts = miutil::split(fileName, 0, "/");
+  const std::string& prefix = parts.back();
+  std::vector<std::string> sparts = miutil::split(prefix, 0, "_");
+  return sparts.front();
 }
 
-miTime ObjectManager::timeFilterFileName(std::string fileName,TimeFilter filter)
+miTime ObjectManager::timeFilterFileName(const std::string& fileName, const miutil::TimeFilter& filter)
 {
   if (filter.ok()){
     miTime t;
@@ -393,20 +349,16 @@ miTime ObjectManager::timeFilterFileName(std::string fileName,TimeFilter filter)
 }
 
 
-miTime ObjectManager::timeFileName(std::string fileName)
+// static
+miTime ObjectManager::timeFileName(const std::string& fileName)
 {
   //get time from a file with name *.yyyymmddhh
-  vector <std::string> parts= miutil::split(fileName, 0, ".");
+  const std::vector<std::string> parts = miutil::split(fileName, 0, ".");
   int nparts= parts.size();
-  //if (parts.size() != 2) {
-  //if (parts.size() < 2) {
-  //return ztime ;
-  //}
   if (parts[nparts-1].length() < 10) {
-
     size_t pos1 = fileName.find_last_of("_");
     size_t pos2 = fileName.find_last_of(".");
-    if ( pos1 != string::npos && pos2 != string::npos && pos2 > pos1 + 10 ) {
+    if (pos1 != std::string::npos && pos2 != std::string::npos && pos2 > pos1 + 10) {
       std::string tStr = fileName.substr(pos1+1,pos2-pos1-1);
       miutil::replace(tStr,"t","T");
       miTime time(tStr);
@@ -414,35 +366,17 @@ miTime ObjectManager::timeFileName(std::string fileName)
     }
     return miTime();
   }
-  return timeFromString(parts[nparts-1]);
+  return miutil::timeFromString(parts[nparts - 1]);
 }
-
-miTime ObjectManager::timeFromString(std::string timeString)
-{
-  //get time from a string with yyyymmddhhmm
-  if ( timeString.size() < 10 )
-    return miTime();
-  int year= atoi(timeString.substr(0,4).c_str());
-  int mon=  atoi(timeString.substr(4,2).c_str());
-  int day=  atoi(timeString.substr(6,2).c_str());
-  int hour= atoi(timeString.substr(8,2).c_str());
-  int min= 0;
-  if (timeString.length() >= 12)
-    min= atoi(timeString.substr(10,2).c_str());
-  if (year<0 || mon <0 || day<0 || hour<0 || min < 0) return ztime;
-  return miTime(year,mon,day,hour,min,0);
-}
-
 
 bool ObjectManager::getFileName(DisplayObjects& wObjects)
 {
   METLIBS_LOG_SCOPE();
 
-  if (wObjects.getObjectName().empty() || wObjects.getTime()==ztime)
+  if (wObjects.getObjectName().empty() || wObjects.getTime().undef())
     return false;
 
-
-  map<std::string,ObjectList>::iterator po;
+  std::map<std::string, ObjectList>::iterator po;
   po= objectFiles.find(wObjects.getObjectName());
   if (po==objectFiles.end()) return false;
 
@@ -451,23 +385,24 @@ bool ObjectManager::getFileName(DisplayObjects& wObjects)
     po->second.updated= true;
   }
 
-  int n= po->second.files.size();
+  const ObjFileInfo* best = 0;
+  const miutil::miTime& t = wObjects.getTime();
+  if (!t.undef()) {
+    int diff = wObjects.getTimeDiff() + 1;
 
-  int fileno=-1;
-  int d, diff=wObjects.getTimeDiff() + 1;
-
-  miTime t = wObjects.getTime();
-  for (int i=0; i<n; i++) {
-    d= abs(miTime::minDiff(t,po->second.files[i].time));
-    if (d<diff) {
-      diff= d;
-      fileno= i;
+    for (const auto& f : po->second.files) {
+      const int d = abs(miTime::minDiff(t, f.time));
+      if (d < diff) {
+        diff = d;
+        best = &f;
+      }
     }
   }
-  if (fileno<0) return false;
+  if (!best)
+    return false;
 
-  wObjects.filename= po->second.files[fileno].name;
-  wObjects.setTime(po->second.files[fileno].time);
+  wObjects.filename = best->name;
+  wObjects.setTime(best->time);
 
   return true;
 }
@@ -482,13 +417,17 @@ void ObjectManager::addPlotElements(std::vector<PlotElement>& pel)
   }
 }
 
-void ObjectManager::enablePlotElement(const PlotElement& pe)
+bool ObjectManager::enablePlotElement(const PlotElement& pe)
 {
   if (pe.type != "OBJECTS")
-    return;
+    return false;
   std::string str = objects.getName() += "# 0" ;
-  if (str == pe.str)
-    objects.enable(pe.enabled);
+  if (str != pe.str)
+    return false;
+  if (objects.isEnabled() == pe.enabled)
+    return false;
+  objects.enable(pe.enabled);
+  return true;
 }
 
 void ObjectManager::getObjAnnotation(std::string &str, Colour &col)
@@ -499,12 +438,10 @@ void ObjectManager::getObjAnnotation(std::string &str, Colour &col)
     str.clear();
 }
 
-void ObjectManager::plotObjects(DiGLPainter* gl, Plot::PlotOrder zorder)
+void ObjectManager::plotObjects(DiGLPainter* gl, PlotOrder zorder)
 {
-  if (zorder == Plot::LINES) {
-    objects.changeProjection(plotm->getStaticPlot()->getMapArea());
+  if (zorder == PO_LINES)
     objects.plot(gl, zorder);
-  }
 }
 
 /*----------------------------------------------------------------------
@@ -567,7 +504,7 @@ bool ObjectManager::editCommandReadDrawFile(const std::string filename)
   //size of objects to start with
   int edSize = editobjects.getSize();
 
-  readEditDrawFile(filename,plotm->getMapArea(),editobjects);
+  readEditDrawFile(filename, editobjects);
 
   editNewObjectsAdded(edSize);
 
@@ -582,9 +519,7 @@ bool ObjectManager::editCommandReadDrawFile(const std::string filename)
   return true;
 }
 
-
-bool ObjectManager::readEditDrawFile(const std::string filename,
-    const Area& area, WeatherObjects& wObjects)
+bool ObjectManager::readEditDrawFile(const std::string& filename, WeatherObjects& wObjects)
 {
   METLIBS_LOG_SCOPE();
 
@@ -597,7 +532,7 @@ bool ObjectManager::readEditDrawFile(const std::string filename,
     METLIBS_LOG_ERROR("FILE " << fileName << " does not exist !");
     return false;
   }
-  return wObjects.readEditDrawFile(fileName,area);
+  return wObjects.readEditDrawFile(fileName);
 }
 
 std::string ObjectManager::writeEditDrawString(const miTime& t,
@@ -616,13 +551,14 @@ bool ObjectManager::writeEditDrawFile(const std::string filename,
     return false;
 
   // open filestream
-  ofstream file(filename.c_str());
+  std::ofstream file(filename.c_str());
   if (!file){
     METLIBS_LOG_ERROR("ERROR OPEN (WRITE) " << filename);
     return false;
   }
 
-  file << outputString;
+  diutil::CharsetConverter_p converter = diutil::findConverter(diutil::CHARSET_INTERNAL(), diutil::ISO_8859_1);
+  file << converter->convert(outputString);
 
   file.close();
 
@@ -698,29 +634,27 @@ void ObjectManager::changeMarkedColour(const Colour::ColourInfo & newColour)
   }
 }
 
-
-set<string> ObjectManager::getTextList()
+std::set<std::string> ObjectManager::getTextList()
 {
   return WeatherSymbol::getTextList();
 }
 
-void ObjectManager::getMarkedMultilineText(vector<string>& symbolText)
+void ObjectManager::getMarkedMultilineText(std::vector<std::string>& symbolText)
 {
   editobjects.getMarkedMultilineText(symbolText);
 }
 
-
-void ObjectManager::getMarkedComplexText(vector<string>& symbolText, vector<string>& xText)
+void ObjectManager::getMarkedComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   editobjects.getMarkedComplexText(symbolText,xText);
 }
 
-void ObjectManager::getMarkedComplexTextColored(vector <string> & symbolText, vector <string> & xText)
+void ObjectManager::getMarkedComplexTextColored(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   editobjects.getMarkedComplexTextColored(symbolText,xText);
 }
 
-void ObjectManager::changeMarkedComplexTextColored(const vector<string>& symbolText, const vector<string>& xText)
+void ObjectManager::changeMarkedComplexTextColored(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   if (mapmode==draw_mode){
     editPrepareChange(ChangeText);
@@ -728,7 +662,7 @@ void ObjectManager::changeMarkedComplexTextColored(const vector<string>& symbolT
     editPostOperation();
   }
 }
-void ObjectManager::changeMarkedMultilineText(const vector<string>& symbolText)
+void ObjectManager::changeMarkedMultilineText(const std::vector<std::string>& symbolText)
 {
   if (mapmode==draw_mode){
     editPrepareChange(ChangeText);
@@ -737,7 +671,7 @@ void ObjectManager::changeMarkedMultilineText(const vector<string>& symbolText)
   }
 }
 
-void ObjectManager::changeMarkedComplexText(const vector<string>& symbolText, const vector<string>& xText)
+void ObjectManager::changeMarkedComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   if (mapmode==draw_mode){
     editPrepareChange(ChangeText);
@@ -763,12 +697,12 @@ bool ObjectManager::inEditTextMode(){
   return editobjects.inEditTextMode();
 }
 
-void ObjectManager::getCurrentComplexText(vector<string> & symbolText, vector<string> & xText)
+void ObjectManager::getCurrentComplexText(std::vector<std::string>& symbolText, std::vector<std::string>& xText)
 {
   WeatherSymbol::getCurrentComplexText(symbolText,xText);
 }
 
-void ObjectManager::setCurrentComplexText(const vector<string>& symbolText, const vector<string> & xText)
+void ObjectManager::setCurrentComplexText(const std::vector<std::string>& symbolText, const std::vector<std::string>& xText)
 {
   WeatherSymbol::setCurrentComplexText(symbolText,xText);
 }
@@ -778,7 +712,7 @@ void ObjectManager::initCurrentComplexText()
   editobjects.initCurrentComplexText();
 }
 
-set<string> ObjectManager::getComplexList()
+std::set<std::string> ObjectManager::getComplexList()
 {
   return WeatherSymbol::getComplexList();
 }
@@ -995,17 +929,20 @@ void ObjectManager::editDeleteMarkedPoints()
     doCombine = combiningobjects.editDeleteMarkedPoints();
 }
 
-
-void ObjectManager::editAddPoint(const float x, const float y)
+void ObjectManager::editAddPoint(float x, float y)
 {
   METLIBS_LOG_SCOPE();
+  // x,y are in plotm->getMapArea coordinates
 
   if(mapmode== draw_mode){
     editPrepareChange(AddPoint);
+    editobjects.convertFromProjection(plotm->getMapArea(), 1, &x, &y); // convert x,y to editobjects' current projection
     editobjects.editAddPoint(x,y);
     editPostOperation();
-  } else if (mapmode==combine_mode)
+  } else if (mapmode==combine_mode) {
+    combiningobjects.convertFromProjection(plotm->getMapArea(), 1, &x, &y); // convert x,y to combiningobjects' current projection
     doCombine=combiningobjects.editAddPoint(x,y);
+  }
 }
 
 
@@ -1250,35 +1187,7 @@ void ObjectManager::undofrontClear()
   editobjects.undofrontClear();
 }
 
-
-map <std::string,bool> ObjectManager::decodeTypeString(std::string token)
-{
-  return WeatherObjects::decodeTypeString(token);
-}
-
-
-std::string ObjectManager::stringFromTime(const miTime& t,bool addMinutes)
-{
-  int yyyy= t.year();
-  int mm  = t.month();
-  int dd  = t.day();
-  int hh  = t.hour();
-  int mn  = t.min();
-
-  ostringstream ostr;
-  ostr << setw(4) << setfill('0') << yyyy
-       << setw(2) << setfill('0') << mm
-       << setw(2) << setfill('0') << dd
-       << setw(2) << setfill('0') << hh;
-  if (addMinutes)
-       ostr << setw(2) << setfill('0') << mn;
-
-  std::string timestring = ostr.str();
-  return timestring;
-}
-
-
-bool ObjectManager::_isafile(const std::string name)
+bool ObjectManager::_isafile(const std::string& name)
 {
   FILE *fp;
   if ((fp=fopen(name.c_str(),"r"))){
@@ -1288,15 +1197,14 @@ bool ObjectManager::_isafile(const std::string name)
     return false;
 }
 
-
-bool ObjectManager::checkFileName(std::string& fileName)
+bool ObjectManager::checkFileName(const std::string& fileName)
 {
   METLIBS_LOG_SCOPE(LOGVAL(fileName));
   if (!_isafile(fileName)) {
     miTime time = timeFileName(fileName);
     //old filename style
-    fileName = "ANAdraw."+stringFromTime(time,false);
-    if(!_isafile(fileName))
+    const std::string old = "ANAdraw." + stringFromTime(time, false);
+    if (!_isafile(old))
       return false;
   }
   return true;

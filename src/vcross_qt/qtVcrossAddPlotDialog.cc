@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2014 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,28 +29,28 @@
 
 //#define DEBUGPRINT
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
-#include "vcross_qt/qtVcrossAddPlotDialog.h"
+#include "qtVcrossAddPlotDialog.h"
+
 #include "vcross_qt/qtVcrossModelPage.h"
 #include "vcross_qt/qtVcrossReftimePage.h"
 
 #include "diUtilities.h"
 #include "qtUtility.h"
 
-#include <diField/diMetConstants.h>
 #include <puTools/miStringFunctions.h>
 
 #include <QSortFilterProxyModel>
 #include <QStringList>
 #include <QStringListModel>
 
+#include <mi_fieldcalc/MetConstants.h>
+
 #define MILOGGER_CATEGORY "diana.VcrossAddPlotDialog"
 #include <miLogger/miLogging.h>
 
-#include "vcross_plot_add_dialog.ui.h"
+#include "ui_vcross_plot_add_dialog.h"
 
 #include "forover.xpm"
 #include "bakover.xpm"
@@ -65,6 +65,10 @@ VcrossAddPlotDialog::VcrossAddPlotDialog(QWidget* parent, vcross::QtManager_p m)
 
   setupUi();
   restart();
+}
+
+VcrossAddPlotDialog::~VcrossAddPlotDialog()
+{
 }
 
 void VcrossAddPlotDialog::setupUi()
@@ -149,7 +153,7 @@ void VcrossAddPlotDialog::onAdd()
     vcrossm->fieldChangeStart(false);
     for (int i=0; i<plots.size(); ++i) {
       const std::string fld = plots.at(i).toStdString();
-      const std::string opt = vcrossm->getPlotOptions(fld, false);
+      const miutil::KeyValue_v& opt = vcrossm->getPlotOptions(fld, false);
       ps.setField(fld);
       vcrossm->addField(ps, opt, -1);
     }

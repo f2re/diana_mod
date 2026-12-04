@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2015 MET Norway
+  Copyright (C) 2015-2021 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -40,6 +40,8 @@
 class Projection;
 class Rectangle;
 
+class WebMapImage;
+class WebMapService;
 
 #define QDOM_FOREACH_CHILD(eChild, eParent, name)                       \
   for (QDomElement eChild = eParent.firstChildElement(name);            \
@@ -61,6 +63,8 @@ std::string textAfter(const std::string& haystack, const std::string& key);
 double metersPerUnit(const Projection& proj);
 
 Projection projectionForCRS(const std::string& crs);
+
+float distortion(const Projection& cp, const Projection& vp, const Rectangle& vr);
 
 // ========================================================================
 
@@ -84,6 +88,12 @@ struct WmsInterval {
   double year, month, day, hour, minute, second;
 
   WmsInterval();
+
+  //! \returns true iff resolution is not INVALID and all values are >= 0
+  bool valid() const;
+
+  //! \returns true iff valid and at least one value is > 0
+  bool positive() const;
 };
 
 namespace detail {
@@ -100,6 +110,8 @@ WmsInterval parseWmsIso8601Interval(const std::string& text);
 QStringList expandWmsTimes(const QString& values);
 QStringList expandWmsValues(const QString& values);
 
+bool checkRedirect(WebMapService* service, WebMapImage* image);
+
 // ========================================================================
 
 struct tilexy {
@@ -111,9 +123,12 @@ struct tilexy {
 
 typedef std::set<tilexy> tilexy_s;
 
-void select_tiles(tilexy_s& tiles,
-    int ix0, int nx, float x0, float dx, int iy0, int ny, float y0, float dy,
-    const Projection& p_tiles, const Rectangle& r_view, const Projection& p_view);
+void select_pixel_tiles(tilexy_s& tiles,
+                        int w, int h, // screen size
+                        int nx, float x0, float dx,
+                        int ny, float y0, float dy,
+                        const Rectangle& r_tiles, const Projection& p_tiles,
+                        const Rectangle& r_view, const Projection& p_view);
 
 } // namespace diutil
 

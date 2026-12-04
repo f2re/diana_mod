@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,80 +27,93 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
-#include "diUtilities.h"
 #include "qtSatDialog.h"
+
+#include "diSatDialogData.h"
+#include "diSliderValues.h"
 #include "qtSatDialogAdvanced.h"
 #include "qtToggleButton.h"
 #include "qtUtility.h"
+#include "util/misc_util.h"
+#include "util/string_util.h"
+#include "util/time_util.h"
 
 #include <puTools/miStringFunctions.h>
 #include <puTools/miTime.h>
 
-#include <QSlider>
-#include <QRadioButton>
+#include <QAction>
+#include <QButtonGroup>
 #include <QComboBox>
+#include <QHBoxLayout>
+#include <QLCDNumber>
+#include <QLabel>
+#include <QLayout>
 #include <QListWidget>
 #include <QListWidgetItem>
-#include <QLayout>
-#include <QLabel>
-#include <QLCDNumber>
-#include <qmessagebox.h>
-#include <QToolTip>
-#include <QButtonGroup>
-#include <QHBoxLayout>
 #include <QPixmap>
+#include <QSlider>
 #include <QVBoxLayout>
 
 #include <iomanip>
+#include <sstream>
 
-#include "up12x12.xpm"
 #include "down12x12.xpm"
+#include "sat.xpm"
+#include "up12x12.xpm"
 
 #define MILOGGER_CATEGORY "diana.SatDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 #define HEIGHTLISTBOX 45
 
-//static
-miutil::miTime SatDialog::ztime = miutil::miTime(1970,1,1,0,0,0);
+namespace {
+
+bool selectTextInList(QListWidget* lw, const std::string& text)
+{
+  const QList<QListWidgetItem*> channelitems = lw->findItems(QString::fromStdString(text), Qt::MatchExactly);
+  if (channelitems.size() != 1)
+    return false;
+  lw->setCurrentItem(channelitems.front());
+  return true;
+}
+
+const SliderValues sv_cut = {0, 5, 2, 0.01};      ///< rgb cutoff value for histogram stretching
+const SliderValues sv_alphacut = {0, 10, 0, 0.1}; ///< rgb cutoff value for alpha blending
+const SliderValues sv_alpha = {0, 10, 10, 0.1};   ///< alpha blending value
+const SliderValues sv_timediff = {0, 96, 4, 15};  ///< max time difference
+
+} // namespace
 
 /*********************************************/
-SatDialog::SatDialog( QWidget* parent, Controller* llctrl )
-  : QDialog(parent), m_ctrl(llctrl)
+SatDialog::SatDialog(SatDialogData* sdd, QWidget* parent)
+    : DataDialog(parent, 0)
+    , sdd_(sdd)
 {
+  METLIBS_LOG_SCOPE();
 
   setWindowTitle(tr("Satellite and radar"));
+  m_action = new QAction(QIcon(QPixmap(sat_xpm)), windowTitle(), this);
+  m_action->setShortcut(Qt::ALT + Qt::Key_S);
+  m_action->setCheckable(true);
+  m_action->setIconVisibleInMenu(true);
+  helpFileName = "ug_satdialogue.html";
 
-  dialogInfo = llctrl->initSatDialog();
+  availableImages = sdd->initSatDialog();
 
   //put satellite names (NOAA,Meteosat,radar) in namebox
-  vector<std::string> name;
-  int nImage=dialogInfo.image.size();
-  for( int i=0; i< nImage; i++ )
-    name.push_back(dialogInfo.image[i].name);
-  namebox = ComboBox( this, name, true, 0);
-  connect( namebox, SIGNAL( activated(int) ),
-	   SLOT( nameActivated(int) )  );
-
-
-  //****
+  imageNameBox = new QComboBox(this);
+  for (const auto& im : availableImages)
+    imageNameBox->addItem(QString::fromStdString(im.image_name));
+  imageNameBox->setCurrentIndex(0);
+  connect(imageNameBox, static_cast<void (QComboBox::*)(int)>(&QComboBox::activated), this, &SatDialog::imageNameBoxActivated);
 
   //fileListWidget contains filetypes for each satellite
-  //NOAA Europa N-Europa etc.
-  //METEOSAT Visuell, IR
-  //insert filetypes for default sat - m_image[0]-NOAA
-  fileListWidget = new QListWidget( this );
-  fileListWidget->setMinimumHeight(HEIGHTLISTBOX);
+  //insert filetypes for default sat - m_image[0]
+  subtypeNameList = new QListWidget(this);
 
-  updateFileListWidget(0);
-  connect( fileListWidget, SIGNAL( itemClicked( QListWidgetItem * ) ),
-	   SLOT( fileListWidgetClicked( QListWidgetItem * ) )  );
+  updateSubTypeList(0);
+  connect(subtypeNameList, &QListWidget::itemClicked, this, &SatDialog::subtypeNameListClicked);
 
   autoButton = new ToggleButton(this, tr("Auto"));
   timeButton = new ToggleButton(this, tr("Time"));
@@ -115,108 +128,66 @@ SatDialog::SatDialog( QWidget* parent, Controller* llctrl )
   timefileLayout->addWidget(fileButton);
   timefileBut->setExclusive( true );
   autoButton->setChecked(true);
-  //timefileClicked is called when auto,tid,fil buttons clicked
-  connect( timefileBut, SIGNAL( buttonClicked(int) ),
-	   SLOT( timefileClicked(int) ) );
+  //timefileClicked is called when auto/time/file buttons are clicked
+  connect(timefileBut, static_cast<void (QButtonGroup::*)(int)>(&QButtonGroup::buttonClicked), this, &SatDialog::timefileClicked);
 
-  //list of times or files will be filled when "tid","fil" clicked
-  // (in timefileClicked)
+  //list of times/files will be filled when time/file are clicked
 
   timefileList = new QListWidget( this);
-  timefileList->setMinimumHeight(HEIGHTLISTBOX);
 
-  //timefileListSlot called when an item (time of file) highlighted in
-  // timefileList
-  connect( timefileList, SIGNAL(itemClicked(QListWidgetItem *) ),
-	   SLOT( timefileListSlot( QListWidgetItem *) ) );
-
+  connect(timefileList, &QListWidget::itemClicked, this, &SatDialog::timefileListSlot);
 
   //channelbox filled with available channels
   QLabel *channellabel= TitleLabel( tr("Channels"), this);
   channelbox = new QListWidget( this);
-  channelbox->setMinimumHeight(HEIGHTLISTBOX);
-
-  //channelboxSlot called when an item highlighted in channelbox
-  connect( channelbox, SIGNAL( itemClicked( QListWidgetItem * ) ),
-	   SLOT( channelboxSlot( QListWidgetItem * ) ) );
-
-  //****
+  connect(channelbox, &QListWidget::itemClicked, this, &SatDialog::channelboxSlot);
 
   //pictures contains one or more selected pictures !
-      QLabel *picturesLabel = TitleLabel(tr("Selected pictures"), this);
+  QLabel* picturesLabel = TitleLabel(tr("Selected pictures"), this);
   pictures = new QListWidget( this );
-  pictures->setMinimumHeight(HEIGHTLISTBOX);
-
-  connect( pictures, SIGNAL( itemClicked( QListWidgetItem * ) ),
-	   SLOT( picturesSlot( QListWidgetItem * ) ) );
-
+  connect(pictures, &QListWidget::itemClicked, this, &SatDialog::picturesSlot);
 
   //**  all the other QT buttons
 
-
-  // upPicture
-  QPixmap upPicture = QPixmap(up12x12_xpm);
-  upPictureButton = PixmapButton( upPicture, this, 14, 12 );
+  upPictureButton = PixmapButton(QPixmap(up12x12_xpm), this, 14, 12);
   upPictureButton->setEnabled( false );
+  connect(upPictureButton, &QPushButton::clicked, this, &SatDialog::upPicture);
 
-  connect( upPictureButton, SIGNAL(clicked()), SLOT(upPicture()));
-
-  // downPicture
-  QPixmap downPicture = QPixmap(down12x12_xpm);
-  downPictureButton = PixmapButton( downPicture, this, 14, 12 );
+  downPictureButton = PixmapButton(QPixmap(down12x12_xpm), this, 14, 12);
   downPictureButton->setEnabled( false );
+  connect(downPictureButton, &QPushButton::clicked, this, &SatDialog::downPicture);
 
-  connect( downPictureButton, SIGNAL(clicked()), SLOT(downPicture()));
+  Delete = new QPushButton(tr("Delete"), this);
+  connect(Delete, &QPushButton::clicked, this, &SatDialog::DeleteClicked);
 
-  Delete = NormalPushButton( tr("Delete"), this );
-  connect( Delete, SIGNAL(clicked()),
-	   SLOT(DeleteClicked()));
-
-  DeleteAll = NormalPushButton( tr("Delete All"), this );
-  connect( DeleteAll, SIGNAL(clicked()),
-	   SLOT(DeleteAllClicked()));
+  DeleteAll = new QPushButton(tr("Delete All"), this);
+  connect(DeleteAll, &QPushButton::clicked, this, &SatDialog::DeleteAllClicked);
 
   multiPicture = new ToggleButton(this, tr("Add picture"));
   multiPicture->setToolTip(tr("Add new picture if any of above settings change"));
 
   mosaic = new ToggleButton(this, tr("Mosaic"));
-  connect( mosaic, SIGNAL( toggled(bool)), SLOT( mosaicToggled( bool) ));
+  connect(mosaic, &ToggleButton::toggled, this, &SatDialog::mosaicToggled);
   mosaic->setChecked(false);
   mosaic->setEnabled(false);
 
   //SLIDER FOR MAX TIME DIFFERENCE
-  m_scalediff= dialogInfo.timediff.scale;
   QLabel *diffLabel = new QLabel( tr("Time diff"), this);
-  int difflength=dialogInfo.timediff.maxValue/40+3;
+  int difflength = sv_timediff.maxValue / 40 + 3;
   diffLcdnum= LCDNumber( difflength, this);
   diffSlider= new QSlider(Qt::Horizontal, this );
-  diffSlider->setMinimum(dialogInfo.timediff.minValue);
-  diffSlider->setMaximum(dialogInfo.timediff.maxValue);
-  diffSlider->setValue(dialogInfo.timediff.value);
+  diffSlider->setMinimum(sv_timediff.minValue);
+  diffSlider->setMaximum(sv_timediff.maxValue);
+  diffSlider->setValue(sv_timediff.value);
   QHBoxLayout* difflayout = new QHBoxLayout();
   difflayout->addWidget( diffLabel,0,0 );
   difflayout->addWidget( diffLcdnum, 0,0 );
   difflayout->addWidget( diffSlider,0,0  );
-  connect( diffSlider, SIGNAL( valueChanged(int)), SLOT( doubleDisplayDiff(int) ));
-
-
-  QPushButton* sathelp = NormalPushButton( tr("Help"), this );
-  refresh = NormalPushButton(tr("Refresh"), this);
+  connect(diffSlider, &QSlider::valueChanged, this, &SatDialog::doubleDisplayDiff);
 
   advanced = new ToggleButton(this, tr("<<Less"), tr("More>>"));
   advanced->setChecked(false);
-
-  QPushButton* sathide = NormalPushButton( tr("Hide"), this );
-  QPushButton* satapplyhide = NormalPushButton( tr("Apply+hide"), this );
-  QPushButton* satapply = NormalPushButton( tr("Apply"), this);
-  satapply->setDefault( true );
-
-  connect(  sathelp, SIGNAL(clicked()), SLOT( helpClicked()));
-  connect( refresh, SIGNAL( clicked() ), SLOT( Refresh() ));
-  connect( advanced, SIGNAL( toggled(bool)),SLOT( advancedtoggled( bool ) ));
-  connect( sathide, SIGNAL(clicked()), SLOT(hideClicked()));
-  connect( satapplyhide, SIGNAL(clicked()), SLOT(applyhideClicked()));
-  connect( satapply, SIGNAL(clicked()), SIGNAL( SatApply()) );
+  connect(advanced, &QAbstractButton::toggled, this, &DataDialog::showMore);
 
   QHBoxLayout* hlayout2 = new QHBoxLayout();
   hlayout2->addWidget(upPictureButton);
@@ -229,19 +200,14 @@ SatDialog::SatDialog( QWidget* parent, Controller* llctrl )
   hlayout1->addWidget( mosaic );
 
   QHBoxLayout* hlayout4 = new QHBoxLayout();
-  hlayout4->addWidget( sathelp );
-  hlayout4->addWidget( refresh  );
   hlayout4->addWidget( advanced );
 
-  QHBoxLayout* hlayout3 = new QHBoxLayout();
-  hlayout3->addWidget( sathide );
-  hlayout3->addWidget( satapplyhide );
-  hlayout3->addWidget( satapply );
+  QLayout* hlayout3 = createStandardButtons(true);
 
   QVBoxLayout* vlayout = new QVBoxLayout( this);
   vlayout->setMargin(10);
-  vlayout->addWidget( namebox );
-  vlayout->addWidget( fileListWidget );
+  vlayout->addWidget(imageNameBox);
+  vlayout->addWidget(subtypeNameList);
   vlayout->addLayout( timefileLayout );
   vlayout->addWidget( timefileList );
   vlayout->addWidget( channellabel );
@@ -254,143 +220,104 @@ SatDialog::SatDialog( QWidget* parent, Controller* llctrl )
   vlayout->addLayout( hlayout4 );
   vlayout->addLayout( hlayout3 );
   vlayout->activate();
-  //       vlayout->freeze();
-
 
   // INNITIALISATION AND DEFAULT
-  doubleDisplayDiff(dialogInfo.timediff.value);
+  doubleDisplayDiff(sv_timediff.value);
 
   this->hide();
   setOrientation(Qt::Horizontal);
-  sda = new SatDialogAdvanced( this,  dialogInfo);
+  sda = new SatDialogAdvanced(this, sv_cut, sv_alphacut, sv_alpha);
   setExtension(sda);
-  advancedtoggled(false);
-  connect(sda,SIGNAL(getSatColours()),SLOT(updateColours()));
-  connect(sda,SIGNAL(SatChanged()),SLOT(advancedChanged()));
-
-  //****
-
-  times.clear();
-
-
-  METLIBS_LOG_DEBUG("SatDialog::ConstructorCernel returned");
-
-  return;
+  showMore(false);
+  connect(sda, &SatDialogAdvanced::getSatColours, this, &SatDialog::updateColours);
+  connect(sda, &SatDialogAdvanced::SatChanged, this, &SatDialog::advancedChanged);
 }
 
+SatDialog::~SatDialog()
+{
+}
+
+std::string SatDialog::name() const
+{
+  static const std::string SAT_DATATYPE = "sat";
+  return SAT_DATATYPE;
+}
+
+void SatDialog::doShowMore(bool show)
+{
+  showExtension(show);
+}
+
+void SatDialog::updateDialog()
+{
+}
 
 /*********************************************/
-void SatDialog::nameActivated(int in)
+void SatDialog::imageNameBoxActivated(int in)
 {
-  METLIBS_LOG_DEBUG("SatDialog::nameActivated called");
+  METLIBS_LOG_SCOPE();
 
-  //insert in fileListWidget the list of files for selected satellite
-  //but no file is selected, takes to much time
-  updateFileListWidget(in);
+  updateSubTypeList(in);
 
   //clear timefileList and channelbox
   timefileList->clear();
   channelbox->clear();
-
-  METLIBS_LOG_DEBUG("SatDialog::nameActivated returned");
-
-  return;
 }
 
 /*********************************************/
-void SatDialog::fileListWidgetClicked(QListWidgetItem * item)
+void SatDialog::subtypeNameListClicked(QListWidgetItem* item)
 {
   METLIBS_LOG_SCOPE();
 
   diutil::OverrideCursor waitCursor;
 
-  int index = timefileBut->checkedId();
-
   //restore options if possible
-  std::string name = namebox->currentText().toStdString();
-  std::string area = item->text().toStdString();
-  if (not satoptions[name][area].empty()) {
-    vector<string> tokens = miutil::split(satoptions[name][area], 0, " ");
-    state okVar = decodeString(tokens);
-    putOptions(okVar);
-    bool restore = multiPicture->isChecked();
-    multiPicture->setChecked(false);
-    timefileBut->button(index)->setChecked(true);
-    timefileClicked(index);
-    multiPicture->setChecked(restore);
-  } else { //no options saved
-    timefileBut->button(index)->setChecked(true);
-    timefileClicked(index);
+  const std::string image_name = imageNameBox->currentText().toStdString();
+  const std::string subtype_name = item->text().toStdString();
+  const imageoptions_t::const_iterator itn = satoptions.find(image_name);
+  if (itn != satoptions.end()) {
+    const subtypeoptions_t::const_iterator ita = itn->second.find(subtype_name);
+    if (ita != itn->second.end()) {
+      putOptions(ita->second);
+    }
   }
+
+  updateTimefileList(true);
+  updateChannelBox(true);
+  emitSatTimes(false);
 }
 
 /*********************************************/
 void SatDialog::timefileClicked(int tt)
 {
-
-  /* DESCRIPTION: This function is called when timefileBut (auto/tid/fil)is
-   selected, and is returned without doing anything if the new value
-   selected is equal to the old one
+  /* DESCRIPTION: This function is called when timefileBut (auto/time/file)is
+   selected
    */
-  METLIBS_LOG_DEBUG(" SatDialog::timefileClicked called:"<<tt);
+  METLIBS_LOG_SCOPE(LOGVAL(tt));
 
-  if (fileListWidget->currentRow() == -1)
+  if (subtypeNameList->currentRow() == -1)
     return;
 
-  //update list of files
-  updateTimefileList();
-
-  if (tt == 0) {
-    // AUTO clicked
-
-    m_ctrl->setSatAuto(true, namebox->currentText().toStdString(),
-        fileListWidget->currentItem()->text().toStdString());
-
-    //    timefileList->setEnabled( false );
-    updateChannelBox(true);
-
-  } else {
-    // "time"/"file" clicked
-
-    m_ctrl->setSatAuto(false, namebox->currentText().toStdString(),
-        fileListWidget->currentItem()->text().toStdString());
-
-    //    timefileList->setEnabled ( true );
-
-    timefileListSlot(timefileList->currentItem());
-  }
-
-  METLIBS_LOG_DEBUG(" SatDialog::timefileClicked returned");
-  return;
+  updateTimefileList(false);
+  updateChannelBox(true);
+  emitSatTimes(false);
 }
 
 /*********************************************/
 void SatDialog::timefileListSlot(QListWidgetItem *)
 {
   /* DESCRIPTION: This function is called when the signal highlighted() is
-   sent from the list of time/file and a new list item is highlighted
+   sent from the list of time/file
    */
-  METLIBS_LOG_DEBUG("SatDialog::timefileListSlot called");
+  METLIBS_LOG_SCOPE();
 
-  int index = timefileList->currentRow();
-
-  if (index < 0 && timefileList->count() > 0)
-    index = 0;
-
-  if (index < 0 || int(files.size()) <= index)
-    return;
-
-  m_time = files[index].time;
-  vector<miutil::miTime> tt;
-  tt.push_back(m_time);emit
-  emitTimes("sat", tt, false);
-
-  //  m_timefileListIndex = index;
-
-  updateChannelBox(true);
-
-  METLIBS_LOG_DEBUG("SatDialog::timefileListSlot returned");
-  return;
+  int current_timefile = timefileList->currentRow();
+  int current_picture = pictures->currentRow();
+  if (current_picture > -1 && int(m_state.size()) > current_picture) {
+    m_state[current_picture]->filename = files[current_timefile].name;
+    m_state[current_picture]->filetime = files[current_timefile].time;
+    m_time = files[current_timefile].time;
+  }
 }
 
 /*********************************************/
@@ -401,29 +328,19 @@ void SatDialog::channelboxSlot(QListWidgetItem * item)
    satellite, just replace, else add.
    update pictures box accordingly
    */
+  METLIBS_LOG_SCOPE();
 
-  METLIBS_LOG_DEBUG("channelboxSlot called");
-
-  //currently selected channel
-  //  if(channelbox->currentRow() == -1) return;
   m_channelstr = item->text().toStdString();
 
-  int newIndex = addSelectedPicture();
-
-  // AF: avoid coredump, and delete a previous selection in same "group"
-  if (newIndex < 0) {
-    METLIBS_LOG_DEBUG("   newIndex " << newIndex);
-    if (newIndex == -1)
-      DeleteClicked();
-    return;
-  }
-
-  updatePictures(newIndex, false);
-
-  METLIBS_LOG_DEBUG("channelboxSlot returned");
-  return;
+  const int newIndex = addSelectedPicture();
+  if (newIndex >= 0)
+    updatePictures(newIndex, false);
 }
 
+SatImageAndSubType SatDialog::currentSatImageAndSubType() const
+{
+  return SatImageAndSubType{imageNameBox->currentText().toStdString(), subtypeNameList->currentItem()->text().toStdString()};
+}
 
 /*********************************************/
 int SatDialog::addSelectedPicture()
@@ -435,241 +352,144 @@ int SatDialog::addSelectedPicture()
    else add a new one.
    return index for this picture...
    */
-  METLIBS_LOG_DEBUG("SatDialog::addSelectedPicture");
+  METLIBS_LOG_SCOPE();
 
   if (!files.size())
     return -2;
 
-  std::string fstring;
-  miutil::miTime ltime;
+  SatPlotCommand_p cmd = std::make_shared<SatPlotCommand>();
+  cmd->sist = currentSatImageAndSubType();
+  cmd->plotChannels = channelbox->currentItem()->text().toStdString();
   if (timeButton->isChecked() || fileButton->isChecked()) {
     //"time"/"file" clicked, find filename
-    int current = timefileList->currentRow();
+    const int current = timefileList->currentRow();
     if (current > -1 && current < int(files.size())) {
-      fstring = files[current].name;
-      ltime = files[current].time;
+      cmd->filename = files[current].name;
+      cmd->filetime = files[current].time;
     }
   }
-
-  //define a new state !
-  state lstate;
-  lstate.iname = namebox->currentIndex();
-  lstate.iarea = fileListWidget->currentRow();
-  lstate.iautotimefile = timefileBut->checkedId();
-  lstate.ifiletime = timefileList->currentRow();
-  lstate.ichannel = channelbox->currentRow();
-  lstate.name = namebox->currentText().toStdString();
-  lstate.area = fileListWidget->currentItem()->text().toStdString();
-  lstate.filetime = ltime;
-  lstate.channel = channelbox->currentItem()->text().toStdString();
-  lstate.filename = fstring;
-  lstate.mosaic = false;
-  lstate.totalminutes = 60;
+  cmd->mosaic = false;
+  cmd->timediff = 60;
 
   int newIndex = -1;
-
-  //check if we tried to select an existing picture
-  //   for( int i=0; i<m_state.size(); i++ ){
-  //      if(pictureString(lstate,true)== pictureString(m_state[i],true)){
-  //        //set already existing picture as selected
-  //        newIndex=i;
-  //        break;
-  //      }
-  //   }
-
-
   if (!multiPicture->isChecked()) {
-    int i = pictures->currentRow();
+    const int i = pictures->currentRow();
     if (i > -1 && i < int(m_state.size())) {
       //replace existing picture(same sat). advanced options saved
       // get info about picture we are replacing
-      vector<SatFileInfo> f = m_ctrl->getSatFiles(m_state[i].name,
-          m_state[i].area, false);
-      lstate.mosaic = m_state[i].mosaic;
-      lstate.totalminutes = m_state[i].totalminutes;
-      if ((f.size() && f[0].palette && !files[0].palette) || (f.size()
-          && !f[0].palette && files[0].palette)) {
+      SatPlotCommand_cp msi = m_state[i];
+      cmd->mosaic = msi->mosaic;
+      cmd->timediff = msi->timediff;
+      const auto f = sdd_->getSatFiles(msi->sist, false);
+      if (!f.empty() && (f[0].palette != files[0].palette)) {
         //special case changing from palette to rgb or vice versa
-        sda->setStandard();
-        lstate.advanced = sda->getOKString();
-      } else if (files[0].palette && lstate.area != m_state[i].area) {
-        //clear colour selection in advanced
-        lstate.advanced = m_state[i].advanced;
-        sda->putOKString(lstate.advanced);
-        vector<Colour> c;
-        sda->setColours(c);
-        lstate.advanced = sda->getOKString();
       } else {
-        lstate.advanced = m_state[i].advanced;
+        // copy values set in SatDialogAdvanced
+        cmd->cut = msi->cut;
+        cmd->alphacut = msi->alphacut;
+        cmd->alpha = msi->alpha;
+        cmd->classtable = msi->classtable;
+        cmd->coloursToHideInLegend = msi->coloursToHideInLegend;
+        if (files[0].palette) {
+          std::vector<Colour> c;
+          sda->setColours(c);
+        }
       }
-      m_state[i] = lstate;
+      m_state[i] = cmd;
       newIndex = i;
     }
-
   }
-
-  lstate.OKString = makeOKString(lstate);
   if (newIndex == -1) {
-    //new picture (new sat)
-    sda->setStandard();
-    lstate.advanced = sda->getOKString();
-    m_state.push_back(lstate);
-    newIndex = m_state.size() - 1;
+    newIndex = m_state.size();
+    m_state.push_back(cmd);
   }
 
-  METLIBS_LOG_DEBUG("returning from addSelectedPicture");
-
+  sda->setFromCommand(cmd);
   return newIndex;
-
 }
 
-/*********************************************/
-std::string SatDialog::pictureString(state i_state, bool timefile)
+std::string SatDialog::pictureString(SatPlotCommand_cp cmd, bool timefile)
 {
-  /* make a string of the picture in m_state[i]*/
-  METLIBS_LOG_DEBUG("SatDialog::picturesString");
-
-  std::string str = i_state.name;
-  if (i_state.mosaic)
-    str += " MOSAIKK ";
-  str += " " + i_state.area + " " + i_state.channel + " ";
-  if (timefile && !i_state.filename.empty())
-    str += i_state.filetime.isoTime();
+  std::string str = cmd->image_name();
+  if (cmd->mosaic)
+    str += " MOSAIC ";
+  str += " " + cmd->subtype_name() + " " + cmd->plotChannels + " ";
+  if (timefile && cmd->hasFileTime())
+    str += cmd->filetime.isoTime();
   return str;
 }
 
-/*********************************************/
-void SatDialog::picturesSlot(QListWidgetItem * item)
+void SatDialog::picturesSlot(QListWidgetItem*)
 {
-  METLIBS_LOG_DEBUG("SatDialog::picturesSlot");
-  METLIBS_LOG_DEBUG("m_state.size:"<<m_state.size());
+  METLIBS_LOG_SCOPE(LOGVAL(m_state.size()));
 
-  std::string str, advanced;
-  vector<Colour> colours;
-  int index = pictures->currentRow();
-
+  const int index = pictures->currentRow();
   if (index > -1) {
-    vector<std::string> vstr;
-    vstr.push_back(m_state[index].OKString);
-    namebox->setCurrentIndex(m_state[index].iname);
-    nameActivated(m_state[index].iname); // update fileListWidget
-    fileListWidget->setCurrentItem(fileListWidget->item(m_state[index].iarea));
-    if (m_state[index].iautotimefile == 0) {
+    SatPlotCommand_p cmd = m_state[index];
+    imageNameBox->setCurrentText(QString::fromStdString(cmd->image_name()));
+    imageNameBoxActivated(imageNameBox->currentIndex()); // this updates fileListWidget
+
+    selectTextInList(subtypeNameList, cmd->subtype_name());
+
+    if (cmd->isAuto()) {
       autoButton->setChecked(true);
-      m_ctrl->setSatAuto(true, namebox->currentText().toStdString(),
-          fileListWidget->currentItem()->text().toStdString());
+      updateTimefileList(false);
     } else {
-      if (m_state[index].iautotimefile == 1)
+      if (cmd->hasFileTime())
         timeButton->setChecked(true);
-      else if (m_state[index].iautotimefile == 2)
+      else // if (cmd->hasFileName())
         fileButton->setChecked(true);
-      m_ctrl->setSatAuto(false, namebox->currentText().toStdString(),
-          fileListWidget->currentItem()->text().toStdString());
-      updateTimefileList();
-      timefileList->setCurrentRow(m_state[index].ifiletime);
-      vector<miutil::miTime> tt;
-      tt.push_back(files[m_state[index].ifiletime].time);
-      emit emitTimes("sat", tt, false);
+      updateTimefileList(false);
+      if (cmd->hasFileTime())
+        selectTextInList(timefileList, cmd->filetime.isoTime());
+      else // if (cmd->hasFileName())
+        selectTextInList(timefileList, cmd->filename);
     }
+
     updateChannelBox(false);
-    channelbox->setCurrentRow(m_state[index].ichannel);
-    m_channelstr = m_state[index].channel;
+    selectTextInList(channelbox, cmd->plotChannels);
+    m_channelstr = cmd->plotChannels;
+
     updateColours();
-    str = pictureString(m_state[index], false);
-    sda->setPictures(str);
-    advanced = m_state[index].advanced;
-    sda->putOKString(advanced);
+
+    sda->setPictures(pictureString(cmd, false));
+    sda->setFromCommand(cmd);
     sda->greyOptions();
-    int number = int(m_state[index].totalminutes / m_scalediff);
+    int number = int(cmd->timediff / sv_timediff.scale);
     diffSlider->setValue(number);
-    bool mon = m_state[index].mosaic;
-    mosaic->setChecked(mon);
+    mosaic->setChecked(cmd->mosaic);
     mosaic->setEnabled(true);
   } else {
     sda->setPictures("");
-    //colours is empty
-    sda->setColours(colours);
+    sda->setColours(std::vector<Colour>());
   }
-
-  //check if up and down buttons should be enabled
-  if (m_state.size() > 1) {
-    if (index == 0) {
-      //downbutton
-      downPictureButton->setEnabled(true);
-      upPictureButton->setEnabled(false);
-    } else if (index == int(m_state.size()) - 1) {
-      //upbutton
-      upPictureButton->setEnabled(true);
-      downPictureButton->setEnabled(false);
-    } else {
-      downPictureButton->setEnabled(true);
-      upPictureButton->setEnabled(true);
-    }
-  } else {
-    downPictureButton->setEnabled(false);
-    upPictureButton->setEnabled(false);
-  }
-
+  enableUpDownButtons();
 }
 
-
-/*********************************************/
-void SatDialog::RefreshList()
+void SatDialog::enableUpDownButtons()
 {
-  METLIBS_LOG_DEBUG("SatDialog::RefreshList() called");
-  // update the dialog and timeslider
-  int old_picturesIndex = pictures->currentRow();
-  updateTimefileList();
-  pictures->setCurrentRow(old_picturesIndex);
-
-  //check if m_state - "Valgte bilder" contains pictures no longer existing
-  //give a qmessagebox warning
-  for (unsigned int i = 0; i < m_state.size(); i++) {
-    bool found = false;
-    if (m_state[i].filename.empty()) {
-      found = true;
-    } else {
-      vector<SatFileInfo> f = m_ctrl->getSatFiles(m_state[i].name,
-          m_state[i].area, false);
-      int n = f.size();
-      for (int j = 0; j < n; j++)
-        if (m_state[i].filename == f[j].name) {
-          found = true;
-          break;
-        }
-      if (!found) {
-        QString tmp1 = "<nobr>" + tr("Chosen picture") + " <i>";
-        QString tmp2 = pictureString(m_state[i], true).c_str();
-        QString tmp3 = " </i></nobr> <br>" + tr("No longer available on disk");
-        QString messagestring = tmp1 + tmp2 + tmp3;
-        QMessageBox::information(this, tr("Satellite dialog - info"),
-            messagestring);
-      }
-    }
-  }
-
-  emitSatTimes();
-
-  METLIBS_LOG_DEBUG("Returning from refreshList");
-
-  return;
+  const int index = pictures->currentRow();
+  //check if up and down buttons should be enabled
+  upPictureButton->setEnabled(index > 0);
+  downPictureButton->setEnabled(index >= 0 && index < (int)m_state.size() - 1);
 }
 
 /*********************************************/
 
-void SatDialog::Refresh()
+void SatDialog::updateTimes()
 {
   METLIBS_LOG_SCOPE();
   diutil::OverrideCursor waitCursor;
 
-  for (unsigned int i = 0; i < m_state.size(); i++) {
-    //    if(m_state[i].filename.empty()){
-    //auto option for this state
-    m_ctrl->SatRefresh(m_state[i].name, m_state[i].area);
-    //    }
-  }
+  // update times (files) of all selected pictures
+  for (SatPlotCommand_cp cmd : m_state)
+    sdd_->getSatFiles(cmd->sist, true);
 
-  RefreshList();
+  // update the timefilelist if "time" og "file" is selected
+  if (!autoButton->isChecked())
+    updateTimefileList(false);
+
+  emitSatTimes(false);
 }
 
 /*********************************************/
@@ -678,7 +498,7 @@ void SatDialog::mosaicToggled(bool on)
 {
   int index = pictures->currentRow();
   if (index > -1 && int(m_state.size()) > index)
-    m_state[index].mosaic = on;
+    m_state[index]->mosaic = on;
   updatePictures(index, false);
 }
 
@@ -687,65 +507,56 @@ void SatDialog::mosaicToggled(bool on)
 void SatDialog::advancedChanged()
 {
   int index = pictures->currentRow();
-  std::string advancedstring = sda->getOKString();
   if (index > -1)
-    m_state[index].advanced = advancedstring;
+    sda->applyToCommand(m_state[index]);
 }
 
 /**********************************************/
 
 void SatDialog::upPicture()
 {
-
-  int index = pictures->currentRow();
-  state lstate = m_state[index];
-  m_state[index] = m_state[index - 1];
-  m_state[index - 1] = lstate;
-  updatePictures(index - 1, true);
-
+  const int index = pictures->currentRow();
+  if (index > 0 && index < (int)m_state.size()) {
+    std::swap(m_state[index], m_state[index - 1]);
+    updatePictures(index - 1, true);
+  }
 }
-
-/**********************************************/
 
 void SatDialog::downPicture()
 {
-
-  int index = pictures->currentRow();
-  state lstate = m_state[index];
-  m_state[index] = m_state[index + 1];
-  m_state[index + 1] = lstate;
-  updatePictures(index + 1, true);
-
+  const int index = pictures->currentRow();
+  if (index >= 0 && index < (int)m_state.size() - 1) {
+    std::swap(m_state[index], m_state[index + 1]);
+    updatePictures(index + 1, true);
+  }
 }
 
-/*********************************************/
 void SatDialog::doubleDisplayDiff(int number)
 {
   /* This function is called when diffSlider sends a signald valueChanged(int)
    and changes the numerical value in the lcd display diffLcdnum */
-  int totalminutes = int(number * m_scalediff);
+  int totalminutes = int(number * sv_timediff.scale);
+
   int index = pictures->currentRow();
   if (index > -1 && int(m_state.size()) > index)
-    m_state[index].totalminutes = totalminutes;
+    m_state[index]->timediff = totalminutes;
+
   int hours = totalminutes / 60;
   int minutes = totalminutes - hours * 60;
-  ostringstream ostr;
-  ostr << hours << ":" << setw(2) << setfill('0') << minutes;
-  std::string str = ostr.str();
-  diffLcdnum->display(str.c_str());
+  std::ostringstream ostr;
+  ostr << hours << ":" << std::setw(2) << std::setfill('0') << minutes;
+  diffLcdnum->display(QString::fromStdString(ostr.str()));
 }
 
-/*********************************************/
 void SatDialog::DeleteAllClicked()
 {
-  METLIBS_LOG_DEBUG("SatDialog::DeleteAllClicked called");
+  METLIBS_LOG_SCOPE();
 
-  fileListWidget->clearSelection();
+  subtypeNameList->clearSelection();
   timefileList->clear();
   channelbox->clear();
 
   m_state.clear();
-  //  m_picturesIndex = -1;
   pictures->clear();
   downPictureButton->setEnabled(false);
   upPictureButton->setEnabled(false);
@@ -755,343 +566,146 @@ void SatDialog::DeleteAllClicked()
   sda->setOff();
   sda->greyOptions();
 
-  downPictureButton->setEnabled(false);
-  upPictureButton->setEnabled(false);
-
   //Emit empty time list
-  times.clear();emit
-  emitTimes("sat", times, false);
-
-  METLIBS_LOG_DEBUG("SatDialog::DeleteAllClicked returned");
-  return;
+  emitTimes(plottimes_t(), false);
 }
 
 /*********************************************/
 void SatDialog::DeleteClicked()
 {
-  METLIBS_LOG_DEBUG("SatDialog::DeleteClicked called");
+  METLIBS_LOG_SCOPE();
 
   if (m_state.size() == 1) {
     // check needed when empty list was found
     DeleteAllClicked();
   } else {
-    if (pictures->currentRow() > -1) {
+    const int row = pictures->currentRow();
+    if (row > -1 && row < (int)m_state.size()) {
       //remove from m_state and picture listbox
-      vector<state>::iterator p;
-      p = m_state.begin() + pictures->currentRow();
-      m_state.erase(p);
-      pictures->takeItem(pictures->currentRow());
-      //      if (m_picturesIndex > m_state.size()-1) m_picturesIndex--;
-      //      updatePictures(pictures->currentRow());
+      m_state.erase(m_state.begin() + row);
+      delete pictures->takeItem(row);
       picturesSlot(pictures->currentItem());
-      emitSatTimes();
+      emitSatTimes(false);
     }
   }
-
 }
-/*********************************************/
-vector<string> SatDialog::getOKString()
-{
-  METLIBS_LOG_DEBUG("SatDialog::getOKString() called");
 
-  vector<string> vstr;
-  if (pictures->count()) {
-    for (unsigned int i = 0; i < m_state.size(); i++) {
-      std::string str = makeOKString(m_state[i]);
-      satoptions[m_state[i].name][m_state[i].area] = str;
-      vstr.push_back(str);
-    }
+PlotCommand_cpv SatDialog::getOKString()
+{
+  METLIBS_LOG_SCOPE();
+
+  PlotCommand_cpv cmds;
+  cmds.reserve(m_state.size());
+  for (SatPlotCommand_cp cmd : m_state) {
+    satoptions[cmd->image_name()][cmd->subtype_name()] = cmd;
+#if 0
+    // needs a copy of cmd
+    cmd->add(miutil::KeyValue(PlotOptions::key_fontname, diutil::BITMAPFONT));
+    cmd->add(miutil::KeyValue(PlotOptions::key_fontface, "normal"));
+#endif
+    cmds.push_back(cmd);
   }
-  return vstr;
+  return cmds;
 }
 
-/********************************************/
-
-std::string SatDialog::makeOKString(state & okVar)
+void SatDialog::putOKString(const PlotCommand_cpv& vstr)
 {
-  /* This function is called by getOKString,
-   makes the part of OK string corresponding to state okVar  */
-  METLIBS_LOG_DEBUG("SatDialog::makeOKString");
+  METLIBS_LOG_SCOPE();
 
-  std::string str = "SAT ";
-  str += okVar.name;
-  str += " ";
-  str += okVar.area;
-  str += " ";
-  str += okVar.channel;
-  if (!okVar.filename.empty()) {
-    str += " file=";
-    str += okVar.filename;
-  }
-  ostringstream ostr;
-  ostr << " timediff=" << okVar.totalminutes;
-  str += ostr.str();
-
-  if (okVar.mosaic)
-    str += " mosaic=1";
-  else
-    str += " mosaic=0";
-
-  str += okVar.advanced;
-
-  str += " font=BITMAPFONT face=normal";
-
-  str += okVar.external;
-
-  //should only be cleared if something has changed at this picture
-  okVar.external.clear();
-  return str;
-}
-
-/*********************************************
- ***********quickMenu functions***************
- **********************************************/
-
-void SatDialog::putOKString(const vector<string>& vstr)
-{
-  /* Called from MainWindow to put vstr values into dialog  */
-  METLIBS_LOG_DEBUG("SatDialog::putOKstring");
-
-  //update dialog
   DeleteAllClicked();
-  int npi = vstr.size();
 
-  if (npi == 0)
-    return;
-
-  bool restore = multiPicture->isChecked();
-  multiPicture->setChecked(true);
-
-  m_state.clear();
-  // loop through all PlotInfo's
-  for (int ip = 0; ip < npi; ip++) {
-    //decode string
-    vector<string> tokens = miutil::split_protected(vstr[ip], '"', '"');
-    state okVar = decodeString(tokens);
-
-    if (okVar.name.empty() || okVar.area.empty() || okVar.channel.empty())
-      break;
-    bool found = false;
-    int ns = namebox->count();
-    for (int j = 0; j < ns; j++) {
-      QString qstr = namebox->itemText(j);
-      if (qstr.isNull())
-        continue;
-      std::string listname = qstr.toStdString();
-      if (okVar.name == listname) {
-        namebox->setCurrentIndex(j);
-        nameActivated(j);
-        found = true;
-      }
-    }
-    if (!found)
+  for (PlotCommand_cp pc : vstr) {
+    SatPlotCommand_cp cmd = std::dynamic_pointer_cast<const SatPlotCommand>(pc);
+    if (!cmd || cmd->image_name().empty() || cmd->subtype_name().empty() || cmd->plotChannels.empty())
       continue;
 
-    found = false;
-    int ng = fileListWidget->count();
-    for (int j = 0; j < ng; j++) {
-      QString qstr = fileListWidget->item(j)->text();
-      if (qstr.isNull())
-        continue;
-      std::string listname = qstr.toStdString();
-      if (okVar.area == listname) {
-        fileListWidget->setCurrentRow(j);
-        found = true;
+    const int name_index = imageNameBox->findText(QString::fromStdString(cmd->image_name()), Qt::MatchExactly);
+    if (name_index != -1) {
+      imageNameBox->setCurrentIndex(name_index);
+      imageNameBoxActivated(name_index);
+    } else {
+      continue;
+    }
+
+    const QList<QListWidgetItem*> subtype_match = subtypeNameList->findItems(QString::fromStdString(cmd->subtype_name()), Qt::MatchExactly);
+    if (subtype_match.size() == 1) {
+      subtypeNameList->setCurrentItem(subtype_match.front());
+    } else {
+      continue;
+    }
+
+    SatPlotCommand_p ccmd = std::make_shared<SatPlotCommand>(*cmd); // make an editable copy
+    if (ccmd->hasFileName() && !ccmd->hasFileTime()) {
+      // update list of files/times
+      const auto cmdfiles = sdd_->getSatFiles(ccmd->sist, true);
+      // find time for filename
+      for (const auto& sfi : cmdfiles) {
+        if (sfi.name == ccmd->filename) {
+          ccmd->filetime = sfi.time;
+          break;
+        }
       }
     }
-    if (!found)
-      continue;
-
-    putOptions(okVar);
+    m_state.push_back(ccmd); // add modified copy
   }
 
-  multiPicture->setChecked(restore);
+  emitSatTimes(true);
+
+  updatePictures(0, true);
 }
 
-void SatDialog::putOptions(const state okVar)
+void SatDialog::putOptions(SatPlotCommand_cp cmd)
 {
+  METLIBS_LOG_SCOPE();
 
-  if (!okVar.filetime.undef() && okVar.filetime != ztime) {
-    timefileBut->button(1)->setChecked(true);
-    updateTimefileList();
-    int nt = files.size();
-    for (int j = 0; j < nt; j++) {
-      if (okVar.filetime == files[j].time) {
-        timefileList->setCurrentRow(j);
-      }
-    }
-  } else if (!okVar.filename.empty()) {
-    timefileBut->button(2)->setChecked(true);;
-    updateTimefileList();
-    int nf = files.size();
-    for (int j = 0; j < nf; j++) {
-      if (okVar.filename == files[j].name) {
-        timefileList->setCurrentRow(j);
-      }
-    }
-  } else {
-    timefileBut->button(0)->setChecked(true); //auto
-    updateTimefileList();
-  }
-
-  updateChannelBox(false);
-  bool found = false;
-  int nc = channelbox->count();
-  for (int j = 0; j < nc; j++) {
-    QString qstr = channelbox->item(j)->text();
-    if (qstr.isNull())
-      continue;
-    std::string listchannel = qstr.toStdString();
-    if (okVar.channel == listchannel) {
-      unsigned int np = m_state.size();
-      channelbox->setCurrentRow(j);
-      channelboxSlot(channelbox->currentItem());
-      // check if new picture added..
-      found = (m_state.size() > np);
-      found = true;
-      break;
-    }
-  }
-
-  if (!found)
+  if (!selectTextInList(channelbox, cmd->plotChannels))
     return;
 
-  if (okVar.totalminutes >= 0) {
-    int number = int(okVar.totalminutes / m_scalediff);
+  m_channelstr = cmd->plotChannels;
+  channelboxSlot(channelbox->currentItem());
+
+  if (cmd->timediff >= 0) {
+    int number = int(cmd->timediff / sv_timediff.scale);
     diffSlider->setValue(number);
   }
-  mosaic->setChecked(okVar.mosaic);
+  mosaic->setChecked(cmd->mosaic);
 
-  //advanced dialog
-  int index = pictures->currentRow();
-  if (index < 0 || index >= int(m_state.size()))
-    return;
-  m_state[index].external = sda->putOKString(okVar.advanced);
+  sda->setFromCommand(cmd);
   advancedChanged();
-  m_state[index].advanced = sda->getOKString();
-}
-/*********************************************/
-
-SatDialog::state SatDialog::decodeString(const vector<string> & tokens)
-{
-  /* This function is called by putOKstring.
-   It decodes tokens, and puts plot variables into struct state */
-
-  METLIBS_LOG_DEBUG("ObjectDialog::decodeString");
-
-  state okVar;
-  okVar.name = "";
-
-  int n = tokens.size();
-  if (n < 4)
-    return okVar;
-
-  okVar.name = tokens[1];
-  okVar.area = tokens[2];
-  okVar.channel = tokens[3];
-  okVar.totalminutes = -1;
-  okVar.mosaic = false;
-
-  //loop
-  std::string token;
-  for (int i = 4; i < n; i++) {
-    token = miutil::to_lower(tokens[i]);
-    std::string key, value;
-    vector<string> stokens = miutil::split(tokens[i], 0, "=");
-    if (stokens.size() == 2) {
-      key = miutil::to_lower(stokens[0]);
-      value = stokens[1];
-    }
-    if (key == "time") {
-      okVar.filetime = timeFromString(value);
-    } else if (key == "file") {
-      okVar.filename = value;
-    } else if (key == "timediff") {
-      okVar.totalminutes = atoi(value.c_str());
-    } else if (key == "mosaic") {
-      okVar.mosaic = (atoi(value.c_str()) != 0);
-      //ignore keys "font" and "face"
-    } else if (key != "font" && key != "face") {
-      //add to advanced string
-      okVar.advanced += " " + token;
-    }
-  }
-
-  return okVar;
-
 }
 
-/*********************************************/
 
 std::string SatDialog::getShortname()
 {
   std::string name;
-
-  if (pictures->count()) {
-    for (unsigned int i = 0; i < m_state.size(); i++)
-      name += pictureString(m_state[i], false);
-  }
-  if (not name.empty())
+  for (SatPlotCommand_cp cmd : m_state)
+    name += pictureString(cmd, false);
+  if (!name.empty())
     name = "<font color=\"#990000\">" + name + "</font>";
   return name;
 }
 
-/********************************************/
-
-/*********************************************
- ****  end of quickMenu functions***************
- **********************************************/
-
-void SatDialog::applyhideClicked()
+void SatDialog::archiveMode()
 {
-  emit SatHide();
-  emit SatApply();
+  emitSatTimes(true);
+  updateTimefileList(true);
 }
 
-/********************************************/
-void SatDialog::helpClicked()
+void SatDialog::updateSubTypeList(int in)
 {
-  emit showsource("ug_satdialogue.html");
-}
-
-/********************************************/
-void SatDialog::advancedtoggled(bool on)
-{
-  showExtension(on);
-  return;
-}
-
-/********************************************/
-void SatDialog::hideClicked()
-{
-  emit SatHide();
-}
-
-/**********************************************/
-
-void SatDialog::updateFileListWidget(int in)
-{
-  // METLIBS_LOG_DEBUG("updateFileListWidget:"<<in);
-  if ( in < int(dialogInfo.image.size())) {
-
-    fileListWidget->clear();
-    //insert in fileListWidget the list of files.. Europa,N-Europa etc...
-    int nfile = dialogInfo.image[in].file.size();
-    for (int k = 0; k < nfile; k++) {
-      fileListWidget->addItem(dialogInfo.image[in].file[k].name.c_str());
-    }
-
+  if (in >= 0 && in < int(availableImages.size())) {
+    subtypeNameList->clear();
+    for (const auto& im_subtype : availableImages[in].subtype_names)
+      subtypeNameList->addItem(QString::fromStdString(im_subtype));
   }
 }
 
-/**********************************************/
-
-void SatDialog::updateTimefileList()
+void SatDialog::updateTimefileList(bool update)
 {
-  METLIBS_LOG_DEBUG("satDialog::updateTimefileList called");
+  METLIBS_LOG_SCOPE();
 
   //if no file group selected, nothing to do
-  if (fileListWidget->currentRow() == -1)
+  if (subtypeNameList->currentRow() == -1)
     return;
 
   //clear box with list of files
@@ -1099,55 +713,38 @@ void SatDialog::updateTimefileList()
 
   //get new list of sat files
   { diutil::OverrideCursor waitCursor;
-    files = m_ctrl->getSatFiles(namebox->currentText().toStdString(),
-        fileListWidget->currentItem()->text().toStdString(), true);
+    files = sdd_->getSatFiles(currentSatImageAndSubType(), update);
   }
 
   if (autoButton->isChecked())
     return;
 
-  channelbox->clear();
-
-  int nr_file = files.size();
-  if (nr_file == 0)
+  if (files.empty())
     return;
 
-  //insert times into timefileList
   if (timeButton->isChecked()) {
-
-    for (int i = 0; i < nr_file; i++) {
-      timefileList->addItem(QString(files[i].time.isoTime().c_str()));
-    }
+    // insert times into timefileList
+    for (const auto& f : files)
+      timefileList->addItem(QString::fromStdString(f.time.isoTime()));
 
   } else if (fileButton->isChecked()) {
-
-    for (int i = 0; i < nr_file; i++) {
-      timefileList->addItem(QString(files[i].name.c_str()));
-    }
-
+    for (const auto& f : files)
+      timefileList->addItem(QString::fromStdString(f.name));
   }
 
   if (timeButton->isChecked() || fileButton->isChecked()) {
     //set current item in timefileList to same as before, or first item
-    int timeDefIndex = -1;
-    for (int i = 0; i < nr_file; i++) {
+    for (size_t i = 0; i < files.size(); i++) {
       if (m_time == files[i].time) {
-        timeDefIndex = i;
+        timefileList->setCurrentRow(i);
+        return;
       }
     }
 
-    //    m_timefileListIndex=timeDefIndex;
-    if (timeDefIndex > -1)
-      timefileList->setCurrentRow(timeDefIndex);
-    else {
-      m_time = miutil::miTime();
-      timefileList->setCurrentRow(0);
-    }
+    timefileList->setCurrentRow(0);
+    m_time = files[0].time;
   }
-
-  return;
 }
-
 
 /**********************************************/
 void SatDialog::updateChannelBox(bool select)
@@ -1158,124 +755,72 @@ void SatDialog::updateChannelBox(bool select)
    If "time" or "file" is pressed the list is taken from file header
    Selected channel is set to the same as before, if possible
    */
-
-  METLIBS_LOG_DEBUG("satDialog::updateChannelBox called");
+  METLIBS_LOG_SCOPE();
 
   channelbox->clear();
 
-  vector<std::string> vstr;
   int index;
   if (autoButton->isChecked())
     index = -1;
   else
     index = timefileList->currentRow();
 
-  vstr = m_ctrl->getSatChannels(namebox->currentText().toStdString(),
-      fileListWidget->currentItem()->text().toStdString(), index);
-
-  int nr_channel = vstr.size();
-  if (nr_channel <= 0)
+  const std::vector<std::string> channels = sdd_->getSatChannels(currentSatImageAndSubType(), index);
+  if (channels.empty())
     return;
 
-  for (int i = 0; i < nr_channel; i++) {
-    miutil::trim(vstr[i]);
-    channelbox->addItem(QString(vstr[i].c_str()));
+  int row_m_channelstr = -1;
+  for (auto& ch : channels) {
+    channelbox->addItem(QString::fromStdString(ch));
+    if (select && m_channelstr == ch)
+      row_m_channelstr = channelbox->count() - 1;
   }
 
-  //insert string list in channelbox
   channelbox->setEnabled(true);
 
-  if (!select)
-    return;
-  //HK ??? comment out this part which remembers selected channels
-
-  miutil::trim(m_channelstr);
-
-  //selct same channel as last time, if possible ...
-  for (int i = 0; i < nr_channel; i++) {
-    if (m_channelstr == vstr[i]) {
-      channelbox->setCurrentRow(i);
-      channelboxSlot(channelbox->currentItem());
-      return;
-    }
+  if (select) {
+    if (row_m_channelstr < 0)
+      row_m_channelstr = 0; // ok, we checked that channels is not empty
+    channelbox->setCurrentRow(row_m_channelstr);
+    channelboxSlot(channelbox->currentItem());
   }
-
-  // ... or first channel
-  m_channelstr = vstr[0];
-  channelbox->setCurrentRow(0);
-  channelboxSlot(channelbox->currentItem());
-
-  //  METLIBS_LOG_DEBUG("returning from updateChannelBox()");
-
-  return;
 }
 
-
-
-/**********************************************/
 void SatDialog::updatePictures(int index, bool updateAbove)
 {
-  METLIBS_LOG_DEBUG("SatDialog::updatePictures called:" <<index);
+  METLIBS_LOG_SCOPE(LOGVAL(index));
   /* DESCRIPTION: This function updates the list of selected pictures
    send new list of times to timeslider
    */
   pictures->clear();
-
-  for (unsigned int i = 0; i < m_state.size(); i++) {
-    //insert item into picturebox
-    std::string str = pictureString(m_state[i], true);
-    pictures->addItem(str.c_str());
-  }
+  for (SatPlotCommand_cp cmd : m_state)
+    pictures->addItem(QString::fromStdString(pictureString(cmd, true)));
 
   if (index > -1 && index < int(m_state.size())) {
+    SatPlotCommand_cp cmd = m_state[index];
     pictures->setCurrentRow(index);
     if (updateAbove)
       picturesSlot(pictures->currentItem());
     updateColours();
-    std::string str = pictureString(m_state[index], false);
-    sda->setPictures(str);
-    std::string advanced = m_state[index].advanced;
-    sda->putOKString(advanced);
+    sda->setPictures(pictureString(cmd, false));
+    sda->setFromCommand(cmd);
     sda->greyOptions();
-    int number = int(m_state[index].totalminutes / m_scalediff);
-    diffSlider->setValue(number);
-    bool mon = m_state[index].mosaic;
-    mosaic->setChecked(mon);
+    diffSlider->setValue(int(cmd->timediff / sv_timediff.scale));
+    mosaic->setChecked(cmd->mosaic);
     mosaic->setEnabled(true);
   }
 
-  //check if up and down buttons should be enabled
-  if (m_state.size() > 1) {
-    if (index == 0) {
-      //downbutton
-      downPictureButton->setEnabled(true);
-      upPictureButton->setEnabled(false);
-    } else if (index == int(m_state.size()) - 1) {
-      //upbutton
-      upPictureButton->setEnabled(true);
-      downPictureButton->setEnabled(false);
-    } else {
-      downPictureButton->setEnabled(true);
-      upPictureButton->setEnabled(true);
-    }
-  } else {
-    downPictureButton->setEnabled(false);
-    upPictureButton->setEnabled(false);
-  }
-
-  emitSatTimes();
-  METLIBS_LOG_DEBUG("returning from updatePictures");
+  enableUpDownButtons();
 }
 
-/**********************************************/
 void SatDialog::updateColours()
 {
-  METLIBS_LOG_DEBUG("SatDialog::updateColours called");
+  METLIBS_LOG_SCOPE();
 
   int index = pictures->currentRow();
   if (index > -1) {
-    state lstate = m_state[index];
-    vector<Colour> colours = m_ctrl->getSatColours(lstate.name, lstate.area);
+    SatPlotCommand_cp cmd = m_state[index];
+    const std::vector<Colour>& colours = sdd_->getSatColours(cmd->sist);
     sda->setColours(colours);
   }
 }
@@ -1285,91 +830,48 @@ void SatDialog::emitSatTimes(bool update)
 {
   METLIBS_LOG_SCOPE();
   diutil::OverrideCursor waitCursor;
-  times.clear();
-  set<miutil::miTime> timeset;
+  plottimes_t times;
 
-  for (unsigned int i = 0; i < m_state.size(); i++) {
-    if (m_state[i].filename.empty() || update) {
-      //auto option for this state
+  bool useTimes = false;
+  for (SatPlotCommand_cp cmd : m_state) {
+    useTimes |= cmd->isAuto();
+    if (!cmd->hasFileName() || update) {
       //get times to send to timeslider
-      vector<SatFileInfo> f = m_ctrl->getSatFiles(m_state[i].name,
-          m_state[i].area, update);
-      for (unsigned int i = 0; i < f.size(); i++)
-        timeset.insert(f[i].time);
-    } else
-      timeset.insert(m_state[i].filetime);
-  }
-
-  if (timeset.size() > 0) {
-    set<miutil::miTime>::iterator p = timeset.begin();
-    for (; p != timeset.end(); p++)
-      times.push_back(*p);
-  }
-
-  bool useTimes = (times.size() > m_state.size());
-  Q_EMIT emitTimes("sat", times, useTimes);
-}
-
-/*********************************************/
-
-std::string SatDialog::stringFromTime(const miutil::miTime& t)
-{
-  ostringstream ostr;
-  ostr << setw(4) << setfill('0') << t.year() << setw(2) << setfill('0')
-      << t.month() << setw(2) << setfill('0') << t.day() << setw(2) << setfill(
-      '0') << t.hour() << setw(2) << setfill('0') << t.min();
-
-  return ostr.str();
-}
-
-miutil::miTime SatDialog::timeFromString(const std::string &timeString)
-{
-  //get time from a string with yyyymmddhhmm
-  int year = atoi(timeString.substr(0, 4).c_str());
-  int mon = atoi(timeString.substr(4, 2).c_str());
-  int day = atoi(timeString.substr(6, 2).c_str());
-  int hour = atoi(timeString.substr(8, 2).c_str());
-  int min = 0;
-  if (timeString.length() >= 12)
-    min = atoi(timeString.substr(10, 2).c_str());
-  if (year < 0 || mon < 0 || day < 0 || hour < 0 || min < 0)
-    return ztime;
-  return miutil::miTime(year, mon, day, hour, min, 0);
-}
-
-vector<string> SatDialog::writeLog()
-{
-  vector<string> vstr;
-  map<std::string, map<std::string, std::string> >::iterator p = satoptions.begin();
-  map<std::string, map<std::string, std::string> >::iterator pend = satoptions.end();
-
-  while (p != pend) {
-    map<std::string, std::string>::iterator q = p->second.begin();
-    map<std::string, std::string>::iterator qend = p->second.end();
-    while (q != qend) {
-      vstr.push_back(satoptions[p->first][q->first]);
-      q++;
+      for (const auto& f : sdd_->getSatFiles(cmd->sist, update))
+        times.insert(f.time);
     }
-    p++;
   }
 
+  emitTimes(times, useTimes);
+}
+
+std::vector<std::string> SatDialog::writeLog()
+{
+  METLIBS_LOG_SCOPE();
+  std::vector<std::string> vstr;
+  for (const imageoptions_t::value_type& so : satoptions) {
+    for (const subtypeoptions_t::value_type& ao : so.second) {
+      const std::string s = ao.second->toString().substr(4); // FIXME skips "SAT ", better not include it
+      vstr.push_back(s);
+    }
+  }
   return vstr;
 }
 
-void SatDialog::readLog(const vector<string>& vstr,
-    const string& thisVersion, const string& logVersion)
+void SatDialog::readLog(const std::vector<std::string>& vstr, const std::string& /*thisVersion*/, const std::string& /*logVersion*/)
 {
-  int n = vstr.size();
-  for (int i = 0; i < n; i++) {
-    vector<string> tokens = miutil::split(vstr[i], 0, " ");
-    if (tokens.size() < 4)
-      continue;
-    satoptions[tokens[1]][tokens[2]] = vstr[i];
-  }
-
+  readSatOptionsLog(vstr, satoptions);
 }
 
-void SatDialog::closeEvent(QCloseEvent* e)
+// static
+void SatDialog::readSatOptionsLog(const std::vector<std::string>& vstr, imageoptions_t& satoptions)
 {
-  emit SatHide();
+  METLIBS_LOG_SCOPE();
+  for (std::string s : vstr) { // make a copy
+    if (diutil::startswith(s, "SAT "))
+      s = s.substr(4);
+    SatPlotCommand_cp cmd = SatPlotCommand::fromString(s);
+    if (cmd)
+      satoptions[cmd->image_name()][cmd->subtype_name()] = cmd;
+  }
 }

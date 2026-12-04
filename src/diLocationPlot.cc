@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2013 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -27,16 +27,17 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
 */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "diLocationPlot.h"
 
 #include "diGLPainter.h"
+#include "diLinetype.h"
+#include "diStaticPlot.h"
+
+#include <mi_fieldcalc/math_util.h>
 
 #include <QPolygonF>
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 
@@ -46,14 +47,13 @@
 using namespace::miutil;
 
 LocationPlot::LocationPlot()
+    : visible(false)
+    , numPos(0)
+    , px(nullptr)
+    , py(nullptr)
 {
   METLIBS_LOG_SCOPE();
-
-  visible= false;
-  locdata.locationType= location_unknown;
-  numPos= 0;
-  px= 0;
-  py= 0;
+  locdata.locationType = location_unknown;
 }
 
 
@@ -69,7 +69,7 @@ void LocationPlot::cleanup()
   METLIBS_LOG_SCOPE();
   delete[] px;
   delete[] py;
-  px= py= 0;
+  px = py = nullptr;
   numPos= 0;
   locinfo.clear();
   visible= false;
@@ -88,40 +88,34 @@ bool LocationPlot::setData(const LocationData& locationdata)
   cleanup();
 
   // check if sensible input data
-  //bool ok= true;
 
-  int nelem = locationdata.elements.size();
-  if (nelem == 0) {
+  if (locationdata.elements.empty()) {
     METLIBS_LOG_INFO("nelem==0!");
     return false;
   }
 
   std::set<std::string> nameset;
 
-  for (int i = 0; i < nelem; i++) {
-    if (locationdata.elements[i].name.empty()) {
-      METLIBS_LOG_INFO("i=" << i << " locationdata.elements[i].name.empty()!");
-      return false;
-    } else if (nameset.find(locationdata.elements[i].name) == nameset.end())
-      nameset.insert(locationdata.elements[i].name);
-    else {
-      METLIBS_LOG_INFO("duplicate name: " << i
-          << " locationdata.elements[i].name!" << locationdata.elements[i].name);
+  for (const auto& le : locationdata.elements) {
+    if (le.name.empty()) {
+      METLIBS_LOG_WARN("skip LocationPlot with empty name");
       return false;
     }
-    if (locationdata.elements[i].xpos.size()
-        != locationdata.elements[i].ypos.size()) {
-      METLIBS_LOG_INFO("LocationPlot::setData " << i
-          << " locationdata.elements[i].xpos.size()!=locationdata.elements[i].ypos.size()!"
-          << locationdata.elements[i].xpos.size() << ","
-          << locationdata.elements[i].ypos.size());
+    if (nameset.find(le.name) != nameset.end()) {
+      METLIBS_LOG_INFO("duplicate name: '" << le.name << "'");
       return false;
     }
+    if (le.xpos.size() != le.ypos.size()) {
+      METLIBS_LOG_WARN("skip LocationPlot with xpos.size() != ypos.size()");
+      return false;
+    }
+    nameset.insert(le.name);
   }
 
   locdata = locationdata;
 
   numPos = 0;
+  const int nelem = locationdata.elements.size();
   locinfo.resize(nelem);
   for (int i = 0; i < nelem; i++) {
     locinfo[i].beginpos = numPos;
@@ -131,9 +125,7 @@ bool LocationPlot::setData(const LocationData& locationdata)
 
   px = new float[numPos];
   py = new float[numPos];
-  Projection p;
-  Rectangle r;
-  posArea = Area(p, r); // impossible area spec
+  switchProjection(posArea);
 
   visible = true;
 
@@ -143,74 +135,51 @@ bool LocationPlot::setData(const LocationData& locationdata)
   return true;
 }
 
-
-void LocationPlot::updateOptions(const LocationData& locationdata)
+void LocationPlot::changeProjection(const Area& mapArea, const Rectangle& plotSize, const diutil::PointI& /*physSize*/)
 {
   METLIBS_LOG_SCOPE();
 
-  // change colour etc. (not positions, name,...)
-  locdata.colour=            locationdata.colour;
-  locdata.linetype=          locationdata.linetype;
-  locdata.linewidth=         locationdata.linewidth;
-  locdata.colourSelected=    locationdata.colourSelected;
-  locdata.linetypeSelected=  locationdata.linetypeSelected;
-  locdata.linewidthSelected= locationdata.linewidthSelected;
+  sizeOfCross_ = plotSize.width() * 0.004;
+  if (posArea.P() != mapArea.P())
+    switchProjection(mapArea);
 }
 
-
-bool LocationPlot::changeProjection()
+void LocationPlot::switchProjection(const Area& mapArea)
 {
-  METLIBS_LOG_SCOPE();
+  posArea = mapArea;
 
-  if (numPos<1 || posArea.P()==getStaticPlot()->getMapArea().P()) return false;
+  if (numPos < 1)
+    return;
 
-  int nlines= locdata.elements.size();
-  int np1, np= 0;
-
-  for (int l=0; l<nlines; l++) {
-    np1= locdata.elements[l].xpos.size();
-    for (int i=0; i<np1; i++) {
-      px[np+i]= locdata.elements[l].xpos[i];
-      py[np+i]= locdata.elements[l].ypos[i];
-    }
-    np+=np1;
+  size_t np = 0;
+  for (const auto& le : locdata.elements) {
+    std::copy(le.xpos.begin(), le.xpos.end(), &px[np]);
+    std::copy(le.ypos.begin(), le.ypos.end(), &py[np]);
+    np += le.xpos.size();
   }
 
   if (!getStaticPlot()->GeoToMap(numPos, px, py)) {
      METLIBS_LOG_INFO("getPoints error");
-     return false;
+     return;
   }
 
-  posArea= getStaticPlot()->getMapArea();
-
-  float xmin,xmax,ymin,ymax,dmax,dx,dy;
-  int n1,n2, numLines= locinfo.size();
-
-  for (int l=0; l<numLines; l++) {
-    n1= locinfo[l].beginpos;
-    n2= locinfo[l].endpos;
-    xmin= xmax= px[n1];
-    ymin= ymax= py[n1];
-    dmax= 0.0f;
-    for (int n=n1+1; n<n2; n++) {
-      dx= px[n-1]-px[n];
-      dy= py[n-1]-py[n];
-      if (dmax<dx*dx+dy*dy) dmax=dx*dx+dy*dy;
-      if      (xmin>px[n]) xmin= px[n];
-      else if (xmax<px[n]) xmax= px[n];
-      if      (ymin>py[n]) ymin= py[n];
-      else if (ymax<py[n]) ymax= py[n];
+  for (auto& li : locinfo) {
+    li.xmin = li.xmax = px[li.beginpos];
+    li.ymin = li.ymax = py[li.beginpos];
+    li.dmax = 0.0f;
+    for (int n = li.beginpos + 1; n < li.endpos; n++) {
+      miutil::maximize(li.dmax, miutil::absval2(px[n - 1] - px[n], py[n - 1] - py[n]));
+      miutil::minimaximize(li.xmin, li.xmax, px[n]);
+      miutil::minimaximize(li.ymin, li.ymax, py[n]);
     }
-    locinfo[l].xmin= xmin;
-    locinfo[l].xmax= xmax;
-    locinfo[l].ymin= ymin;
-    locinfo[l].ymax= ymax;
-    locinfo[l].dmax= sqrtf(dmax);
+    li.dmax = std::sqrt(li.dmax);
   }
-
-  return true;
 }
 
+std::string LocationPlot::getEnabledStateKey() const
+{
+  return "locationplot-" + getName();
+}
 
 std::string LocationPlot::find(int x, int y)
 {
@@ -236,8 +205,9 @@ std::string LocationPlot::find(int x, int y)
 	for (int n=n1; n<n2; n++) {
 	  dx= px[n]-pos.x();
 	  dy= py[n]-pos.y();
-	  if (dmin2>dx*dx+dy*dy) {
-	    dmin2= dx*dx+dy*dy;
+          float d2 = miutil::absval2(dx, dy);
+          if (dmin2 > d2) {
+            dmin2 = d2;
 	    lmin= l;
 	  }
 	}
@@ -250,8 +220,9 @@ std::string LocationPlot::find(int x, int y)
 	  for (int j=0; j<ndiv; j++) {
 	    dx= px[n-1]+sx*float(j)-pos.x();
 	    dy= py[n-1]+sy*float(j)-pos.y();
-	    if (dmin2>dx*dx+dy*dy) {
-	      dmin2= dx*dx+dy*dy;
+            float d2 = miutil::absval2(dx, dy);
+            if (dmin2 > d2) {
+              dmin2 = d2;
 	      lmin= l;
 	    }
 	  }
@@ -270,16 +241,11 @@ std::string LocationPlot::find(int x, int y)
 void LocationPlot::plot(DiGLPainter* gl, PlotOrder zorder)
 {
   METLIBS_LOG_SCOPE();
-  if (zorder != LINES || !isEnabled())
+  if (zorder != PO_LINES || !isEnabled())
     return;
 
   if (numPos<1)
     return;
-
-  if (posArea.P()!=getStaticPlot()->getMapArea().P()) {
-    if (!changeProjection())
-      return;
-  }
 
   const Colour lc(locdata.colour);
   const Colour& c1 = getStaticPlot()->notBackgroundColour(lc);
@@ -320,13 +286,11 @@ void LocationPlot::drawLineOrPoint(DiGLPainter* gl, int l)
       gl->Vertex2f(px[n],py[n]);
     gl->End();
   } else {
-    const float size = getStaticPlot()->getPlotSize().width() * 0.004;
-    gl->drawCross(px[n1],py[n1], size);
+    gl->drawCross(px[n1], py[n1], sizeOfCross_);
   }
 }
 
-
-void LocationPlot::getAnnotation(std::string &str, Colour &col)
+void LocationPlot::getAnnotation(std::string &str, Colour &col) const
 {
   if (visible) {
     str = locdata.annotation;

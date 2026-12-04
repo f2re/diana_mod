@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,42 +29,43 @@
 #ifndef _editdialog_h
 #define _editdialog_h
 
+#include "diColour.h"
+#include "diEditSpec.h"
+#include "diEditTypes.h"
+#include "diTimeTypes.h"
 
 #include <QDialog>
 #include <qpixmap.h>
 
-#include <diCommonTypes.h>
-#include <diEditSpec.h>
-
 #include <vector>
 
+class QAction;
+class QButtonGroup;
+class QCheckBox;
 class QComboBox;
+class QLabel;
 class QListWidget;
 class QListWidgetItem;
-class QLabel;
-class QSlider;
-class ToggleButton;
-class QButtonGroup;
+class QMessageBox;
 class QPushButton;
 class QRadioButton;
+class QSlider;
 class QTabWidget;
-class EditNewDialog;
-class EditComment;
-class QMessageBox;
-class QCheckBox;
-class QAction;
 
 class Controller;
+class EditComment;
 class EditManager;
+class EditNewDialog;
 class ObjectManager;
-
+class ToggleButton;
 
 /**
    \brief Dialogue for editing fields and weather objects and for combining
 */
 class EditDialog: public QDialog
 {
-    Q_OBJECT
+  Q_OBJECT
+
 private:
     enum { prodb = 0, saveb=  1, sendb=  2 };
 
@@ -88,16 +87,18 @@ protected:
   void closeEvent( QCloseEvent* );
 
 private:
-  void ConstructorCernel( const EditDialogInfo mdi );
-
   void FieldTab();
   void FrontTab();
   void CombineTab();
   void CombineEditMethods();
   void ListWidgetData( QListWidget* list, int mindex, int index);
   void ComboBoxData( QComboBox* box, int mindex);
-  bool saveEverything(bool send, bool approved);
+  void saveEverything(bool send, bool approved);
   void updateLabels();
+
+  void getFieldClassSpecs();
+
+  void emitTimes(const plottimes_t& times);
 
 private slots:
   // Field slots
@@ -105,7 +106,6 @@ private slots:
   void FieldEditMethods( QListWidgetItem * );
   void fieldEllipseChanged( int index );
   void fieldEllipseShape();
-  void undoFieldsEnable();
   void undoFieldsDisable();
   void undofield();
   void redofield();
@@ -116,7 +116,6 @@ private slots:
   void FrontTabBox( int index );
   void undofront();
   void redofront();
-  void undoFrontsEnable();
   void undoFrontsDisable();
   void autoJoinToggled(bool on);
   void FrontEditDoubleClicked();
@@ -142,6 +141,9 @@ private slots:
   void EditNewCancel();
 
 public Q_SLOTS:
+  void undoFieldsEnable();
+  void undoFrontsEnable();
+
   ///undo fields or objects depending on mode
   void undoEdit();
   ///redo fields or objects depending on mode
@@ -157,17 +159,15 @@ Q_SIGNALS:
   /// apply edit commands
   void editApply();
  /// send plot-commands
-  void Apply(const std::vector<std::string>& s, bool);
+  void Apply(const PlotCommand_cpv& s, bool);
   /// show documentation
   void showsource(const std::string, const std::string="");
   /// emit edit times
-  void emitTimes(const std::string&, const std::vector<miutil::miTime>&);
+  void sendTimes(const std::string& datatype, const plottimes_t& times, bool use);
   /// update field dialog
   void emitFieldEditUpdate(std::string);
   /// editing on or off
   void editMode(bool);
-  /// resize main window
-  void emitResize(int, int);
 
 private:
   Controller*    m_ctrl;
@@ -253,8 +253,6 @@ private:
   bool getText(std::string &, Colour::ColourInfo &);
   bool getEditText(std::vector<std::string> &);
   bool getComplexText(std::vector<std::string> &, std::vector<std::string> &);
-  bool getComplexColoredText(std::vector<std::string>&, std::vector<std::string>&, Colour::ColourInfo &);
-
 
   QString TABNAME_FIELD;
   QString TABNAME_OBJECTS;

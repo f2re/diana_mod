@@ -1,7 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  Copyright (C) 2006-2015 met.no
+  Copyright (C) 2006-2022 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -26,52 +26,81 @@
   along with Diana; if not, write to the Free Software
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
-//#define DEBUGPRINT
-
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include "diWeatherObjects.h"
-#include "diDrawingTypes.h"
+
 #include "diWeatherFront.h"
 #include "diWeatherSymbol.h"
 #include "diWeatherArea.h"
 #include "diShapeObject.h"
+#include "diLabelPlotCommand.h"
 #include "diUtilities.h"
+
+#include "util/charsets.h"
+#include "util/string_util.h"
+#include "util/time_util.h"
 
 #include <puTools/miStringFunctions.h>
 
 #include <fstream>
 #include <iomanip>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.WeatherObjects"
 #include <miLogger/miLogging.h>
 
 using namespace::miutil;
-using namespace std;
 
-//static
-const miTime WeatherObjects::ztime = miTime(1970,1,1,0,0,0);
+namespace {
+const std::string ObjectTypeNames[] = {"edittool", "front", "symbol", "area", "anno"};
 
-/*********************************************/
+const Area& geoArea()
+{
+  static const Area ga(Projection::geographic(), Rectangle());
+  return ga;
+}
+
+bool convertProjection(const Projection& from, const Projection& to, int n, float* x, float* y)
+{
+  if (from == to)
+    return true;
+  else if (from == geoArea().P())
+    return to.convertFromGeographic(n, x, y);
+  else if (to == geoArea().P())
+    return from.convertToGeographic(n, x, y);
+  else
+    return to.convertPoints(from, n, x, y);
+}
+
+} // namespace
 
 WeatherObjects::WeatherObjects()
-: xcopy(0), ycopy(0)
+    : xcopy(0)
+    , ycopy(0)
+    , enabled(true)
 {
   METLIBS_LOG_SCOPE();
 
-  //zero time = 00:00:00 UTC Jan 1 1970
-  itsTime=ztime;
+  itsArea = geoArea();
 
-  // correct spec. when making Projection for long/lat coordinates
-  geoArea.setP(Projection::geographic());
-
-  useobject.clear();
   //use all objects if nothing else specified
-  for (int i=0; i<numObjectTypes; i++)
-    useobject[ObjectTypeNames[i]]= true;
-  enabled=true;
+  for (const std::string& otn : ObjectTypeNames)
+    useobject[otn] = true;
+}
+
+WeatherObjects::~WeatherObjects()
+{
+}
+
+// static
+const Area& WeatherObjects::getGeoArea()
+{
+  return geoArea();
+}
+
+const miutil::miTime& WeatherObjects::getTime() const
+{
+  return itsTime;
 }
 
 /*********************************************/
@@ -90,41 +119,55 @@ void WeatherObjects::clear()
 
 /*********************************************/
 
-bool WeatherObjects::empty()
+bool WeatherObjects::empty() const
 {
   return (objects.empty() && itsLabels.empty());
 }
 
 /*********************************************/
 
-void WeatherObjects::plot(DiGLPainter* gl, Plot::PlotOrder porder)
+void WeatherObjects::plot(DiGLPainter* gl, PlotOrder porder)
 {
   METLIBS_LOG_SCOPE();
 
-  if (!enabled || ( porder != Plot::LINES && porder != Plot::OVERLAY) )
+  if (!enabled || (porder != PO_LINES && porder != PO_OVERLAY) || empty())
     return;
 
-  const int n = objects.size();
-  const int NORDER = 7;
-  const objectType order[NORDER] = {
-    wArea, wFront, wSymbol, wText, Border, RegionName, ShapeXXX
-  };
+  if (mapArea.P() != itsArea.P()) {
+    switchProjection(mapArea);
+  }
 
-  for (int o=0; o<NORDER; ++o) {
-    for (int i=0; i<n; i++){
-      if (objects[i]->objectIs(order[o]))
-        objects[i]->plot(gl, porder);
+  const objectType order[] = {wArea, wFront, wSymbol, wText, Border, RegionName, ShapeXXX};
+  for (int ord : order) {
+    for (ObjectPlot* op : objects) {
+      if (op->objectIs(ord))
+        op->plot(gl, porder);
     }
   }
 }
 
 /*********************************************/
 
-bool WeatherObjects::changeProjection(const Area& newArea)
+void WeatherObjects::changeProjection(const Area& newArea, const Rectangle& /*plotSize*/)
+{
+  mapArea = newArea;
+}
+
+bool WeatherObjects::convertFromProjection(const Area& pointProjection, int n, float* x, float* y)
+{
+  return convertProjection(pointProjection.P(), itsArea.P(), n, x, y);
+}
+
+bool WeatherObjects::convertToProjection(const Area& pointProjection, int n, float* x, float* y)
+{
+  return convertProjection(itsArea.P(), pointProjection.P(), n, x, y);
+}
+
+bool WeatherObjects::switchProjection(const Area& newArea)
 {
   METLIBS_LOG_SCOPE("Change projection from " << itsArea <<" to " << newArea);
 
-  if (itsArea.P() == newArea.P())
+  if (itsArea.P() == newArea.P() || !newArea.P().isDefined())
     return false;
 
   if (empty()) {
@@ -132,61 +175,41 @@ bool WeatherObjects::changeProjection(const Area& newArea)
     return false;
   }
 
-  const int obsize = objects.size();
-
   //npos = number of points to be transformed = all object points
   //plus one copy point(xcopy,ycopy)
   int npos = 1;
-  for (int i=0; i<obsize; i++)
-    npos += objects[i]->getXYZsize();
+  for (ObjectPlot* op : objects)
+    npos += op->getXYZsize();
 
-  float *xpos = new float[npos];
-  float *ypos = new float[npos];
-  int n= 0;
+  std::unique_ptr<float[]> xpos(new float[npos]);
+  std::unique_ptr<float[]> ypos(new float[npos]);
 
-  for (int i=0; i<obsize; i++){
-    const int m= objects[i]->getXYZsize();
+  int n = 0;
+  for (ObjectPlot* op : objects) {
+    const int m = op->getXYZsize();
     for (int j=0; j<m; ++j) {
-      const XY& xy = objects[i]->getXY(j);
-      xpos[n]= xy.x();
-      ypos[n]= xy.y();
+      op->getXY(j).unpack(xpos[n], ypos[n]);
       n++;
     }
   }
-
   xpos[n]=xcopy;
   ypos[n]=ycopy;
 
-  bool converted;
-  if (itsArea.P() == geoArea.P()) {
-    converted = (newArea.P().convertFromGeographic(npos,xpos,ypos) == 0);
-  } else if (newArea.P() == geoArea.P()) {
-    converted = (itsArea.P().convertToGeographic(npos,xpos,ypos) == 0);
-  } else {
-    converted = gc.getPoints(itsArea.P(),newArea.P(),npos,xpos,ypos);
-  }
-
-  if (!converted) {
+  if (!convertToProjection(newArea, npos, xpos.get(), ypos.get())) {
     METLIBS_LOG_ERROR("coordinate conversion error");
-    delete[] xpos;
-    delete[] ypos;
     return false;
   }
 
   xcopy=xpos[n];
   ycopy=ypos[n];
-
   n= 0;
-  for (int i=0; i<obsize; i++){
-    const int m= objects[i]->getXYZsize();
-    const vector<float> x(&xpos[n], &xpos[n+m]);
-    const vector<float> y(&ypos[n], &ypos[n+m]);
-    objects[i]->setXY(x,y);
+  for (ObjectPlot* op : objects) {
+    const int m = op->getXYZsize();
+    const std::vector<float> x(&xpos[n], &xpos[n + m]);
+    const std::vector<float> y(&ypos[n], &ypos[n + m]);
+    op->setXY(x, y);
     n += m;
   }
-
-  delete[] xpos;
-  delete[] ypos;
 
   itsArea= newArea;
 
@@ -201,38 +224,35 @@ bool WeatherObjects::changeProjection(const Area& newArea)
 void WeatherObjects::updateObjects()
 {
   METLIBS_LOG_SCOPE();
-
-  const int obsize = objects.size();
-  for (int i=0; i<obsize; i++)
-    objects[i]->updateBoundBox();
+  for (ObjectPlot* op : objects)
+    op->updateBoundBox();
 }
 
 
 /*********************************************/
 
-bool WeatherObjects::readEditDrawFile(const std::string& fn, const Area& newArea)
+bool WeatherObjects::readEditDrawFile(const std::string& fn)
 {
   METLIBS_LOG_SCOPE("filename" << fn);
 
   //if *.shp read shapefile
   if (diutil::endswith(fn, ".shp")) {
-    if (newArea.P()!=itsArea.P()){
-      changeProjection(newArea);
-    }
-    changeProjection(geoArea);
+    // shape file expected to be in geographical projection; convert all other objects to this projection
+    // such that all objects have the same projection after adding the shape file
+    switchProjection(geoArea());
 
     METLIBS_LOG_INFO("This is a shapefile");
-    ShapeObject * shape = new ShapeObject();
-    addObject(shape);
-    shape->read(fn);
-
-    changeProjection(newArea);
+    std::unique_ptr<ShapeObject> shape(new ShapeObject());
+    shape->read(fn); // FIXME ShapeObject::read automatically reprojects to map projection
+    addObject(shape.release());
 
     return true;
   }
 
+  diutil::CharsetConverter_p converter = diutil::findConverter( diutil::CHARSET_READ(), diutil::CHARSET_INTERNAL());
+
   // open filestream
-  ifstream file(fn.c_str());
+  std::ifstream file(fn.c_str());
   if (!file){
     METLIBS_LOG_ERROR("ERROR OPEN (READ) '" << fn << "'");
     return false;
@@ -245,6 +265,7 @@ bool WeatherObjects::readEditDrawFile(const std::string& fn, const Area& newArea
   // read the first line check if it contains "date"
   std::string str;
   getline(file, str);
+  str = converter->convert(str);
   //METLIBS_LOG_DEBUG("The first line read is " << str);
   const std::vector<std::string> stokens = miutil::split(str, 0, "=");
   std::string value,key;
@@ -264,95 +285,84 @@ bool WeatherObjects::readEditDrawFile(const std::string& fn, const Area& newArea
   while (getline(file,str) && !file.eof()){
     if (str.empty() || str[0]=='#')
       continue;
+    str = converter->convert(str);
 
     // The font Helvetica is not supported if X-fonts are not enabled, use BITMAPFONT defined in setup
     if (miutil::contains(str, "Helvetica")) {
-      miutil::replace(str, "Helvetica","BITMAPFONT");
+      miutil::replace(str, "Helvetica", diutil::BITMAPFONT);
     }
     // check if this is a LABEL string
     if (diutil::startswith(str, "LABEL")) {
-      if (useobject["anno"])
-        itsOldLabels.push_back(str);
+      if (useobject["anno"]) {
+        itsOldLabels.push_back(LabelPlotCommand::fromString(str.substr(5)));
+      }
     } else {
       fileString += str;
     }
   }
   file.close();
-  return readEditDrawString(fileString, newArea);
+  return readEditDrawString(fileString);
 }
 
-bool WeatherObjects::readEditDrawString(const std::string& inputString,
-    const Area& newArea, bool replace)
+bool WeatherObjects::readEditDrawString(const std::string& inputString, bool replace)
 {
   METLIBS_LOG_SCOPE(LOGVAL(inputString));
-
-  std::string key,value,objectString;
 
   // nb ! if useobject not true for an objecttype, no objects used(read) for
   // this object type. Useobject is set in WeatherObjects constructor and
   // also in DisplayObjects::define and in EditManager::startEdit
 
   // first convert existing objects to geographic coordinates
-  if (newArea.P()!=itsArea.P()){
-    changeProjection(newArea);
-  }
-  changeProjection(geoArea);
-
+  switchProjection(geoArea());
 
   //split inputString into one string for each object
-  vector <std::string> objectStrings = miutil::split(inputString, 0, "!");
-
-  for (unsigned int i = 0;i<objectStrings.size();i++){
+  const std::vector<std::string> objectStrings = miutil::split(inputString, 0, "!");
+  for (const std::string& objstr : objectStrings) {
     //split objectString and check which type of new
     //object should be created from first keyword and value
-    vector <std::string> tokens = miutil::split(objectStrings[i], 0, ";");
-    vector <std::string> stokens = miutil::split(tokens[0], 0, "=");
-    if ( stokens.size()==2) {
-      key = miutil::to_lower(stokens[0]);
-      value = stokens[1];
-    } else {
-      METLIBS_LOG_WARN("WeatherObjects::readEditDrawString - Warning !");
-      METLIBS_LOG_ERROR("Error in objectString " << objectStrings[i]);
+    const std::vector<std::string> tokens = miutil::split(objstr, 0, ";");
+    const std::vector<std::string> stokens = miutil::split(tokens[0], 0, "="); // never empty
+    if (stokens.size() != 2) {
+      METLIBS_LOG_ERROR("Error in objectString '" << objstr << "'");
       continue;
     }
+    const std::string key = miutil::to_lower(stokens[0]);
+    const std::string& value = stokens[1];
     if (key == "date"){
-      //METLIBS_LOG_DEBUG("date of object file = " << timeFromString(value));
     } else if (key == "object"){
-      ObjectPlot * tObject;
+      std::unique_ptr<ObjectPlot> tObject;
       if (value == "Front") {
         if (useobject["front"])
-          tObject = new WeatherFront();
+          tObject.reset(new WeatherFront());
         else
           continue;
       } else if (value == "Symbol") {
         if (useobject["symbol"])
-          tObject = new WeatherSymbol();
+          tObject.reset(new WeatherSymbol());
         else
           continue;
       } else if (value == "Area") {
         if (useobject["area"])
-          tObject = new WeatherArea();
+          tObject.reset(new WeatherArea());
         else
           continue;
       } else if (value == "Border")
-        tObject = new AreaBorder();
+        tObject.reset(new AreaBorder());
       else if (value == "RegionName")
-        tObject = new WeatherSymbol("",RegionName);
+        tObject.reset(new WeatherSymbol("", RegionName));
       else {
         METLIBS_LOG_ERROR("Unknown object: '" << value << "'");
         continue;
       }
-      if (tObject->readObjectString(objectStrings[i]))
-        //add a new object
-        addObject(tObject,replace);
-      else
-        delete tObject;
+      if (tObject->readObjectString(objstr))
+        addObject(tObject.release(), replace);
     } else {
-      METLIBS_LOG_ERROR("Error! Object key '" << key << "'not found !");
+      METLIBS_LOG_ERROR("Object key '" << key << "'not found !");
     }
   }
 
-  changeProjection(newArea);
+  switchProjection(mapArea);
+
   return true;
 }
 
@@ -364,19 +374,18 @@ std::string WeatherObjects::writeEditDrawString(const miTime& t)
     return std::string();
 
   const Area oldarea = itsArea;
-  changeProjection(geoArea);
+  switchProjection(geoArea());
 
-  ostringstream ostr;
-  ostr << "Date=" << stringFromTime(t, true) << ';' << endl << endl;
+  std::ostringstream ostr;
+  ostr << "Date=" << miutil::stringFromTime(t, true) << ';' << std::endl << std::endl;
 
-  for (vector <ObjectPlot*>::iterator p = objects.begin(); p!=objects.end(); ++p)
+  for (std::vector<ObjectPlot*>::iterator p = objects.begin(); p != objects.end(); ++p)
     ostr << (*p)->writeObjectString();
 
-  changeProjection(oldarea);
+  switchProjection(oldarea);
 
-  const int n = itsLabels.size();
-  for (int i=0; i<n; i++)
-    ostr << itsLabels[i] << "\n";
+  for (PlotCommand_cp pc : itsLabels)
+    ostr << pc->toString() << "\n";
   return ostr.str();
 }
 
@@ -400,7 +409,7 @@ bool WeatherObjects::readEditCommentFile(const std::string fn)
 
   file.close();
 
-  itsOldComments += fileString;
+  itsOldComments += miutil::from_latin1_to_utf8(fileString);
 
   METLIBS_LOG_DEBUG("itsOldComments" << itsOldComments);
 
@@ -422,14 +431,14 @@ std::string WeatherObjects::readComments()
  *  Methods for reading and writing labels *******
  *************************************************/
 
-vector <string> WeatherObjects::getObjectLabels()
+const PlotCommand_cpv& WeatherObjects::getObjectLabels()
 {
   METLIBS_LOG_SCOPE();
   //oldLabels from object file
   return itsOldLabels;
 }
 
-vector<string> WeatherObjects::getEditLabels()
+const PlotCommand_cpv& WeatherObjects::getEditLabels()
 {
   METLIBS_LOG_SCOPE();
   //new edited labels
@@ -440,7 +449,7 @@ vector<string> WeatherObjects::getEditLabels()
  *  Methods for reading and writing areaBorders  *
  *************************************************/
 
-bool WeatherObjects::readAreaBorders(const std::string fn, const Area& newArea)
+bool WeatherObjects::readAreaBorders(const std::string& fn)
 {
   METLIBS_LOG_SCOPE("filename = " << fn);
 
@@ -457,7 +466,7 @@ bool WeatherObjects::readAreaBorders(const std::string fn, const Area& newArea)
 
   file.close();
 
-  return readEditDrawString(fileString,newArea);
+  return readEditDrawString(miutil::from_latin1_to_utf8(fileString));
 }
 
 
@@ -474,17 +483,19 @@ bool WeatherObjects::writeAreaBorders(const std::string& fn)
   }
 
   const Area oldarea = itsArea;
-  changeProjection(geoArea);
+  switchProjection(geoArea());
 
-  for (vector <ObjectPlot*>::iterator p = objects.begin(); p!=objects.end(); ++p) {
+  diutil::CharsetConverter_p converter = diutil::findConverter(diutil::CHARSET_INTERNAL(), diutil::ISO_8859_1);
+
+  for (std::vector<ObjectPlot*>::iterator p = objects.begin(); p != objects.end(); ++p) {
     ObjectPlot* pobject = *p;
     if (pobject->objectIs(Border))
-      file << pobject->writeObjectString();
+      file << converter->convert(pobject->writeObjectString());
   }
 
   file.close();
 
-  changeProjection(oldarea);
+  switchProjection(oldarea);
   return true;
 }
 
@@ -508,19 +519,16 @@ void WeatherObjects::addObject(ObjectPlot* object, bool replace)
   if (!object)
     return;
 
-  if (replace) { // remove old object
-    std::vector<ObjectPlot*>::iterator p = objects.begin();
-    while (p!=objects.end() && (*p)->getName() != object->getName())
-      p++;
-    if (p!=objects.end())
-      objects.erase(p);
+  if (replace) {
+    // remove old object
+    objects.erase(std::remove_if(objects.begin(), objects.end(), [&](ObjectPlot* op) { return op->getName() == object->getName(); }), objects.end());
   }
 
   objects.push_back(object);
   object->setRegion(prefix);
 }
 
-vector<ObjectPlot*>::iterator WeatherObjects::removeObject(vector<ObjectPlot*>::iterator p)
+std::vector<ObjectPlot*>::iterator WeatherObjects::removeObject(std::vector<ObjectPlot*>::iterator p)
 {
   return objects.erase(p);
 }
@@ -528,65 +536,27 @@ vector<ObjectPlot*>::iterator WeatherObjects::removeObject(vector<ObjectPlot*>::
 /*********************************************/
 
 // static
-std::string WeatherObjects::stringFromTime(const miTime& t, bool addMinutes)
+std::map<std::string, bool> WeatherObjects::decodeTypeString(const std::vector<std::string>& types)
 {
-  int yyyy= t.year();
-  int mm  = t.month();
-  int dd  = t.day();
-  int hh  = t.hour();
-  int mn  = t.min();
-
-  ostringstream ostr;
-  ostr << setw(4) << setfill('0') << yyyy
-       << setw(2) << setfill('0') << mm
-       << setw(2) << setfill('0') << dd
-       << setw(2) << setfill('0') << hh;
-  if (addMinutes)
-    ostr << setw(2) << setfill('0') << mn;
-
-  return ostr.str();
-}
-
-/*********************************************/
-
-// static
-miTime WeatherObjects::timeFromString(const std::string& timeString)
-{
-  if (timeString.length()<10)
-    return ztime;
-  //get time from a string with yyyymmddhhmm
-  int year= atoi(timeString.substr(0,4).c_str());
-  int mon=  atoi(timeString.substr(4,2).c_str());
-  int day=  atoi(timeString.substr(6,2).c_str());
-  int hour= atoi(timeString.substr(8,2).c_str());
-  int min= 0;
-  if (timeString.length() >= 12)
-    min= atoi(timeString.substr(10,2).c_str());
-  if (year<0 || mon <0 || day<0 || hour<0 || min < 0)
-    return ztime;
-  return miTime(year,mon,day,hour,min,0);
-}
-
-/*********************************************/
-
-// static
-map<std::string,bool> WeatherObjects::decodeTypeString(const std::string& token)
-{
-  map<std::string,bool> use;
-  for (int i=0; i<numObjectTypes; i++)
-    use[ObjectTypeNames[i]]= false;
+  std::map<std::string, bool> use;
+  for (const std::string& otn : ObjectTypeNames)
+    use[otn] = false;
   //types of objects to plot
-  vector<std::string> stokens = miutil::split(token.substr(6,token.size()-6), 0, ",");
-  int m= stokens.size();
-  for (int j=0; j<m; j++){
-    if (stokens[j] == "all"){
-      for (int k=0; k<numObjectTypes; k++)
-        use[ObjectTypeNames[k]]= true;
+  for (const std::string& tok : types) {
+    if (tok == "all") {
+      for (const std::string& otn : ObjectTypeNames)
+        use[otn] = true;
       break;
     }
-    use[stokens[j]]= true;
+    use[tok] = true;
   }
   return use;
+}
+
+// static
+std::map<std::string, bool> WeatherObjects::decodeTypeString(const std::string& types)
+{
+  return decodeTypeString(miutil::split(types, ","));
 }
 
 void WeatherObjects::enable(bool b)
@@ -594,7 +564,7 @@ void WeatherObjects::enable(bool b)
   enabled = b;
 }
 
-bool WeatherObjects::isEnabled()
+bool WeatherObjects::isEnabled() const
 {
   return enabled;
 }

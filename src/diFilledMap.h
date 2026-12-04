@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2013 met.no
+ Copyright (C) 2006-2021 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,10 +29,12 @@
 #ifndef _diFilledMap_h
 #define _diFilledMap_h
 
+#include "diField/diProjection.h"
 #include "diGLPainter.h"
 
-#include <diField/diGridConverter.h>
 #include <vector>
+
+class Area;
 
 /**
    \brief Maps with filled land
@@ -44,7 +46,6 @@ class FilledMap {
 private:
   std::string filename; // name of map file
   long timestamp; // file's change-time
-  GridConverter gc;
 
   struct tile_group {
     int numtiles; // number of tiles in group
@@ -121,10 +122,8 @@ public:
    * @param bcolour, background color
    * @return successful plot
    */
-  bool plot(DiGLPainter* gl, const Area& area, const Rectangle& maprect,
-      double gcd, bool land, bool cont,
-      bool keepcont, DiGLPainter::GLushort linetype, float linewidth,
-      const unsigned char* lcolour, const unsigned char* fcolour, const unsigned char* bcolour);
+  bool plot(DiGLPainter* gl, const Area& area, const Rectangle& maprect, double gcd, bool land, bool cont, bool keepcont, DiGLPainter::GLushort linetype,
+            float linewidth, const Colour& lcolour, const Colour& fcolour, const Colour& bcolour);
 };
 
 #endif

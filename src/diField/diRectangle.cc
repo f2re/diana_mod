@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006 met.no
+ Copyright (C) 2006-2018 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -27,58 +27,47 @@
  Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include "diRectangle.h"
 
 #include <puTools/miString.h>
 #include <cmath>
 
-Rectangle::Rectangle() :
-  x1(0), y1(0), x2(0), y2(0), ex1(0), ey1(0), ex2(0), ey2(0)
+const float Rectangle::EQUAL_TOLERANCE = 1e-7;
+
+namespace {
+/// comparing floats
+bool AlmostEqual(float A, float B)
+{
+  return (fabs(A - B) < Rectangle::EQUAL_TOLERANCE);
+}
+} // namespace
+
+Rectangle::Rectangle()
+    : x1(0)
+    , y1(0)
+    , x2(0)
+    , y2(0)
 {
 }
 
-Rectangle::Rectangle(float _x1, float _y1, float _x2, float _y2) :
-  x1(_x1), y1(_y1), x2(_x2), y2(_y2), ex1(_x1), ey1(_y1), ex2(_x2), ey2(_y2)
+Rectangle::Rectangle(float _x1, float _y1, float _x2, float _y2)
+    : x1(_x1)
+    , y1(_y1)
+    , x2(_x2)
+    , y2(_y2)
 {
 }
 
-bool Rectangle::operator==(const Rectangle &rhs) const
+bool Rectangle::operator==(const Rectangle& rhs) const
 {
-  return (AlmostEqual(x1, rhs.x1) && AlmostEqual(x2, rhs.x2) &&
-      AlmostEqual(y1,rhs.y1) && AlmostEqual(y2, rhs.y2));
-}
-
-bool Rectangle::operator!=(const Rectangle &rhs) const
-{
-  return (!AlmostEqual(x1, rhs.x1) || !AlmostEqual(x2, rhs.x2) ||
-      !AlmostEqual(y1, rhs.y1) || !AlmostEqual(y2, rhs.y2));
+  return AlmostEqual(x1, rhs.x1) && AlmostEqual(x2, rhs.x2) && AlmostEqual(y1, rhs.y1) && AlmostEqual(y2, rhs.y2);
 }
 
 std::ostream& operator<<(std::ostream& output, const Rectangle& r)
 {
-  return output << "rectangle=" << r.x1 << ":" << r.x2 << ":" << r.y1 << ":"
-      << r.y2;
-}
-
-void Rectangle::setDefault()
-{
-  x1 = 0;
-  x2 = 1.63188;
-  y1 = 0;
-  y2 = 1.31772;
-}
-
-void Rectangle::setExtension(float extend)
-{
-  // may use extend<0 ...
-  ex1 = x1 - extend;
-  ey1 = y1 - extend;
-  ex2 = x2 + extend;
-  ey2 = y2 + extend;
+  return output << "rectangle=" << r.toString();
 }
 
 void Rectangle::putinside(float x, float y)
@@ -92,8 +81,7 @@ void Rectangle::putinside(float x, float y)
   y2 = y1 + ydiff;
 }
 
-// set rectangle from string (x1:y1:x2:y2)
-bool Rectangle::setRectangle(const std::string& rectangleString, bool fortranStyle)
+bool Rectangle::setRectangle(const std::string& rectangleString)
 {
   //If no string, set default rectangle
   if (rectangleString.empty()) {
@@ -106,59 +94,30 @@ bool Rectangle::setRectangle(const std::string& rectangleString, bool fortranSty
 
   const std::vector<std::string> token = miutil::split(rectangleString, ":");
 
-  if (token.size() != 2 && token.size() != 4)
-    return false;
-
   if (token.size() == 2) {
-    if (fortranStyle) {
-      x1 = 1.;
-      y1 = 1.;
-    } else {
-      x1 = 0.;
-      y1 = 0.;
-    }
+    x1 = 0.;
+    y1 = 0.;
     x2 = miutil::to_double(token[0]);
     y2 = miutil::to_double(token[1]);
-  } else {
+    return true;
+  } else if (token.size() == 4) {
     x1 = miutil::to_double(token[0]);
     x2 = miutil::to_double(token[1]);
     y1 = miutil::to_double(token[2]);
     y2 = miutil::to_double(token[3]);
+    return true;
+  } else {
+    return false;
   }
-
-  if (fortranStyle) {
-    x1 -= 1.;
-    x2 -= 1.;
-    y1 -= 1.;
-    y2 -= 1.;
-  }
-
-  return true;
 }
 
 // get string (x1:x2:y1:y2)
-std::string Rectangle::toString(bool fortranStyle) const
+std::string Rectangle::toString() const
 {
   return  miutil::from_number(x1, 5)
       + ":" + miutil::from_number(x2, 5)
       + ":" + miutil::from_number(y1, 5)
       + ":" + miutil::from_number(y2, 5);
-}
-
-// static
-bool Rectangle::AlmostEqual(float A, float B)
-{
-  const float absDiff = fabs(A - B);
-  if (absDiff < 0.0000001)
-    return true;
-
-#ifdef ABSOLUTE_VALUES_MIGHT_BE_NEGATIVE
-  const float absA = fabs(A), absB = fabs(B);
-  const float relativeError = absDiff / std::max(absB, absA);
-  return (relativeError <= -0.00001);
-#else
-  return false;
-#endif
 }
 
 bool Rectangle::intersects(const Rectangle& other) const

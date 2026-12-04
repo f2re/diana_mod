@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2018 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -31,25 +29,25 @@
 #ifndef _diEditManager_h
 #define _diEditManager_h
 
-#include <diCommonTypes.h>
-#include <diDrawingTypes.h>
-#include <diMapMode.h>
-#include <diObjectManager.h>
-#include "diPlot.h"
-#include <diFieldEdit.h>
-#include <diEditSpec.h>
+#include "diEditObjects.h"
+#include "diEditSpec.h"
+#include "diEditTypes.h"
 
-#include <diField/diGridConverter.h>
+#include <QString>
 
 #include <vector>
-#include <QString>
 
 class AnnotationPlot;
 class DiGLPainter;
-class PlotModule;
-class ObjectManager;
-class FieldPlotManager;
+class EditEvent;
+class EventResult;
 class Field;
+class FieldEdit;
+class FieldPlotManager;
+class ObjectManager;
+class PlotModule;
+
+struct ObsPositions;
 
 class QKeyEvent;
 class QMouseEvent;
@@ -72,10 +70,7 @@ private:
   std::vector<mapModeInfo> mapmodeinfo;
   mapMode mapmode;
   int editmode; // edit mode index
-  int edittool; // edit tools index
   bool editpause; //pause in editing.....
-
-  GridConverter gc;   // gridconverter class
 
   float first_x;
   float first_y;
@@ -88,7 +83,7 @@ private:
   int matrix_ny;
   double gridResolutionX;
   double gridResolutionY;
-  int *combinematrix;
+  std::unique_ptr<int[]> combinematrix;
   std::vector< std::vector<FieldEdit*> > combinefields;
   std::vector<EditObjects> combineobjects;
   int numregs;
@@ -98,9 +93,8 @@ private:
   bool hiddenCombineObjects;
   int  showRegion;
 
-  AnnotationPlot* apEditmessage; // special edit message (region shown,...)
+  std::unique_ptr<AnnotationPlot> apEditmessage; // special edit message (region shown,...)
 
-  bool inEdit;                      //! edit in progress
   bool producttimedefined;          //! producttime is set
   miutil::miTime producttime;       //! proper product time
 
@@ -118,21 +112,19 @@ private:
 
   void cleanCombineData(bool cleanData);
 
-  void findSavedProducts(std::vector<savedProduct>& prods,
-			 const std::string fileString,
-			 dataSource dsource, int element,
-			 int autoremove=-1);
+  void findSavedProducts(std::vector<savedProduct>& prods, const std::string fileString, bool localSource, int element);
 
   std::vector<std::string> findAcceptedCombine(int ibegin, int iend,
 				       const EditProduct& ep,
 				       const EditProductId& ei);
 
+  void plotSingleRegion(DiGLPainter* gl, PlotOrder zorder);
 
-  bool unsentProduct; // true if last saved product has not been sent !
-
-  void plotSingleRegion(DiGLPainter* gl, Plot::PlotOrder zorder);
-
+  /*! called from EditManager constructor. Defines edit tools used
+   *  for editing fields, and displaying and editing objects
+   */
   void initEditTools();
+
   void setMapmodeinfo();
 
   // fedit_mode types
@@ -148,8 +140,10 @@ public:
   EditManager(PlotModule*, ObjectManager*, FieldPlotManager*);
   ~EditManager();
 
-  bool isInEdit() const
-    { return inEdit; }
+  //! true if edit in progress
+  bool isInEdit() const { return getMapMode() != normal_mode; }
+  bool isObsEdit() const
+    { return isInEdit() && (getMapMode() == fedit_mode || getMapMode() == combine_mode); }
 
   /// parse EDIT section of setup file. (defines Edit products)
   bool parseSetup();
@@ -178,19 +172,18 @@ public:
   /// returns true if last saved product has not been sent !
   bool unsentEditChanges();
   /// save field and objects to file and/or database
-  bool writeEditProduct(QString&  message,
-			const bool wfield =true,
-			const bool wobjects =true,
-                        const bool send = false,
-			const bool isapproved = false);
+  void writeEditProduct(QString& message, const bool wfield = true, const bool wobjects = true, const bool send = false, const bool isapproved = false);
   /// returns the current product time
-  bool getProductTime(miutil::miTime& t);
+  bool getProductTime(miutil::miTime& t) const;
   /// returns the current product name
   std::string getProductName();
   /// save edited annotations in EditObjects
-  void saveProductLabels(std::vector <std::string> labels);
+  void saveProductLabels(const PlotCommand_cpv& labels);
   bool fileExists(const EditProduct& ep, const EditProductId& ci, const miutil::miTime& time, QString& message);
   bool makeNewFile(int fnum, bool local, QString& message);
+  /// remove old files
+  void removeEditFiles(const EditProduct& ep);
+  void removeFiles(const std::string& fileString, int autoremove);
   /// start editing product
   bool startEdit(const EditProduct& ep,
 		 const EditProductId& ei,
@@ -214,15 +207,17 @@ public:
 		   const std::string etool); // edittool
 
   /// get mapmode
-  mapMode getMapMode();
+  mapMode getMapMode() const
+    { return mapmode; }
+
   /// returns true if pause in editing
   bool getEditPause(){return editpause;}
   /// sets pause in editing on or off
   void setEditPause(bool on){editpause=on;}
   /// handle mouse event
-  void sendMouseEvent(QMouseEvent* me, EventResult& res);
+  bool sendMouseEvent(QMouseEvent* me, EventResult& res);
   /// handle keyboard event
-  void sendKeyboardEvent(QKeyEvent* me, EventResult& res);
+  bool sendKeyboardEvent(QKeyEvent* me, EventResult& res);
   /// notifies field edits about EditEvent
   bool notifyEditEvent(const EditEvent& ee);
   /// activated field edit index
@@ -230,13 +225,13 @@ public:
   /// returns current EditDialogInfo
   EditDialogInfo getEditDialogInfo();
   /// set plotting parameters for EditFields from inp
-  void prepareEditFields(const std::string& plotName, const std::vector<std::string>& inp);
+  void prepareEditFields(const PlotCommand_cpv& inp);
   /// gets area from field
   bool getFieldArea(Area& a);
   /// plot edit fields and objects (under=true->plot inactive fields/objects, over=true plot active fields/objects)
-  void plot(DiGLPainter* gl, Plot::PlotOrder zorder);
+  void plot(DiGLPainter* gl, PlotOrder zorder);
   /// show difference between observed mslp and edited mslp
-  bool obs_mslp(ObsPositions& obsPositions);
+  bool interpolateEditField(ObsPositions* obsPositions);
   /// shows all hidden edit objects
   bool showAllObjects();
   /// returns EditProducts defined in setup file
@@ -244,11 +239,13 @@ public:
   /// returns name of all EditProducts defined in setup file
   std::vector<std::string> getEditProductNames();
   /// returns a string with product id, name, time and object types
-  std::string savedProductString(savedProduct sp);
+  std::string savedProductString(const savedProduct &sp);
   /// get fieldEdit annotations
-  bool getAnnotations(std::vector<std::string>& anno);
+  void getDataAnnotations(std::vector<std::string>& anno) const;
   /// insert time in text string
-  const std::string insertTime(const std::string&, const miutil::miTime&);
+  PlotCommand_cp insertTime(PlotCommand_cp pc, const miutil::miTime&);
+
+  void getFieldPlotOptions(const std::string& name, PlotOptions& po);
 };
 
 #endif

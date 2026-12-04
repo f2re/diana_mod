@@ -29,10 +29,10 @@
 
 #include "VcrossQuickmenues.h"
 
-#include "diUtilities.h"
+#include "VcrossPlotCommand.h"
+#include "util/string_util.h"
 #include <puTools/miStringFunctions.h>
-//#include <boost/algorithm/string/case_conv.hpp>
-//#include <boost/algorithm/string/join.hpp>
+#include <sstream>
 
 #define MILOGGER_CATEGORY "diana.VcrossQuickmenues"
 #include <miLogger/miLogging.h>
@@ -79,55 +79,50 @@ VcrossQuickmenues::~VcrossQuickmenues()
 }
 
 
-void VcrossQuickmenues::parse(const std::vector<std::string>& qm_lines)
+void VcrossQuickmenues::parse(const PlotCommand_cpv& qm_lines)
 {
   parse(mManager, qm_lines);
 }
 
 // static
-void VcrossQuickmenues::parse(QtManager_p manager, const std::vector<std::string>& qm_lines)
+bool VcrossQuickmenues::parse(QtManager_p manager, const PlotCommand_cpv& qm_lines)
 {
   METLIBS_LOG_SCOPE();
 
-  string_v vcross_data, vcross_options;
-  std::string name_cs_tg, lonlat_cs_tg;
+  std::vector<miutil::KeyValue_v> vcross_data, vcross_options;
+  QString name_cs_tg;
+  std::string lonlat_cs_tg;
   bool is_cs = false, is_tg = false, is_dyn = false;
 
-  for (string_v::const_iterator it = qm_lines.begin(); it != qm_lines.end(); ++it) { // copy because it has to be trimmed
-    const std::string line = miutil::trimmed(*it);
-    if (line.empty())
+  for (PlotCommand_cp pc : qm_lines) {
+    VcrossPlotCommand_cp cmd = std::dynamic_pointer_cast<const VcrossPlotCommand>(pc);
+    if (!cmd)
       continue;
 
-    const std::vector<std::string> split_eq = miutil::split(line, 1, "=", false);
-    if (split_eq.size() == 2) {
-      const std::string up0 = miutil::to_upper(split_eq[0]);
-
-      if (up0 == KEY_CROSSECTION || up0 == KEY_CROSSECTION_LONLAT) {
-        is_cs = true;
-        is_tg = false;
-      }
-      if (up0 == KEY_TIMEGRAPH || up0 == KEY_TIMEGRAPH_LONLAT) {
-        is_cs = false;
-        is_tg = true;
-      }
-      if (up0 == KEY_CROSSECTION || up0 == KEY_TIMEGRAPH) {
-        name_cs_tg = split_eq[1];
-        METLIBS_LOG_DEBUG(LOGVAL(name_cs_tg));
-        continue;
-      }
-      if (up0 == KEY_CROSSECTION_LONLAT || up0 == KEY_TIMEGRAPH_LONLAT) {
-        lonlat_cs_tg = split_eq[1];
-        is_dyn = true;
-        METLIBS_LOG_DEBUG(LOGVAL(lonlat_cs_tg));
-        continue;
-      }
+    if (cmd->type() == VcrossPlotCommand::CROSSECTION || cmd->type() == VcrossPlotCommand::CROSSECTION_LONLAT) {
+      is_cs = true;
+      is_tg = false;
     }
-    const std::string upline = miutil::to_upper(line);
-    if (diutil::startswith(upline, "VCROSS ")) {
-      vcross_data.push_back(line);
+    if (cmd->type() == VcrossPlotCommand::TIMEGRAPH || cmd->type() == VcrossPlotCommand::TIMEGRAPH_LONLAT) {
+      is_cs = false;
+      is_tg = true;
+    }
+    if (cmd->type() == VcrossPlotCommand::CROSSECTION || cmd->type() == VcrossPlotCommand::TIMEGRAPH) {
+      name_cs_tg = QString::fromStdString(cmd->get(0).value());
+      METLIBS_LOG_DEBUG(LOGVAL(name_cs_tg.toStdString()));
+      continue;
+    }
+    if (cmd->type() == VcrossPlotCommand::CROSSECTION_LONLAT || cmd->type() == VcrossPlotCommand::TIMEGRAPH_LONLAT) {
+      lonlat_cs_tg = cmd->get(0).value();
+      is_dyn = true;
+      METLIBS_LOG_DEBUG(LOGVAL(lonlat_cs_tg));
+      continue;
+    }
+    if (cmd->type() == VcrossPlotCommand::FIELD) {
+      vcross_data.push_back(cmd->all());
     } else {
       // assume setup options
-      vcross_options.push_back(line);
+      vcross_options.push_back(cmd->all());
     }
   }
 
@@ -138,12 +133,10 @@ void VcrossQuickmenues::parse(QtManager_p manager, const std::vector<std::string
   METLIBS_LOG_DEBUG(LOGVAL(is_cs) << LOGVAL(is_tg));
   if (is_cs || is_tg) {
     manager->switchTimeGraph(is_tg);
-    if (!is_dyn) {
-      const int idx = manager->findCrossectionIndex(QString::fromStdString(name_cs_tg));
-      manager->setCrossectionIndex(idx);
-    } else {
+    if (is_dyn) {
       // dynamic cs / timegraph
-      const std::string label = name_cs_tg.empty() ? std::string("dyn_qm") : name_cs_tg;
+      if (name_cs_tg.isEmpty())
+        name_cs_tg = "dyn_qm";
       LonLat_v points;
       const std::vector<std::string> split_ll = miutil::split(lonlat_cs_tg, " ");
       points.reserve(split_ll.size());
@@ -157,58 +150,70 @@ void VcrossQuickmenues::parse(QtManager_p manager, const std::vector<std::string
         }
       }
       if ((is_cs && points.size() >= 2) || (is_tg && points.size() == 1))
-        manager->addDynamicCrossection(QString::fromStdString(label), points);
+        manager->addDynamicCrossection(name_cs_tg, points);
     }
+    const int idx = manager->findCrossectionIndex(name_cs_tg);
+    manager->setCrossectionIndex(idx);
   }
   manager->fieldChangeDone();
+  manager->updateOptions();
+  return manager->hasValidCsIndex();
 }
 
 
-std::vector<std::string> VcrossQuickmenues::get() const
+PlotCommand_cpv VcrossQuickmenues::get() const
 {
   METLIBS_LOG_SCOPE();
 
-  string_v qm;
+  PlotCommand_cpv qm;
 
   const int n = mManager->getFieldCount();
   if (n > 0) {
-    qm.push_back("VCROSS");
+    qm.push_back(std::make_shared<VcrossPlotCommand>(VcrossPlotCommand::FIELD));
 
-    const string_v options = mManager->getOptions()->writeOptions();
-    qm.insert(qm.end(), options.begin(), options.end());
-
-    for (int i=0; i<n; ++i) {
-      std::ostringstream field;
-      field << "VCROSS model=" << mManager->getModelAt(i)
-            << " reftime=" << mManager->getReftimeAt(i).isoTime("T")
-            << " field=" << mManager->getFieldAt(i)
-            << " " << mManager->getOptionsAt(i);
-      qm.push_back(field.str());
+    const std::vector<miutil::KeyValue_v> options = mManager->getOptions()->writeOptions();
+    for (const miutil::KeyValue_v& o : options) {
+      VcrossPlotCommand_p cmd = std::make_shared<VcrossPlotCommand>(VcrossPlotCommand::OPTIONS);
+      cmd->add(o);
+      qm.push_back(cmd);
     }
 
+    for (int i=0; i<n; ++i) {
+      VcrossPlotCommand_p cmd = std::make_shared<VcrossPlotCommand>(VcrossPlotCommand::FIELD);
+      cmd->add("model", mManager->getModelAt(i));
+      cmd->add("reftime", mManager->getReftimeAt(i).isoTime("T"));
+      cmd->add("field", mManager->getFieldAt(i));
+      cmd->add(mManager->getOptionsAt(i));
+      qm.push_back(cmd);
+    }
+
+    const bool is_tg = mManager->isTimeGraph();
     const QString cs_label = mManager->getCrossectionLabel();
     if (!cs_label.isEmpty()) {
-      const std::string cs_tg = mManager->isTimeGraph()
-          ? KEY_TIMEGRAPH : KEY_CROSSECTION;
-      qm.push_back(cs_tg + std::string("=") + cs_label.toStdString());
+      VcrossPlotCommand_p cmd = std::make_shared<VcrossPlotCommand>
+          (is_tg ? VcrossPlotCommand::TIMEGRAPH : VcrossPlotCommand::CROSSECTION);
+      cmd->add(is_tg ? KEY_TIMEGRAPH : KEY_CROSSECTION, cs_label.toStdString());
+      qm.push_back(cmd);
 
       const LonLat_v points = mManager->getDynamicCrossectionPoints(cs_label);
       if (!points.empty()) {
+        VcrossPlotCommand_p cmd = std::make_shared<VcrossPlotCommand>
+            (is_tg ? VcrossPlotCommand::TIMEGRAPH_LONLAT : VcrossPlotCommand::CROSSECTION_LONLAT);
         std::ostringstream pstr;
-        pstr << (mManager->isTimeGraph() ? KEY_TIMEGRAPH_LONLAT : KEY_CROSSECTION_LONLAT)
-             << '=';
         for (LonLat_v::const_iterator it = points.begin(); it != points.end(); ++it)
           pstr << it->lonDeg() << ',' << it->latDeg() << ' ';
-        qm.push_back(pstr.str());
+        cmd->add(is_tg ? KEY_TIMEGRAPH_LONLAT : KEY_CROSSECTION_LONLAT, pstr.str());
+        qm.push_back(cmd);
       }
     }
 
     for (size_t i=0; i<mManager->getMarkerCount(); ++i) {
-      std::ostringstream marker;
-      marker << "VCROSS MARKER text=" << mManager->getMarkerText(i)
-             << " position=" << mManager->getMarkerPosition(i)
-             << " colour=" << mManager->getMarkerColour(i);
-      qm.push_back(marker.str());
+      VcrossPlotCommand_p cmd = std::make_shared<VcrossPlotCommand>(VcrossPlotCommand::FIELD);
+      cmd->add(miutil::KeyValue("MARKER"));
+      cmd->add("text", mManager->getMarkerText(i));
+      cmd->add(miutil::kv("position", mManager->getMarkerPosition(i)));
+      cmd->add("colour", mManager->getMarkerColour(i));
+      qm.push_back(cmd);
     }
   }
 
@@ -304,7 +309,7 @@ void VcrossQuickmenues::emitQmIfNotInGroup()
 
 void VcrossQuickmenues::emitQm()
 {
-  const string_v qm = get();
+  const PlotCommand_cpv qm = get();
   if (!qm.empty())
     Q_EMIT quickmenuUpdate(getQuickMenuTitle(), qm);
 }

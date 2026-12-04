@@ -1,7 +1,7 @@
 /*
  Diana - A Free Meteorological Visualisation Tool
 
- Copyright (C) 2006-2014 met.no
+ Copyright (C) 2006-2020 met.no
 
  Contact information:
  Norwegian Meteorological Institute
@@ -29,8 +29,13 @@
 #ifndef diAnnotationPlot_h
 #define diAnnotationPlot_h
 
-#include "diPlot.h"
-#include <puTools/miTime.h>
+#include "diPlotOptionsPlot.h"
+
+#include "diPlotCommand.h"
+#include "diTimeTypes.h"
+
+#include "diField/diRectangle.h"
+
 #include <vector>
 #include <map>
 
@@ -42,7 +47,8 @@ class LegendPlot;
 
  Includes: text, symbol, image, input, legend, arrow, box
  */
-class AnnotationPlot: public Plot {
+class AnnotationPlot : public PlotOptionsPlot
+{
 
   enum annoType {
     anno_data, anno_text,
@@ -62,7 +68,7 @@ class AnnotationPlot: public Plot {
     std::string eText;
     int eCharacter;
     std::string eFont;
-    std::string eFace;
+    diutil::FontFace eFace;
     std::string textcolour;
     std::string eImage;
     LegendPlot* classplot;
@@ -126,7 +132,7 @@ private:
   bool plotRequested;//annotations aligned rel. to frame (not window)
   bool nothingToDo;
   //
-  std::string labelstrings; //fixed part of okstrings
+  miutil::KeyValue_v labelstrings; //fixed part of okstrings
   std::string productname;
   bool editable;
 
@@ -141,20 +147,16 @@ private:
   float maxwid;
 
   bool useAnaTime;
-  std::vector<miutil::miTime> fieldAnaTime;
+  miutil::miTime fieldAnaTime;
   Colour currentColour;
 
-  //called from constructor
-  void init();
-  // insert time in text string
-  const std::string insertTime(const std::string&, const miutil::miTime&);
   // expand string-variables
   const std::vector<std::string> expanded(const std::vector<std::string>&);
   // decode string, put into elements
   void splitAnnotations();
   bool putElements();
   void addElement2Vector(std::vector<element>& v_e, const element& e, int index);
-  bool decodeElement(std::string elementstring, element& el);
+  bool decodeElement(const std::string &elementstring, element& el);
   //get size of annotation line
   void getAnnoSize(DiGLPainter* gl, std::vector<element>& annoEl, float& wid, float& hei,
       bool horizontal = true);
@@ -163,21 +165,27 @@ private:
       float annoHeight, bool horizontal = true);
   float plotArrow(DiGLPainter* gl, float x, float y, float l, bool feather = false);
   void plotBorders(DiGLPainter* gl);
-  std::vector<std::string> split(const std::string, const char, const char);
-  std::string writeElement(element& annoEl);
+  static std::vector<std::string> split(const std::string, const char, const char);
+  std::string writeElement(const element& annoEl);
 
 public:
   AnnotationPlot();
-  AnnotationPlot(const std::string&);
+  AnnotationPlot(const PlotCommand_cp&);
   ~AnnotationPlot();
+
+  // insert time in text string
+  static const std::string insertTime(const std::string&, const miutil::miTime&, std::string& lang);
+  static const std::string insertTime(const std::string&, const miutil::miTime&);
+
+  static const std::string NORWEGIAN;
+  static const std::string ENGLISH;
 
   void plot(DiGLPainter* gl, PlotOrder zorder);
 
   ///decode plot info strings
-  bool prepare(const std::string&);
+  bool prepare(const PlotCommand_cp&);
   ///set data annotations
-  bool setData(const std::vector<Annotation>& a,
-      const std::vector<miutil::miTime>& fieldAnalysisTime);
+  void setData(const std::vector<Annotation>& a, const plottimes_t& fieldAnalysisTime);
   void setfillcolour(const Colour& c);
   /// mark editable annotationPlot if x,y inside plot
   bool markAnnotationPlot(int, int);
@@ -199,7 +207,7 @@ public:
   /// put info from saved edit labels into new annotation
   void updateInputLabels(const AnnotationPlot * oldAnno, bool newProduct);
   /// return std::vector std::strings with edited annotation for product prodname
-  std::string writeAnnotation(std::string prodname);
+  PlotCommand_cp writeAnnotation(const std::string& prodname);
   void setProductName(std::string prodname)
   {
     productname = prodname;
@@ -209,7 +217,7 @@ public:
   //get annotations, change them somewhere else, and put them back
   std::vector<std::vector<std::string> > getAnnotationStrings();
   ///replace annotations
-  bool setAnnotationStrings(std::vector<std::vector<std::string> >& vstr);
+  void setAnnotationStrings(std::vector<std::vector<std::string> >& vstr);
 
   Rectangle getBoundingBox() const {return bbox;}
 };

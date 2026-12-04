@@ -1,9 +1,7 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
-  Copyright (C) 2006 met.no
+  Copyright (C) 2006-2020 met.no
 
   Contact information:
   Norwegian Meteorological Institute
@@ -29,9 +27,7 @@
   Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
+#include "diana_config.h"
 
 #include <QComboBox>
 #include <QListWidget>
@@ -45,28 +41,23 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
-#include <iostream>
-
 #include "qtUtility.h"
 #include "qtEditDefineField.h"
-#include "diController.h"
 #include "diEditManager.h"
 
 #define MILOGGER_CATEGORY "diana.EditDefineFieldDialog"
 #include <miLogger/miLogging.h>
 
-using namespace std;
 
 /*********************************************/
-EditDefineFieldDialog::EditDefineFieldDialog(QWidget* parent,
-    Controller* llctrl,
-    int n,EditProduct ep)
-: QDialog(parent), m_ctrl(llctrl), EdProd(ep), num(n)
+EditDefineFieldDialog::EditDefineFieldDialog(QWidget* parent, EditManager* editm, int n, EditProduct ep)
+    : QDialog(parent)
+    , m_editm(editm)
+    , EdProd(ep)
+    , num(n)
 {
   METLIBS_LOG_SCOPE();
   setModal(true);
-
-  m_editm= m_ctrl->getEditManager();
 
   if (num==-1){
     fieldname= tr("Objects").toStdString();
@@ -150,13 +141,12 @@ EditDefineFieldDialog::EditDefineFieldDialog(QWidget* parent,
     vlayout->addWidget(cbs3);
   }
 
-
   //push buttons to delete all selections
-  Delete = NormalPushButton( tr("Delete"), this );
+  Delete = new QPushButton(tr("Delete"), this);
   connect( Delete, SIGNAL(clicked()), SLOT(DeleteClicked()));
 
   //push button to refresh filelists
-  refresh =NormalPushButton( tr("Refresh"), this );
+  refresh = new QPushButton(tr("Refresh"), this);
   connect( refresh, SIGNAL( clicked() ), SLOT( Refresh() ));
 
   //place  "delete" and "refresh" buttons in hor.layout
@@ -166,8 +156,8 @@ EditDefineFieldDialog::EditDefineFieldDialog(QWidget* parent,
 
   QHBoxLayout* hlayout = new QHBoxLayout();
 
-  ok= NormalPushButton( tr("OK"), this);
-  QPushButton* cancel= NormalPushButton( tr("Cancel"), this);
+  ok = new QPushButton(tr("OK"), this);
+  QPushButton* cancel = new QPushButton(tr("Cancel"), this);
   hlayout->addWidget( ok );
   hlayout->addWidget( cancel );
   connect( ok, SIGNAL(clicked()),  SLOT(accept()) );
@@ -193,39 +183,38 @@ EditDefineFieldDialog::EditDefineFieldDialog(QWidget* parent,
   updateFilenames();
 
   if (num>-1 && fields.size()==0){
-    if (prodnamebox->count()>1) prodnamebox->setCurrentIndex(1);
+    if (prodnamebox->count() > 1)
+      prodnamebox->setCurrentIndex(1);
     prodnameActivated(1);
   }
   else
     prodnameActivated(0);
-
-
-}//end constructor EditDefineFieldDialog
-
+}
 
 /*********************************************/
 
-vector <std::string> EditDefineFieldDialog::getProductNames(){
+std::vector<std::string> EditDefineFieldDialog::getProductNames()
+{
   METLIBS_LOG_SCOPE();
 
-  vector <std::string> name;
-  if (!m_editm) return name;
+  std::vector<std::string> name;
+  if (!m_editm)
+    return name;
   //get fields
   if (num>-1){
     name.push_back(MODELFIELDS);
     fields= m_editm->getValidEditFields(EdProd,num);
   }
   name.push_back(EdProd.name);
-  vector<savedProduct> sp=
-      m_editm->getSavedProducts(EdProd,num);
+  std::vector<savedProduct> sp = m_editm->getSavedProducts(EdProd, num);
   pmap[EdProd.name]=sp;
-  vector<std::string> products = m_editm->getEditProductNames();
+  std::vector<std::string> products = m_editm->getEditProductNames();
   int n = products.size();
   for (int i =0;i<n;i++){
     if (products[i]==EdProd.name) continue;
     EditProduct epin;
     if (m_editm->findProduct(epin,products[i])){
-      vector<savedProduct> spin;
+      std::vector<savedProduct> spin;
       if (num>-1)
         spin = m_editm->getSavedProducts(epin,EdProd.fields[num].name);
       else
@@ -262,7 +251,7 @@ void EditDefineFieldDialog::fillList()
       fBox->addItem(QString(fields[i].c_str()));
     }
   } else {
-    vector <savedProduct> splist = pmap[currentProductName];
+    std::vector<savedProduct> splist = pmap[currentProductName];
     for (unsigned int i=0; i<splist.size(); i++){
       std::string str;
       if ( splist[i].ptime.undef() ) {
@@ -271,10 +260,11 @@ void EditDefineFieldDialog::fillList()
         str = splist[i].pid + std::string(" - ") +splist[i].ptime.isoTime()+ " - " +splist[i].filename;
       }
       QListWidgetItem* item = new QListWidgetItem(QString(str.c_str()));
-      bool italic= (splist[i].source==data_local);
-      QFont font = item->font();
-      font.setItalic(italic);
-      item->setFont(font);
+      if(splist[i].localSource) {
+        QFont font = item->font();
+        font.setItalic(true);
+        item->setFont(font);
+      }
       fBox->addItem(item);
     }
   }
@@ -293,10 +283,10 @@ void EditDefineFieldDialog::fieldselect(QListWidgetItem* item)
     updateFilenames();
     if (filenames->count()) filenames->item(0)->setSelected(true);
   } else {
-    vector <savedProduct> splist = pmap[currentProductName];
+    std::vector<savedProduct> splist = pmap[currentProductName];
     savedProduct selectedprod = splist[i];
     //check this savedproduct not already selected
-    vector<savedProduct>::iterator p=vselectedprod.begin();
+    std::vector<savedProduct>::iterator p = vselectedprod.begin();
     for (; p!=vselectedprod.end() && selectedprod.filename!=p->filename;p++);
     if (p==vselectedprod.end()){
       initCbs();
@@ -312,12 +302,12 @@ void EditDefineFieldDialog::fieldselect(QListWidgetItem* item)
       filenames->item(selectedProdIndex)->setSelected(true);
   }
   ok->setEnabled(true);
-
 }
 
 /*********************************************/
 
-void EditDefineFieldDialog::updateFilenames(){
+void EditDefineFieldDialog::updateFilenames()
+{
   METLIBS_LOG_SCOPE();
   filenames->clear();
   if (fieldSelected()){
@@ -343,12 +333,12 @@ void EditDefineFieldDialog::updateFilenames(){
 
 /*********************************************/
 
-void EditDefineFieldDialog::filenameSlot(QListWidgetItem* item){
+void EditDefineFieldDialog::filenameSlot(QListWidgetItem* item)
+{
   METLIBS_LOG_SCOPE();
   selectedProdIndex=filenames->row(item);
-  if (num==-1){
-    map<std::string,bool> useEditobject =
-        m_ctrl->decodeTypeString(vselectedprod[selectedProdIndex].selectObjectTypes);
+  if (num == -1) {
+    std::map<std::string, bool> useEditobject = WeatherObjects::decodeTypeString(vselectedprod[selectedProdIndex].selectObjectTypes);
     setCheckedCbs(useEditobject);
   }
 }
@@ -359,9 +349,7 @@ void EditDefineFieldDialog::DeleteClicked(){
   if (fieldSelected()){
     selectedfield.clear();
     updateFilenames();
-    ok->setEnabled(true);
-  }
-  else if (productSelected() && selectedProdIndex > -1 && selectedProdIndex < int(vselectedprod.size())){
+  } else if (productSelected() && selectedProdIndex > -1 && selectedProdIndex < int(vselectedprod.size())) {
     vselectedprod.erase(vselectedprod.begin()+selectedProdIndex);
     selectedProdIndex--;
     if (selectedProdIndex<0 && vselectedprod.size()) selectedProdIndex=0;
@@ -370,24 +358,28 @@ void EditDefineFieldDialog::DeleteClicked(){
       filenames->item(selectedProdIndex)->setSelected(true);
     else
       initCbs();
-    ok->setEnabled(true);
   }
+  ok->setEnabled(true);
   //refresh List, clear selection
   fillList();
 }
 
 /*********************************************/
 
-void EditDefineFieldDialog::Refresh(){
+void EditDefineFieldDialog::Refresh()
+{
   METLIBS_LOG_SCOPE();
   getProductNames();
   fillList();
 }
+
 /***********************************************************/
 
-void EditDefineFieldDialog::cbsClicked(){
+void EditDefineFieldDialog::cbsClicked()
+{
   METLIBS_LOG_SCOPE();
-  if (num>-1) return;
+  if (num > -1)
+    return;
   if (productSelected()){
     if (selectedProdIndex > -1 && selectedProdIndex < int(vselectedprod.size())){
       vselectedprod[selectedProdIndex].selectObjectTypes=selectedObjectTypes();
@@ -396,34 +388,24 @@ void EditDefineFieldDialog::cbsClicked(){
         filenames->item(selectedProdIndex)->setSelected(true);
     }
   }
-  if (vselectedprod.size() && selectedProdIndex > -1) ok->setEnabled(true);
+  if (vselectedprod.size() && selectedProdIndex > -1)
+    ok->setEnabled(true);
 }
 
-
-
-void EditDefineFieldDialog::setCheckedCbs(map<std::string,bool> useEditobject){
-  if (num>-1) return;
-  if (useEditobject["front"])
-    cbs0->setChecked(true);
-  else
-    cbs0->setChecked(false);
-  if (useEditobject["symbol"])
-    cbs1->setChecked(true);
-  else
-    cbs1->setChecked(false);
-  if (useEditobject["area"])
-    cbs2->setChecked(true);
-  else
-    cbs2->setChecked(false);
-  if (useEditobject["anno"])
-    cbs3->setChecked(true);
-  else
-    cbs3->setChecked(false);
+void EditDefineFieldDialog::setCheckedCbs(const std::map<std::string, bool>& useEditobject)
+{
+  if (num > -1)
+    return;
+  cbs0->setChecked(useEditobject.find("front") != useEditobject.end());
+  cbs1->setChecked(useEditobject.find("symbol") != useEditobject.end());
+  cbs2->setChecked(useEditobject.find("area") != useEditobject.end());
+  cbs3->setChecked(useEditobject.find("anno") != useEditobject.end());
 }
 
-
-void EditDefineFieldDialog::initCbs(){
-  if (num>-1) return;
+void EditDefineFieldDialog::initCbs()
+{
+  if (num > -1)
+    return;
   cbs0->setChecked(true);
   cbs1->setChecked(true);
   cbs2->setChecked(true);
@@ -437,7 +419,7 @@ std::string EditDefineFieldDialog::selectedObjectTypes()
   if (num>-1)
     return " ";
 
-  std::string str ="types=";
+  std::string str;
   if (cbs0->isChecked()) str+="front,";
   if (cbs1->isChecked()) str+="symbol,";
   if (cbs2->isChecked()) str+="area,";
@@ -445,14 +427,3 @@ std::string EditDefineFieldDialog::selectedObjectTypes()
 
   return str;
 }
-
-
-/***********************************************************/
-
-
-
-
-
-
-
-

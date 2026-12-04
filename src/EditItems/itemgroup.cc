@@ -1,8 +1,6 @@
 /*
   Diana - A Free Meteorological Visualisation Tool
 
-  $Id$
-
   Copyright (C) 2013 met.no
 
   Contact information:
@@ -284,6 +282,34 @@ void ItemGroup::removeItem(DrawingItemBase *item)
   items_.removeOne(item);
   ids_.remove(id);
   return;
+}
+
+void ItemGroup::lowerItems(const QList<DrawingItemBase *> &items)
+{
+  const QSet<DrawingItemBase *> itemsToLower = QSet<DrawingItemBase *>::fromList(items);
+  QList<DrawingItemBase *> itemsLower, itemsHigher;
+  Q_FOREACH (DrawingItemBase *item, items_) {
+    if (itemsToLower.contains(item))
+      itemsLower.append(item);
+    else
+      itemsHigher.append(item);
+  }
+  itemsLower.append(itemsHigher);
+  items_.swap(itemsLower);
+}
+
+void ItemGroup::raiseItems(const QList<DrawingItemBase *> &items)
+{
+  const QSet<DrawingItemBase *> itemsToRaise = QSet<DrawingItemBase *>::fromList(items);
+  QList<DrawingItemBase *> itemsLower, itemsHigher;
+  Q_FOREACH (DrawingItemBase *item, items_) {
+    if (itemsToRaise.contains(item))
+      itemsHigher.append(item);
+    else
+      itemsLower.append(item);
+  }
+  itemsLower.append(itemsHigher);
+  items_.swap(itemsLower);
 }
 
 /**
